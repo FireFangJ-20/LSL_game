@@ -444,5 +444,50 @@ class SkillLibraryApiTests(ApiTestBase):
         self.assertEqual(data["code"], "SKILL_NOT_EQUIPPED")
 
 
+class MarketLeaderboardApiTests(ApiTestBase):
+    def test_market_leaderboard_starts_at_zero_and_counts_wins(self):
+        status, data = self.request("GET", "/api/market/leaderboard")
+        self.assertEqual(status, 401)
+        self.assertEqual(data["code"], "UNAUTHORIZED")
+
+        tok_a, _ = self.register("BoardA")
+        tok_b, _ = self.register("BoardB")
+
+        status, data = self.request("GET", "/api/market/leaderboard", token=tok_a)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["total"], 2)
+        rows = {row["username"]: row for row in data["leaderboard"]}
+        for name in ("BoardA", "BoardB"):
+            self.assertEqual(rows[name], {
+                "rank": 1, "username": name, "wins": 0, "games": 0, "winRate": 0.0,
+            })
+
+        # 对战中对手离开：留下的玩家获胜，双方各记一场
+        self.request("POST", "/api/market/enter", {}, token=tok_a)
+        self.request("POST", "/api/market/enter", {}, token=tok_b)
+        self.request("POST", "/api/market/ready", {"ready": True}, token=tok_a)
+        status, data = self.request("POST", "/api/market/ready", {"ready": True}, token=tok_b)
+        self.assertEqual(data["market"]["phase"], "battle")
+        status, data = self.request("POST", "/api/market/leave", {}, token=tok_b)
+        self.assertEqual(status, 200)
+
+        status, data = self.request("GET", "/api/market/leaderboard", token=tok_a)
+        self.assertEqual(status, 200)
+        board = data["leaderboard"]
+        self.assertEqual(board[0], {
+            "rank": 1, "username": "BoardA", "wins": 1, "games": 1, "winRate": 100.0,
+        })
+        self.assertEqual(board[1], {
+            "rank": 2, "username": "BoardB", "wins": 0, "games": 1, "winRate": 0.0,
+        })
+
+        with open(self.admin_file, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        user_a = next(u for u in saved["users"] if u["username"] == "BoardA")
+        user_b = next(u for u in saved["users"] if u["username"] == "BoardB")
+        self.assertEqual((user_a["marketWins"], user_a["marketGames"]), (1, 1))
+        self.assertEqual((user_b.get("marketWins", 0), user_b["marketGames"]), (0, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

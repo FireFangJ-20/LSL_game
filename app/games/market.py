@@ -5,11 +5,12 @@
   2. 把 HTTP 接口适配到纯规则引擎 MarketEngine（app/games/market_engine.py）
 
 接口列表（全部需要登录 + 版本校验）：
-  GET  /api/market/state   轮询/心跳，返回农贸市场与对局快照
+  GET  /api/market/state       轮询/心跳，返回农贸市场与对局快照
+  GET  /api/market/leaderboard 农贸市场排行榜（获胜场数、胜率）
   POST /api/market/enter   进入农贸市场（满员返回 409 MARKET_FULL）
   POST /api/market/leave   离开农贸市场（对战中离开判负）
   POST /api/market/ready   {"ready": bool} 准备/取消准备/结算后再来一局
-  POST /api/market/action  {"skill": "water"|"refill"|"instant"} 当前回合释放技能
+  POST /api/market/action      {"skill": "<技能 id>"} 当前回合释放已携带技能
 """
 
 import time
@@ -39,7 +40,9 @@ class MarketGame(BaseGame):
     }
 
     def __init__(self, storage, rng=None):
-        # 通过构造函数显式注入依赖：积分入账函数 + 随机源（测试可替换）+ 技能库读取
+        # 通过构造函数显式注入依赖：积分入账 + 随机源 + 技能库读取 + 对局结果记录
+        self.storage = storage
+
         def skills_for(username):
             with storage.lock:
                 db = storage.load()
@@ -48,9 +51,15 @@ class MarketGame(BaseGame):
                 return list(DEFAULT_EQUIPPED_SKILLS)
             return effective_equipped_skills(user)
 
-        self.engine = MarketEngine(award_points=storage.award_points, rng=rng, skills_for=skills_for)
+        self.engine = MarketEngine(
+            award_points=storage.award_points,
+            rng=rng,
+            skills_for=skills_for,
+            record_result=storage.record_market_result,
+        )
 
     def register_routes(self, router):
+        router.add("GET", "/api/market/leaderboard", self._handle_leaderboard, auth=True)
         router.add("GET", "/api/market/state", self._handle_state, auth=True)
         router.add("POST", "/api/market/enter", self._handle_enter, auth=True)
         router.add("POST", "/api/market/leave", self._handle_leave, auth=True)
@@ -65,6 +74,12 @@ class MarketGame(BaseGame):
         return 200, payload
 
     # ---------- 接口处理 ----------
+    def _handle_leaderboard(self, ctx):
+        with self.storage.lock:
+            db = self.storage.load()
+        board = self.storage.market_leaderboard(db)
+        return ok(leaderboard=board, total=len(board))
+
     def _handle_state(self, ctx):
         now = time.time()
         data = self.engine.state(ctx.username, now)

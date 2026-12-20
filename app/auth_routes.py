@@ -69,6 +69,8 @@ def register_auth_routes(router, storage, sessions, presence=None):
                 "totalPoints": 0,
                 "learnedSkills": list(DEFAULT_LEARNED_SKILLS),
                 "equippedSkills": list(DEFAULT_EQUIPPED_SKILLS),
+                "marketWins": 0,
+                "marketGames": 0,
             })
             storage.save(db)
 
