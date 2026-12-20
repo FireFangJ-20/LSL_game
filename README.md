@@ -33,6 +33,8 @@ game/
 │   └── js/
 │       ├── core/             核心模块：namespace/config/sfx/version/api/router/auth/leaderboard/lobby/app
 │       └── games/            子游戏模块：registry.js、lol_ge.js、market.js
+├── tools/build_single.py     单文件客户端打包脚本（把 client/ 的 CSS/JS 内联）
+├── dist/LSL_V0.2.html        单文件分发版客户端（由打包脚本生成，可直接发给玩家）
 ├── tests/                    单元测试与接口集成测试（标准库 unittest）
 ├── docs/开发指南.md          模块与接口开发指南
 ├── admin.json                线上用户数据（用户名、明文密码、累计积分；不提交 Git）
@@ -53,7 +55,9 @@ game/
 
 - 浏览器访问：`http://47.108.193.109:888/`
 - 客户端页面也可通过 `/LSL_V0.2.html`、`/LSL_V0.2`、`/index.html` 访问
-- 直接双击打开 `client/LSL_V0.2.html` 也可以，页面会自动请求 `http://47.108.193.109:888` 的接口
+- 玩家直接访问网址即可游玩，不需要下载任何文件
+- 需要发送客户端文件时，分发 **`dist/LSL_V0.2.html`** 这一个文件即可：它已内联全部 CSS/JS，双击打开会连接线上服务器（需要联网）
+- 修改 `client/` 下的模块化源码后，运行 `python3 tools/build_single.py` 重新生成单文件分发版
 - 本机调试：访问 `http://127.0.0.1:888/`，页面在 888 端口下会自动改用同源地址
 
 服务已注册为系统级 systemd 服务 `liushuila.service`（`/etc/systemd/system/liushuila.service`）：开机自启，异常退出后 2 秒自动重启，运行在 `system.slice` 下，不依赖 SSH 或 ZCode 用户会话。

@@ -15,6 +15,7 @@
 - **不要提交运行期或敏感文件**：`admin.json`、`backup/**/admin.json`、`server.log`、`server.pid`、`__pycache__/` 等已在 `.gitignore` 中忽略。仓库是公开的，`admin.json` 含真实玩家数据和明文密码。
 - 新环境需要本地用户数据时，复制示例文件：`cp admin.example.json admin.json`。
 - 新子游戏/新接口的开发方法、模块边界、客户端契约与接口字段详见 **[docs/开发指南.md](docs/开发指南.md)**。
+- 客户端采用「模块化源码 + 单文件分发」：源码在 `client/`，供在线服务与协作开发；`dist/LSL_V0.2.html` 是由 `tools/build_single.py` 自动生成的单文件版本，供玩家单独下载。修改 `client/` 后请重新运行打包脚本并一并提交。
 - 发布新版本时：把旧版本文件备份到 `backup/<版本号>/`，更换新的 16 位版本校验码，并同步修改 `app/config.py`（服务端）与 `client/js/core/config.js`、`client/LSL_V0.2.html`（客户端）。
 - 合并前先同步主线：
 
@@ -45,6 +46,9 @@ python3 server.py
 cd /root/LiuShuiLa
 git checkout main
 git pull --rebase origin main
+
+# 重新生成单文件分发版（修改 client/ 源码后必须执行）
+python3 tools/build_single.py
 
 # 运行测试确认无误
 python3 -m unittest discover -s tests -v
