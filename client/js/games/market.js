@@ -25,7 +25,7 @@
   var SKILL_META = {
     water: { name: '流水啦', ico: '💧', desc: '攻击 · 伤害 = 攻击×1.2 − 对方防御', cls: 'skill-water' },
     refill: { name: '补水啦', ico: '🥤', desc: '强化 · 自身攻击、防御 +20%', cls: 'skill-refill' },
-    instant: { name: '跟你没玩', ico: '🎲', desc: '豪赌 · 10% 概率直接秒杀', cls: 'skill-instant' },
+    instant: { name: '跟你没玩', ico: '🎲', desc: '豪赌 · 5% 概率直接秒杀', cls: 'skill-instant' },
     shelter: { name: '水流庇护', ico: '🛡️', desc: '防御 · 自身防御 +20%', cls: 'skill-shelter' }
   };
 
@@ -530,7 +530,7 @@
               <li><span>❤️</span><div><b>基础属性</b><small>双方 HP 100 · 攻击 40 · 防御 20</small></div></li>
               <li><span>💧</span><div><b>流水啦</b><small>发动攻击：伤害 = 我方攻击 × 1.2 − 对方防御</small></div></li>
               <li><span>🥤</span><div><b>补水啦</b><small>自身攻击、防御各提升 20%</small></div></li>
-              <li><span>🎲</span><div><b>跟你没玩</b><small>10% 概率直接秒杀对手</small></div></li>
+              <li><span>🎲</span><div><b>跟你没玩</b><small>5% 概率直接秒杀对手</small></div></li>
               <li><span>🛡️</span><div><b>水流庇护</b><small>自身防御提升 20%（需在技能库学习并携带）</small></div></li>
               <li><span>⏱</span><div><b>15 秒抉择</b><small>超时将在已携带技能中自动随机释放</small></div></li>
             </ul>
