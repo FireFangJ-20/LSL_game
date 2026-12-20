@@ -14,7 +14,6 @@ from .pets import register_pet_routes
 from .presence_routes import register_presence_routes
 from .router import Router
 from .sessions import SessionStore
-from .skills import register_skill_routes
 from .storage import AdminStore
 
 
@@ -32,10 +31,9 @@ class Application:
         # 子游戏模块（每个模块持有自己的状态与路由）
         self.games = build_game_registry(self.storage)
 
-        # 注册接口：核心接口 + 技能库 + 在线状态 + 各子游戏专属接口
+        # 注册接口：核心接口 + 囧哥系统 + 在线状态 + 各子游戏专属接口
         register_auth_routes(self.router, self.storage, self.sessions, self.presence)
         register_core_routes(self.router, self.storage, self.sessions, self.games)
-        register_skill_routes(self.router, self.storage)
         register_pet_routes(self.router, self.storage)
         register_presence_routes(self.router, self.storage, self.sessions, self.presence, self.games)
         self.games.register_routes(self.router)
