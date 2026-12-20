@@ -479,7 +479,9 @@ def register_pet_routes(router, storage):
             pet = _require_pet(user, body)
             if pet.get("location") != BACKPACK_LOCATION:
                 raise ApiError(409, "PET_NOT_IN_BACKPACK", "请先将囧哥带进统领C16再装配")
-            pet["assembled"] = True
+            # 先清除其它囧哥的装配标记，避免 normalize_assembly 仍选中排在前面旧首发
+            for other in user.get("pets") or []:
+                other["assembled"] = other is pet
             normalize_pet(pet)
             normalize_assembly(user)
             sync_account_fields_to_assembled_pet(user)
