@@ -8,6 +8,7 @@ import re
 
 from .errors import ApiError
 from .responses import ok
+from .pets import default_pets
 from .skills import DEFAULT_EQUIPPED_SKILLS, DEFAULT_LEARNED_SKILLS
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fff-]{2,20}$")
@@ -71,6 +72,7 @@ def register_auth_routes(router, storage, sessions, presence=None):
                 "equippedSkills": list(DEFAULT_EQUIPPED_SKILLS),
                 "marketWins": 0,
                 "marketGames": 0,
+                "pets": default_pets(),
             })
             storage.save(db)
 

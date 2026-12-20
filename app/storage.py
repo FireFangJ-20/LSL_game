@@ -8,7 +8,11 @@ admin.json 结构：
     "learnedSkills": [str, ...],    # 可选；旧数据缺失时按默认初始技能处理
     "equippedSkills": [str, ...],   # 可选；最多携带 4 个技能
     "marketWins": int,              # 可选；农贸市场获胜场数
-    "marketGames": int              # 可选；农贸市场总对局场数（含胜/负）
+    "marketGames": int,             # 可选；农贸市场总对局场数（含胜/负）
+    "pets": [                       # 可选；旧数据缺失时按默认水火草三只初始化
+      {"id": str, "element": "water|fire|grass|coco", "location": "backpack|warehouse",
+       "assembled": bool, "learnedSkills": [str], "equippedSkills": [str]}
+    ]
   }]}
 
 本模块不感知 HTTP，也不感知任何子游戏规则；只提供线程安全的用户数据操作。
@@ -21,6 +25,7 @@ import threading
 from fractions import Fraction
 
 from .errors import DataFileError
+from .pets import ELEMENT_INFO, LOCATIONS
 
 
 def empty_db():
@@ -82,6 +87,48 @@ class AdminStore:
                     normalized[field] = value
             if normalized.get("marketWins", 0) > normalized.get("marketGames", 0):
                 raise DataFileError("用户 {} 的 marketWins 不能大于 marketGames".format(username))
+            if "pets" in item:
+                pets = item.get("pets")
+                if not isinstance(pets, list):
+                    raise DataFileError("用户 {} 的 pets 应为数组".format(username))
+                normalized_pets = []
+                seen_ids = set()
+                for pet in pets:
+                    if not isinstance(pet, dict):
+                        raise DataFileError("用户 {} 的 pets 每一项都应为对象".format(username))
+                    pet_id = pet.get("id")
+                    element = pet.get("element")
+                    location = pet.get("location", "backpack")
+                    assembled = pet.get("assembled", False)
+                    if not isinstance(pet_id, str) or not pet_id:
+                        raise DataFileError("用户 {} 的囧哥缺少合法 id".format(username))
+                    if pet_id in seen_ids:
+                        raise DataFileError("用户 {} 存在重复的囧哥 id {}".format(username, pet_id))
+                    seen_ids.add(pet_id)
+                    if element not in ELEMENT_INFO:
+                        raise DataFileError("用户 {} 的囧哥 {} 系别不合法".format(username, pet_id))
+                    if location not in LOCATIONS:
+                        raise DataFileError("用户 {} 的囧哥 {} 存放位置不合法".format(username, pet_id))
+                    if not isinstance(assembled, bool):
+                        raise DataFileError("用户 {} 的囧哥 {} assembled 应为布尔值".format(username, pet_id))
+                    normalized_pet = {
+                        "id": pet_id,
+                        "element": element,
+                        "location": location,
+                        "assembled": assembled,
+                    }
+                    for field in ("learnedSkills", "equippedSkills"):
+                        if field in pet:
+                            value = pet.get(field)
+                            if not isinstance(value, list) or any(
+                                not isinstance(skill, str) or not skill for skill in value
+                            ):
+                                raise DataFileError("用户 {} 的囧哥 {} 的 {} 应为字符串数组".format(
+                                    username, pet_id, field
+                                ))
+                            normalized_pet[field] = list(value)
+                    normalized_pets.append(normalized_pet)
+                normalized["pets"] = normalized_pets
             users.append(normalized)
         return {"users": users}
 

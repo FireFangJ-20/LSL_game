@@ -17,7 +17,63 @@
         "bu_shui_la"
       ],
       "marketWins": 0,
-      "marketGames": 0
+      "marketGames": 0,
+      "pets": [
+        {
+          "id": "pet_0001",
+          "element": "water",
+          "location": "backpack",
+          "assembled": true,
+          "learnedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ],
+          "equippedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ]
+        },
+        {
+          "id": "pet_0002",
+          "element": "fire",
+          "location": "backpack",
+          "assembled": false,
+          "learnedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ],
+          "equippedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ]
+        },
+        {
+          "id": "pet_0003",
+          "element": "grass",
+          "location": "backpack",
+          "assembled": false,
+          "learnedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ],
+          "equippedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ]
+        }
+      ]
     },
     {
       "username": "test02",
@@ -36,7 +92,63 @@
         "bu_shui_la"
       ],
       "marketWins": 0,
-      "marketGames": 0
+      "marketGames": 0,
+      "pets": [
+        {
+          "id": "pet_0001",
+          "element": "water",
+          "location": "backpack",
+          "assembled": true,
+          "learnedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ],
+          "equippedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ]
+        },
+        {
+          "id": "pet_0002",
+          "element": "fire",
+          "location": "backpack",
+          "assembled": false,
+          "learnedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ],
+          "equippedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ]
+        },
+        {
+          "id": "pet_0003",
+          "element": "grass",
+          "location": "backpack",
+          "assembled": false,
+          "learnedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ],
+          "equippedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ]
+        }
+      ]
     },
     {
       "username": "test03",
@@ -55,7 +167,63 @@
         "bu_shui_la"
       ],
       "marketWins": 0,
-      "marketGames": 0
+      "marketGames": 0,
+      "pets": [
+        {
+          "id": "pet_0001",
+          "element": "water",
+          "location": "backpack",
+          "assembled": true,
+          "learnedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ],
+          "equippedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ]
+        },
+        {
+          "id": "pet_0002",
+          "element": "fire",
+          "location": "backpack",
+          "assembled": false,
+          "learnedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ],
+          "equippedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ]
+        },
+        {
+          "id": "pet_0003",
+          "element": "grass",
+          "location": "backpack",
+          "assembled": false,
+          "learnedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ],
+          "equippedSkills": [
+            "ai_dui_le",
+            "po_jie",
+            "pao_bu",
+            "bu_shui_la"
+          ]
+        }
+      ]
     }
   ]
 }

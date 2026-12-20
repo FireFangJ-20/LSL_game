@@ -304,6 +304,13 @@ def public_skill_catalog():
     return catalog
 
 
+def public_skill_states(learned_ids, equipped_ids):
+    """按技能目录顺序返回带学习/携带/解锁状态的技能列表（供囧哥详情复用）。"""
+    learned_set = set(learned_ids or [])
+    equipped_set = set(equipped_ids or [])
+    return [_public_skill(skill_id, learned_set, equipped_set) for skill_id in SKILL_ORDER]
+
+
 def _library_fields(storage, user):
     learned_ids = effective_learned_skills(user)
     equipped_ids = effective_equipped_skills(user)
@@ -372,6 +379,9 @@ def register_skill_routes(router, storage):
             learned_set.add(skill_id)
             user["learnedSkills"] = [sid for sid in SKILL_ORDER if sid in learned_set]
             user["equippedSkills"] = effective_equipped_skills(user)
+            # v0.2.5：旧技能库接口同步作用于当前装配的囧哥，保持与宠物技能独立存储兼容
+            from .pets import sync_legacy_skills_to_assembled_pet
+            sync_legacy_skills_to_assembled_pet(user, learned=True)
             storage.save(db)
             payload = _library_fields(storage, user)
 
@@ -407,6 +417,8 @@ def register_skill_routes(router, storage):
                     )
             user["learnedSkills"] = learned
             user["equippedSkills"] = normalized
+            from .pets import sync_legacy_skills_to_assembled_pet
+            sync_legacy_skills_to_assembled_pet(user, equipped=True)
             storage.save(db)
             payload = _library_fields(storage, user)
 

@@ -27,6 +27,8 @@
     ui.btnMarketLeaderboard = $('#btnMarketLeaderboard');
     ui.btnUsers = $('#btnUsers');
     ui.btnSkills = $('#btnSkills');
+    ui.btnPetsBackpack = $('#btnPetsBackpack');
+    ui.btnPetsWarehouse = $('#btnPetsWarehouse');
     ui.btnChangePwd = $('#btnChangePwd');
     ui.btnLogout = $('#btnLogout');
 
@@ -35,11 +37,14 @@
     ui.btnMarketLeaderboard.addEventListener('click', function () { LSL.leaderboard.open('market'); });
     ui.btnUsers.addEventListener('click', function () { LSL.users.open(); });
     ui.btnSkills.addEventListener('click', function () { LSL.skills.open(); });
+    ui.btnPetsBackpack.addEventListener('click', function () { if (LSL.pets) LSL.pets.openBackpack(); });
+    ui.btnPetsWarehouse.addEventListener('click', function () { if (LSL.pets) LSL.pets.openWarehouse(); });
     ui.btnChangePwd.addEventListener('click', function () {
       LSL.sfx.ensureContext(); LSL.sfx.click();
       LSL.leaderboard.close();
       LSL.users.close();
       LSL.skills.close();
+      if (LSL.pets) LSL.pets.close();
       var user = LSL.auth.getUser();
       LSL.auth.openChangePassword(user ? user.username : '');
     });
@@ -47,6 +52,7 @@
       LSL.leaderboard.close();
       LSL.users.close();
       LSL.skills.close();
+      if (LSL.pets) LSL.pets.close();
       LSL.auth.logout();
     });
 
@@ -75,6 +81,7 @@
     LSL.leaderboard.close();
     LSL.users.close();
     LSL.skills.close();
+    if (LSL.pets) LSL.pets.close();
     updateAccount();
     loadGames();
   }
