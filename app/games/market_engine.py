@@ -87,6 +87,7 @@ def _base_stats(skills):
             "critFromRound": None,
             "critUntilRound": None,
             "specialHalfTurns": 0,
+            "physicalHalfTurns": 0,
             "regenTurns": 0,
             "dotTurns": 0,
         },
@@ -356,7 +357,8 @@ class MarketEngine:
                 damage = _round_half_up(damage * CRIT_MULTIPLIER)
 
             special_halved = category == "special" and target["effects"]["specialHalfTurns"] > 0
-            if special_halved:
+            physical_halved = category == "physical" and target["effects"]["physicalHalfTurns"] > 0
+            if special_halved or physical_halved:
                 damage = _round_half_up(damage * 0.5)
             damage = max(0, damage)
 
@@ -368,6 +370,8 @@ class MarketEngine:
                 text += "（致命一击 ×1.8）"
             if special_halved:
                 text += "（特攻伤害减半）"
+            elif physical_halved:
+                text += "（物理伤害减半）"
             text += "！"
             self._log(match, text, "attack")
 
@@ -469,13 +473,20 @@ class MarketEngine:
                     "{} 使用【擦汗】，接下来的 2 回合内每次直接攻击必定致命一击！".format(actor_name),
                     "status",
                 )
-            elif skill in ("tian_yuan_cui_ji_bao", "xiao_niu"):
+            elif skill == "tian_yuan_cui_ji_bao":
                 actor["effects"]["specialHalfTurns"] = max(actor["effects"]["specialHalfTurns"], 5)
                 self._log(
                     match,
                     "{} 使用【{}】，5 回合内自身受到的特殊攻击伤害减半！".format(
                         actor_name, definition["name"]
                     ),
+                    "status",
+                )
+            elif skill == "xiao_niu":
+                actor["effects"]["physicalHalfTurns"] = max(actor["effects"]["physicalHalfTurns"], 5)
+                self._log(
+                    match,
+                    "{} 使用【{}】，5 回合内自身受到的物理攻击伤害减半！".format(actor_name, definition["name"]),
                     "status",
                 )
             else:
@@ -548,11 +559,13 @@ class MarketEngine:
                     )
                 effects["regenTurns"] -= 1
 
-        # 田园脆鸡堡 / 小牛：特攻伤害减半回合数
+        # 田园脆鸡堡（特攻伤害减半）/ 小牛（物理伤害减半）回合数
         for name in order:
             effects = match["stats"][name]["effects"]
             if effects.get("specialHalfTurns", 0) > 0:
                 effects["specialHalfTurns"] -= 1
+            if effects.get("physicalHalfTurns", 0) > 0:
+                effects["physicalHalfTurns"] -= 1
 
     def _housekeeping(self, now):
         """清理超时掉线玩家，并处理 15 秒超时自动随机技能。"""
@@ -629,6 +642,7 @@ class MarketEngine:
                     "effects": {
                         "guaranteedCrit": self._is_crit_guaranteed(match, name),
                         "specialHalfTurns": effects["specialHalfTurns"],
+                        "physicalHalfTurns": effects["physicalHalfTurns"],
                         "regenTurns": effects["regenTurns"],
                         "dotTurns": effects["dotTurns"],
                     },

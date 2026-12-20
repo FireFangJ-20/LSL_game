@@ -148,8 +148,8 @@ SKILL_CATALOG = (
         "power": None,
         "pp": 10,
         "cost": UNLOCK_COST,
-        "short": "属性 · 5 回合内特攻伤害减半",
-        "description": "5 回合内自身受到的特殊攻击伤害减半。",
+        "short": "属性 · 5 回合内物理伤害减半",
+        "description": "5 回合内自身受到的物理攻击伤害减半。",
     },
     {
         "id": "jian_mao",

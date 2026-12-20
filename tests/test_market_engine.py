@@ -269,17 +269,35 @@ class MarketEngineTests(unittest.TestCase):
         snap = engine.act("Alice", "jian_mao", 1001.0)
         self.assertEqual(self.match_of(snap)["stats"]["Bob"]["stages"]["def"], 0)
 
+    def test_xiao_niu_halves_physical_not_special_damage(self):
+        engine, _, _ = self.start_battle(
+            alice_skills=["xiao_niu", "ca_han"],
+            bob_skills=["tu_ran_hao_qi", "yao_yan"],
+        )
+        now = 1001.0
+        engine.act("Alice", "xiao_niu", now); now += 1
+        snap = engine.act("Bob", "tu_ran_hao_qi", now); now += 1
+        # 物理：1.2 * 80 - 80 = 16，减半为 8
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 8)
+        self.assertIn("物理伤害减半", self.match_of(snap)["log"][-1]["text"])
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["effects"]["physicalHalfTurns"], 4)
+        # 下一回合特攻不受小牛影响：2 * 100 - 90 = 110
+        engine.act("Alice", "ca_han", now); now += 1
+        snap = engine.act("Bob", "yao_yan", now); now += 1
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 8 - 110)
+        self.assertTrue(any("物理伤害减半" in item["text"] for item in self.match_of(snap)["log"]))
+        self.assertNotIn("特攻伤害减半", self.match_of(snap)["log"][-1]["text"])
+
     def test_special_damage_half_effects_and_expiry(self):
-        for skill in ("tian_yuan_cui_ji_bao", "xiao_niu"):
-            engine, _, _ = self.start_battle(
-                alice_skills=[skill, "bu_shui_la"],
-                bob_skills=["yao_yan"],
-            )
-            now = 1001.0
-            engine.act("Alice", skill, now); now += 1
-            snap = engine.act("Bob", "yao_yan", now); now += 1
-            self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 55)
-            self.assertIn("特攻伤害减半", self.match_of(snap)["log"][-1]["text"])
+        engine, _, _ = self.start_battle(
+            alice_skills=["tian_yuan_cui_ji_bao", "bu_shui_la"],
+            bob_skills=["yao_yan"],
+        )
+        now = 1001.0
+        engine.act("Alice", "tian_yuan_cui_ji_bao", now); now += 1
+        snap = engine.act("Bob", "yao_yan", now); now += 1
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 55)
+        self.assertIn("特攻伤害减半", self.match_of(snap)["log"][-1]["text"])
         engine, _, _ = self.start_battle(alice_skills=["tian_yuan_cui_ji_bao", "ca_han"], bob_skills=["yao_yan"])
         now = 1001.0
         engine.act("Alice", "tian_yuan_cui_ji_bao", now); now += 1
