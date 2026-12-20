@@ -1,6 +1,6 @@
-# 流水啦！LSL_V0.2 —— 模块化联网游戏大厅
+# 流水啦！LSL_V0.2.1 —— 模块化联网游戏大厅
 
-LSL_V0.2 是一个可扩展的联网游戏大厅：包含用户系统、积分排行榜、版本校验、游戏大厅，以及 4 个子游戏席位（已上线 **LOL哥真胆大**、**八圣农贸市场大战**，另有 2 个预留席位）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
+LSL_V0.2.1 是一个可扩展的联网游戏大厅：包含用户系统、积分排行榜、版本校验、游戏大厅，以及 4 个子游戏席位（已上线 **LOL哥真胆大**、**八圣农贸市场大战**，另有 2 个预留席位）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
 
 > 协作开发请先阅读 **[docs/开发指南.md](docs/开发指南.md)**：其中写明了模块边界、HTTP 接口规范、新增接口/新增子游戏的完整步骤与客户端模块契约。
 
@@ -28,7 +28,7 @@ game/
 │       ├── slot3.py          预留席位 3（coming_soon）
 │       └── slot4.py          预留席位 4（coming_soon）
 ├── client/                   客户端（静态资源）
-│   ├── LSL_V0.2.html         客户端外壳（核心屏幕骨架 + 资源引用）
+│   ├── LSL_V0.2.1.html       客户端外壳（核心屏幕骨架 + 资源引用）
 │   ├── css/                  base / auth / lobby / lol_ge / market
 │   └── js/
 │       ├── core/             核心模块：namespace/config/sfx/version/api/router/auth/leaderboard/lobby/app
@@ -77,11 +77,11 @@ python3 -m unittest discover -s tests -v
 
 ## 版本校验
 
-- 每个客户端版本使用独立的 **16 位版本校验码**；V0.2 的配置：
-  - 版本名：`LSL_V0.2`
-  - 校验码：`V02K7M9Q4X8B3N6C`
-- 服务端配置在 `app/config.py`（`VERSION` / `VERSION_CODE` / `CLIENT_FILE_NAME` / `CLIENT_PATHS`）；客户端配置在 `client/LSL_V0.2.html` 的 `<meta name="lsl-version">`、`<meta name="lsl-version-code">` 以及 `client/js/core/config.js` 的 `CLIENT_VERSION` / `VERSION_CODE`。
-- 客户端所有接口请求都会带上 `X-LSL-Version` 与 `X-LSL-Code` 请求头。除 `/api/health` 外，服务端所有接口都会先校验版本；不匹配时返回 HTTP `426` 与 `VERSION_OUTDATED`，客户端弹出「发现新版本」覆盖层并阻止继续操作。旧版 V0.1 客户端没有版本头，调用接口时会收到更新提示。
+- 每个客户端版本使用独立的 **16 位版本校验码**；V0.2.1 的配置：
+  - 版本名：`LSL_V0.2.1`
+  - 校验码：`V021DM2KWP2USDE6`
+- 服务端配置在 `app/config.py`（`VERSION` / `VERSION_CODE` / `CLIENT_FILE_NAME` / `CLIENT_PATHS`）；客户端配置在 `client/LSL_V0.2.1.html` 的 `<meta name="lsl-version">`、`<meta name="lsl-version-code">` 以及 `client/js/core/config.js` 的 `CLIENT_VERSION` / `VERSION_CODE`。
+- 客户端所有接口请求都会带上 `X-LSL-Version` 与 `X-LSL-Code` 请求头。除 `/api/health` 外，服务端所有接口都会先校验版本；不匹配时返回 HTTP `426` 与 `VERSION_OUTDATED`，客户端弹出「发现新版本」覆盖层并阻止继续操作。旧版本客户端调用接口时会收到更新提示。
 - **发布下一个版本时**：生成一个新的 16 位校验码，同时更新上述位置与客户端文件名，并备份旧版本客户端。
 
 ## 用户系统
@@ -164,7 +164,7 @@ python3 -m unittest discover -s tests -v
 | POST | `/api/market/ready` | 是 | `{"ready": true/false}`：准备/取消准备；双方准备后开战 |
 | POST | `/api/market/action` | 是 | `{"skill": "water"|"refill"|"instant"}`：当前回合玩家释放技能 |
 
-静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*` 下的在线资源；`/LSL_V0.2.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
+静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*` 下的在线资源；`/LSL_V0.2.1.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
 
 ## 说明与限制
 
