@@ -637,7 +637,7 @@
               <li><span>🧪</span><div><b>系别克制</b><small>水克火、火克草、草克水；可可系克制其他所有系别，克制伤害 ×1.4</small></div></li>
               <li><span>🔄</span><div><b>切换囧哥</b><small>出战队伍来自统领C16；主动切换消耗本回合行动，倒下被动切换不消耗回合</small></div></li>
             </ul>
-            <div class="market-guide-foot">🏆 胜者获得 2000 积分 · 超时自动随机释放已携带技能</div>
+            <div class="market-guide-foot">🏆 胜者获得 10000 积分 · 超时自动随机释放已携带技能</div>
           </aside>
         </div>
 
@@ -694,7 +694,7 @@
               <div class="battle-result-card" id="battleResultCard">
                 <div class="battle-result-emoji" id="battleResultEmoji">🏆</div>
                 <h3 id="battleResultTitle">胜利！</h3>
-                <p id="battleResultSub">获得 2000 积分</p>
+                <p id="battleResultSub">获得 10000 积分</p>
                 <p class="battle-result-reason" id="battleResultReason"></p>
                 <div class="battle-result-actions" id="battleResultActions">
                   <button type="button" id="btnBattleAgain" class="btn btn-primary btn-sm"><span class="btn-ico">↻</span> 再来一局</button>

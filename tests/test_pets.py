@@ -14,7 +14,7 @@ sys.path.insert(0, ROOT)
 
 from app import create_application, config
 from app.errors import ApiError, DataFileError
-from app.games.market_engine import MarketEngine
+from app.games.market_engine import MarketEngine, WIN_POINTS
 from app.http_server import create_http_server
 from app.pets import (
     BACKPACK_CAPACITY,
@@ -283,7 +283,7 @@ class PetBattleEngineTests(unittest.TestCase):
         self.assertEqual(m["phase"], "finished")
         self.assertEqual(m["winner"], "Alice")
         self.assertIn("全部囧哥", m["reason"])
-        self.assertEqual(awards, [("Alice", 2000)])
+        self.assertEqual(awards, [("Alice", WIN_POINTS)])
 
     def test_pp_and_hp_persist_across_switches(self):
         teams = {

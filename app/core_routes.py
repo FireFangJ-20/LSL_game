@@ -37,7 +37,18 @@ def register_core_routes(router, storage, sessions, games):
         if round_id and not ROUND_ID_RE.match(round_id):
             raise ApiError(400, "INVALID_ROUND", "对局标识不合法")
 
+        success = body.get("success", body.get("won", body.get("completed", False)))
+        if not isinstance(success, bool):
+            raise ApiError(400, "INVALID_SUCCESS", "通关状态不合法")
+        game_id = body.get("gameId", "lol_ge" if success else "")
+        if not isinstance(game_id, str):
+            raise ApiError(400, "INVALID_GAME", "游戏标识不合法")
+        game_id = game_id.strip()
+        target_game = games.get(game_id or "lol_ge") if success else None
+        drop_hook = getattr(target_game, "on_score_recorded", None) if target_game is not None else None
+
         duplicate = False
+        extra_reward = None
         with storage.lock:
             db = storage.load()
             user = storage.find_user(db, ctx.username)
@@ -47,12 +58,19 @@ def register_core_routes(router, storage, sessions, games):
                 duplicate = True
             else:
                 user["totalPoints"] += points
+                if drop_hook is not None:
+                    extra_reward = drop_hook(user, db)
                 storage.save(db)
                 if round_id:
                     sessions.mark_round(ctx.username, round_id)
             user_data = storage.public_user(user)
 
-        return ok(duplicate=duplicate, added=0 if duplicate else points, user=user_data)
+        return ok(
+            duplicate=duplicate,
+            added=0 if duplicate else points,
+            user=user_data,
+            droppedPet=extra_reward if not duplicate else None,
+        )
 
     def handle_leaderboard(_ctx):
         with storage.lock:

@@ -140,6 +140,11 @@
   .res-sync .sync-retry{border:none;cursor:pointer;border-radius:999px;padding:5px 13px;background:linear-gradient(135deg,#9df0ff,#5ab9ff);color:#06203c;font-weight:900;font-size:12.5px;letter-spacing:.5px;box-shadow:0 2px 8px rgba(70,170,255,.3);}
   .res-sync .sync-retry:hover{filter:brightness(1.08);}
   .res-sync .sync-retry.hidden{display:none !important;}
+  .res-drop-tip{margin-top:10px;font-size:12px;font-weight:700;color:#a9b8de;letter-spacing:.2px;line-height:1.5;}
+  .res-drop{margin-top:8px;padding:9px 14px;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap;font-size:13.5px;font-weight:800;color:#ffe9b8;background:linear-gradient(135deg,rgba(255,214,120,.18),rgba(255,160,90,.1));border:1px solid rgba(255,214,120,.48);box-shadow:0 0 26px rgba(255,180,90,.18);animation:cardIn .35s cubic-bezier(.18,1.25,.3,1) both;}
+  .res-drop b{color:#fff3cf;font-size:15px;font-weight:900;}
+  .res-drop .drop-gift{font-size:18px;line-height:1;}
+  .res-drop.hidden{display:none !important;}
 
 
 /* 游戏专属动画 */
