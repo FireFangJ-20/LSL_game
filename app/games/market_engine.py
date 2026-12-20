@@ -15,6 +15,7 @@ import time
 import traceback
 
 from ..errors import ApiError
+from ..skills import DEFAULT_EQUIPPED_SKILLS, MAX_EQUIPPED_SKILLS, SKILL_IDS, SKILL_NAMES
 
 CAPACITY = 2
 TURN_SECONDS = 15
@@ -23,8 +24,7 @@ WIN_POINTS = 2000
 BASE_HP = 100
 BASE_ATK = 40
 BASE_DEF = 20
-SKILL_IDS = ("water", "refill", "instant")
-SKILL_NAMES = {"water": "流水啦", "refill": "补水啦", "instant": "跟你没玩"}
+DEFAULT_SKILLS = tuple(DEFAULT_EQUIPPED_SKILLS)
 
 
 def _base_stats():
@@ -32,9 +32,11 @@ def _base_stats():
 
 
 class MarketEngine:
-    def __init__(self, award_points=None, rng=None):
+    def __init__(self, award_points=None, rng=None, skills_for=None):
         self._award_points = award_points
         self._rng = rng or random.SystemRandom()
+        # skills_for(username) -> 该玩家在技能库中携带的技能 id 列表
+        self._skills_for = skills_for
         self._lock = threading.RLock()
         self._players = []   # [{"username", "ready", "lastSeen"}]
         self._match = None   # 当前对局（battle / finished）或 None
@@ -122,6 +124,11 @@ class MarketEngine:
                 raise ApiError(409, "NO_BATTLE", "当前没有进行中的对局")
             if match["turn"] != username:
                 raise ApiError(409, "NOT_YOUR_TURN", "还没轮到你出手（超时会自动随机使用技能）")
+            if skill not in SKILL_IDS:
+                raise ApiError(400, "INVALID_SKILL", "技能不存在")
+            equipped = match.get("skills", {}).get(username) or list(DEFAULT_SKILLS)
+            if skill not in equipped:
+                raise ApiError(409, "SKILL_NOT_EQUIPPED", "你没有携带这个技能，请先在技能库中携带")
             self._apply_skill(match, username, skill, now, auto=False)
             return self._snapshot(username, now)
 
@@ -133,6 +140,26 @@ class MarketEngine:
             if player["username"] == username:
                 return player
         return None
+
+    def _player_skills(self, username):
+        """读取玩家携带的技能（限制在技能目录与携带上限内），异常时回退默认技能。"""
+        raw = None
+        if self._skills_for is not None:
+            try:
+                raw = self._skills_for(username)
+            except Exception:
+                traceback.print_exc()
+                raw = None
+        result = []
+        if isinstance(raw, (list, tuple)):
+            for skill_id in raw:
+                if isinstance(skill_id, str) and skill_id in SKILL_IDS and skill_id not in result:
+                    result.append(skill_id)
+                    if len(result) >= MAX_EQUIPPED_SKILLS:
+                        break
+        if not result:
+            result = list(DEFAULT_SKILLS)
+        return result
 
     @staticmethod
     def _log(match, text, kind="system"):
@@ -172,6 +199,7 @@ class MarketEngine:
             "turnStartedAt": now,
             "round": 1,
             "stats": {p1: _base_stats(), p2: _base_stats()},
+            "skills": {p1: self._player_skills(p1), p2: self._player_skills(p2)},
             "winner": None,
             "reason": "",
             "awarded": False,
@@ -239,6 +267,14 @@ class MarketEngine:
                 self._finish_match(match, actor_name, "触发「跟你没玩」秒杀", now)
             else:
                 self._log(match, "{} 使用【跟你没玩】，可惜没有触发秒杀……".format(actor_name), "instant")
+        elif skill == "shelter":
+            # 水流庇护：自身防御提升 20%（按当前值计算，四舍五入，可叠加）
+            actor["def"] = int(math.floor(actor["def"] * 1.2 + 0.5))
+            self._log(
+                match,
+                "{} 使用【水流庇护】，防御提升 20%（防御 {}）！".format(actor_name, actor["def"]),
+                "shelter",
+            )
 
         match["round"] += 1
         if not finished:
@@ -278,7 +314,8 @@ class MarketEngine:
             actor = match.get("turn")
             active_names = [p["username"] for p in self._players]
             if actor in match["stats"] and actor in active_names:
-                skill = self._rng.choice(SKILL_IDS)
+                choices = match.get("skills", {}).get(actor) or list(DEFAULT_SKILLS)
+                skill = self._rng.choice(choices)
                 self._apply_skill(match, actor, skill, now, auto=True)
             else:
                 self._match = None
@@ -314,6 +351,10 @@ class MarketEngine:
                         "alive": stat["hp"] > 0,
                     }
                     for name, stat in match["stats"].items()
+                },
+                "skills": {
+                    name: list(match.get("skills", {}).get(name, DEFAULT_SKILLS))
+                    for name in match["order"]
                 },
                 "log": [dict(item) for item in match["log"][-30:]],
             }

@@ -1,7 +1,13 @@
 """用户数据持久化：admin.json 的原子读写与排行榜计算。
 
-admin.json 结构（每个用户仅三个字段）：
-  {"users": [{"username": str, "password": str, "totalPoints": int}]}
+admin.json 结构：
+  {"users": [{
+    "username": str,
+    "password": str,
+    "totalPoints": int,
+    "learnedSkills": [str, ...],    # 可选；旧数据缺失时按默认初始技能处理
+    "equippedSkills": [str, ...]    # 可选；最多携带 4 个技能
+  }]}
 
 本模块不感知 HTTP，也不感知任何子游戏规则；只提供线程安全的用户数据操作。
 """
@@ -33,7 +39,7 @@ class AdminStore:
                 self.load()
 
     def load(self):
-        """读取并规范化 admin.json，只保留约定的三个用户字段。"""
+        """读取并规范化 admin.json，保留约定的用户字段与可选技能字段。"""
         if not os.path.exists(self.path):
             return empty_db()
         try:
@@ -56,7 +62,16 @@ class AdminStore:
                 raise DataFileError("用户 {} 缺少合法的 password".format(username))
             if isinstance(total, bool) or not isinstance(total, int) or total < 0:
                 raise DataFileError("用户 {} 的 totalPoints 应为非负整数".format(username))
-            users.append({"username": username, "password": password, "totalPoints": total})
+            normalized = {"username": username, "password": password, "totalPoints": total}
+            for field in ("learnedSkills", "equippedSkills"):
+                if field in item:
+                    value = item.get(field)
+                    if not isinstance(value, list) or any(
+                        not isinstance(skill, str) or not skill for skill in value
+                    ):
+                        raise DataFileError("用户 {} 的 {} 应为字符串数组".format(username, field))
+                    normalized[field] = list(value)
+            users.append(normalized)
         return {"users": users}
 
     def save(self, db):

@@ -17,6 +17,7 @@ import time
 from ..config import VERSION
 from ..errors import ApiError
 from ..responses import ok
+from ..skills import DEFAULT_EQUIPPED_SKILLS, effective_equipped_skills
 from .base import BaseGame
 from .market_engine import MarketEngine, SKILL_IDS
 
@@ -38,8 +39,16 @@ class MarketGame(BaseGame):
     }
 
     def __init__(self, storage, rng=None):
-        # 通过构造函数显式注入依赖：积分入账函数 + 随机源（测试可替换）
-        self.engine = MarketEngine(award_points=storage.award_points, rng=rng)
+        # 通过构造函数显式注入依赖：积分入账函数 + 随机源（测试可替换）+ 技能库读取
+        def skills_for(username):
+            with storage.lock:
+                db = storage.load()
+                user = storage.find_user(db, username)
+            if not user:
+                return list(DEFAULT_EQUIPPED_SKILLS)
+            return effective_equipped_skills(user)
+
+        self.engine = MarketEngine(award_points=storage.award_points, rng=rng, skills_for=skills_for)
 
     def register_routes(self, router):
         router.add("GET", "/api/market/state", self._handle_state, auth=True)

@@ -26,6 +26,14 @@
       var k = (e.key || '').toLowerCase();
       var gate = $('#versionGate');
       if (gate && !gate.classList.contains('hidden')) return;
+      if (LSL.users && LSL.users.isOpen()) {
+        if (k === 'escape') LSL.users.close();
+        return;
+      }
+      if (LSL.skills && LSL.skills.isOpen()) {
+        if (k === 'escape') LSL.skills.close();
+        return;
+      }
       if (LSL.leaderboard && LSL.leaderboard.isOpen()) {
         if (k === 'escape') LSL.leaderboard.close();
       }
@@ -38,7 +46,10 @@
 
     LSL.version.init();
     LSL.leaderboard.init();
+    LSL.users.init();
+    LSL.skills.init();
     LSL.auth.init();
+    LSL.presence.init();
     LSL.lobby.init();
     bindGlobalKeys();
 

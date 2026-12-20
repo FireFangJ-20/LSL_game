@@ -8,6 +8,7 @@ import re
 
 from .errors import ApiError
 from .responses import ok
+from .skills import DEFAULT_EQUIPPED_SKILLS, DEFAULT_LEARNED_SKILLS
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fff-]{2,20}$")
 USERNAME_RULE = "用户名需为 2–20 位中文、字母、数字、下划线或短横线"
@@ -39,7 +40,7 @@ def _validate_password(password, label="密码"):
         raise ApiError(400, "INVALID_PASSWORD", "{}不能全是空格".format(label))
 
 
-def register_auth_routes(router, storage, sessions):
+def register_auth_routes(router, storage, sessions, presence=None):
     """把用户系统接口注册到 Router。"""
 
     def handle_register(ctx):
@@ -62,10 +63,18 @@ def register_auth_routes(router, storage, sessions):
             # 用户名不能重复：忽略大小写比较
             if storage.username_taken(db, username):
                 raise ApiError(409, "USERNAME_TAKEN", "用户名已存在，换一个试试")
-            db["users"].append({"username": username, "password": password, "totalPoints": 0})
+            db["users"].append({
+                "username": username,
+                "password": password,
+                "totalPoints": 0,
+                "learnedSkills": list(DEFAULT_LEARNED_SKILLS),
+                "equippedSkills": list(DEFAULT_EQUIPPED_SKILLS),
+            })
             storage.save(db)
 
         token = sessions.create(username)
+        if presence is not None:
+            presence.touch(username)
         return 201, ok(message="用户创建成功", token=token, user={"username": username, "totalPoints": 0})
 
     def handle_login(ctx):
@@ -85,6 +94,8 @@ def register_auth_routes(router, storage, sessions):
             user_data = storage.public_user(user)
 
         token = sessions.create(username)
+        if presence is not None:
+            presence.touch(username)
         return ok(message="登录成功", token=token, user=user_data)
 
     def handle_change_password(ctx):
@@ -117,6 +128,8 @@ def register_auth_routes(router, storage, sessions):
 
         # 密码变更后让该用户所有已登录会话立即失效
         sessions.drop_user(username)
+        if presence is not None:
+            presence.clear(username)
         return ok(message="密码修改成功，请使用新密码登录")
 
     def handle_me(ctx):

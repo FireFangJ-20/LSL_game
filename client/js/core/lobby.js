@@ -24,19 +24,27 @@
     ui.best = $('#menuBest');
     ui.versionTags = LSL.util.$$('.js-client-version');
     ui.btnLeaderboard = $('#btnLeaderboard');
+    ui.btnUsers = $('#btnUsers');
+    ui.btnSkills = $('#btnSkills');
     ui.btnChangePwd = $('#btnChangePwd');
     ui.btnLogout = $('#btnLogout');
 
     ui.versionTags.forEach(function (el) { el.textContent = cfg.CLIENT_VERSION; });
     ui.btnLeaderboard.addEventListener('click', function () { LSL.leaderboard.open(); });
+    ui.btnUsers.addEventListener('click', function () { LSL.users.open(); });
+    ui.btnSkills.addEventListener('click', function () { LSL.skills.open(); });
     ui.btnChangePwd.addEventListener('click', function () {
       LSL.sfx.ensureContext(); LSL.sfx.click();
       LSL.leaderboard.close();
+      LSL.users.close();
+      LSL.skills.close();
       var user = LSL.auth.getUser();
       LSL.auth.openChangePassword(user ? user.username : '');
     });
     ui.btnLogout.addEventListener('click', function () {
       LSL.leaderboard.close();
+      LSL.users.close();
+      LSL.skills.close();
       LSL.auth.logout();
     });
 
@@ -63,6 +71,8 @@
 
   function onShow() {
     LSL.leaderboard.close();
+    LSL.users.close();
+    LSL.skills.close();
     updateAccount();
     loadGames();
   }
