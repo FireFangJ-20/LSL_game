@@ -5,6 +5,7 @@
   award_points(username, amount) -> int | None   胜者加分回调（由 AdminStore.award_points 提供）
   rng                                            随机源（默认 SystemRandom，测试可传固定 RNG）
   skills_for(username) -> list[str]              玩家携带技能读取回调（默认回退初始技能）
+  record_result(winner, loser)                   对局结果记录回调（用于农贸市场排行榜）
 
 v0.2.3 战斗规则：
   - 六项属性：体力、攻击、防御、特攻、特防、速度
@@ -96,11 +97,13 @@ def _base_stats(skills):
 
 
 class MarketEngine:
-    def __init__(self, award_points=None, rng=None, skills_for=None):
+    def __init__(self, award_points=None, rng=None, skills_for=None, record_result=None):
         self._award_points = award_points
         self._rng = rng or random.SystemRandom()
         # skills_for(username) -> 该玩家在技能库中携带的技能 id 列表
         self._skills_for = skills_for
+        # record_result(winner, loser) -> 记录农贸市场胜负场数
+        self._record_result = record_result
         self._lock = threading.RLock()
         self._players = []   # [{"username", "ready", "lastSeen"}]
         self._match = None   # 当前对局（battle / finished）或 None
@@ -249,6 +252,12 @@ class MarketEngine:
                 traceback.print_exc()
                 awarded = False
         match["awarded"] = awarded
+        if winner and self._record_result is not None:
+            loser = next((name for name in match.get("order", []) if name != winner), None)
+            try:
+                self._record_result(winner, loser)
+            except Exception:
+                traceback.print_exc()
         if winner and awarded:
             self._log(match, "{} 获胜，获得 {} 积分！（{}）".format(winner, WIN_POINTS, reason), "finish")
         elif winner:

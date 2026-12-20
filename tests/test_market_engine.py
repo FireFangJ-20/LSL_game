@@ -456,6 +456,32 @@ class MarketEngineTests(unittest.TestCase):
         self.assertEqual(m["stats"]["Bob"]["stages"]["def"], 0)
         self.assertEqual(m["stats"]["Alice"]["pp"]["guai_dan_ke_ke_qiu"], 5)
 
+
+    def test_record_result_called_once_for_win_and_not_for_both_stale(self):
+        results = []
+        engine = MarketEngine(
+            award_points=lambda u, a: a,
+            rng=FakeRng(),
+            record_result=lambda w, l: results.append((w, l)),
+        )
+        engine.enter("Alice", 1000.0)
+        engine.enter("Bob", 1000.0)
+        engine.set_ready("Alice", True, 1000.0)
+        engine.set_ready("Bob", True, 1000.0)
+        engine.leave("Bob", 1001.0)
+        self.assertEqual(results, [("Alice", "Bob")])
+        engine.state("Alice", 1002.0)
+        self.assertEqual(results, [("Alice", "Bob")])
+
+        results2 = []
+        engine2 = MarketEngine(rng=FakeRng(), record_result=lambda w, l: results2.append((w, l)))
+        engine2.enter("Alice", 1000.0)
+        engine2.enter("Bob", 1000.0)
+        engine2.set_ready("Alice", True, 1000.0)
+        engine2.set_ready("Bob", True, 1000.0)
+        engine2.enter("Carol", 1000.0 + STALE_SECONDS + 5)
+        self.assertEqual(results2, [])
+
     def test_unknown_skill_and_not_in_market(self):
         engine, _, _ = self.start_battle(choice_value="ai_dui_le")
         with self.assertRaises(ApiError) as ctx:

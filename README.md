@@ -1,6 +1,6 @@
-# 流水啦！LSL_V0.2.3 —— 模块化联网游戏大厅
+# 流水啦！LSL_V0.2.4 —— 模块化联网游戏大厅
 
-LSL_V0.2.3 是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、技能库、积分排行榜、版本校验、游戏大厅，以及 4 个子游戏席位（已上线 **LOL哥真胆大**、**八圣农贸市场大战**，另有 2 个预留席位）。v0.2.3 重做了农贸市场六项属性、能力等级、致命一击与 16 个技能的对战机制。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
+LSL_V0.2.4 是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、技能库、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 4 个子游戏席位（已上线 **LOL哥真胆大**、**八圣农贸市场大战**，另有 2 个预留席位）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
 
 > 协作开发请先阅读 **[docs/开发指南.md](docs/开发指南.md)**：其中写明了模块边界、HTTP 接口规范、新增接口/新增子游戏的完整步骤与客户端模块契约。
 
@@ -31,7 +31,7 @@ game/
 │       ├── slot3.py          预留席位 3（coming_soon）
 │       └── slot4.py          预留席位 4（coming_soon）
 ├── client/                   客户端（静态资源）
-│   ├── LSL_V0.2.3.html       客户端外壳（核心屏幕骨架 + 资源引用）
+│   ├── LSL_V0.2.4.html       客户端外壳（核心屏幕骨架 + 资源引用）
 │   ├── css/                  base / auth / lobby / users / skills / lol_ge / market
 │   └── js/
 │       ├── core/             核心模块：namespace/config/sfx/version/api/router/auth/presence/leaderboard/users/skills/lobby/app
@@ -47,10 +47,11 @@ game/
 └── backup/
     ├── V0.1/                 升级前完整备份（V0.1 客户端、服务端、admin.json 快照、说明、脚本、systemd 单元）
     ├── V0.2.1/               升级前完整备份（V0.2.1 模块化服务端、客户端、脚本、说明与虚构测试数据快照）
-    └── V0.2.2/               升级前完整备份（V0.2.2 服务端、客户端、脚本、说明与虚构测试数据快照）
+    ├── V0.2.2/               升级前完整备份（V0.2.2 服务端、客户端、脚本、说明与虚构测试数据快照）
+    └── V0.2.3/               升级前完整备份（V0.2.3 服务端、客户端、脚本、说明与虚构测试数据快照）
 ```
 
-> V0.1 的 `LSL_V0.1.html` 与旧版服务端保存在 `backup/V0.1/`；V0.2.1 / V0.2.2 的完整模块化源码分别保存在 `backup/V0.2.1/`、`backup/V0.2.2/`，线上不再提供旧页面。备份目录不会被 HTTP 服务暴露。
+> V0.1 的 `LSL_V0.1.html` 与旧版服务端保存在 `backup/V0.1/`；V0.2.1 / V0.2.2 / V0.2.3 的完整模块化源码分别保存在对应备份目录，线上不再提供旧页面。备份目录不会被 HTTP 服务暴露。
 
 ## 访问与启动
 
@@ -82,10 +83,10 @@ python3 -m unittest discover -s tests -v
 
 ## 版本校验
 
-- 每个客户端版本使用独立的 **16 位版本校验码**；V0.2.3 的配置：
-  - 版本名：`LSL_V0.2.3`
-  - 校验码：`V023H7Q5XMT9RZ4K`
-- 服务端配置在 `app/config.py`（`VERSION` / `VERSION_CODE` / `CLIENT_FILE_NAME` / `CLIENT_PATHS`）；客户端配置在 `client/LSL_V0.2.3.html` 的 `<meta name="lsl-version">`、`<meta name="lsl-version-code">` 以及 `client/js/core/config.js` 的 `CLIENT_VERSION` / `VERSION_CODE`。
+- 每个客户端版本使用独立的 **16 位版本校验码**；V0.2.4 的配置：
+  - 版本名：`LSL_V0.2.4`
+  - 校验码：`V024T8N6WQ2XRZ5M`
+- 服务端配置在 `app/config.py`（`VERSION` / `VERSION_CODE` / `CLIENT_FILE_NAME` / `CLIENT_PATHS`）；客户端配置在 `client/LSL_V0.2.4.html` 的 `<meta name="lsl-version">`、`<meta name="lsl-version-code">` 以及 `client/js/core/config.js` 的 `CLIENT_VERSION` / `VERSION_CODE`。
 - 客户端所有接口请求都会带上 `X-LSL-Version` 与 `X-LSL-Code` 请求头。除 `/api/health` 外，服务端所有接口都会先校验版本；不匹配时返回 HTTP `426` 与 `VERSION_OUTDATED`，客户端弹出「发现新版本」覆盖层并阻止继续操作。旧版本客户端调用接口时会收到更新提示。
 - **发布下一个版本时**：生成一个新的 16 位校验码，同时更新上述位置与客户端文件名，并备份旧版本客户端。
 
@@ -106,15 +107,27 @@ python3 -m unittest discover -s tests -v
       "password": "pass1234",
       "totalPoints": 7570,
       "learnedSkills": ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la", "tu_ran_hao_qi"],
-      "equippedSkills": ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la"]
+      "equippedSkills": ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la"],
+      "marketWins": 3,
+      "marketGames": 5
     }
   ]
 }
 ```
 
-每个用户包含 `username`、`password`、`totalPoints`，以及可选的 `learnedSkills`（已学习技能）与 `equippedSkills`（当前携带技能，最多 4 个）。旧数据缺少技能字段或保存了 v0.2.2 旧技能 id 时，按默认已学习/携带前 4 个技能处理（诶对了、破解、跑步、补水啦），并在下次学习或调整携带时自动补齐。写入采用「临时文件 + 原子替换」并加线程锁。请保持文件结构合法，否则服务会拒绝读写并记录错误日志。
+每个用户包含 `username`、`password`、`totalPoints`，以及可选的 `learnedSkills`（已学习技能）、`equippedSkills`（当前携带技能，最多 4 个）、`marketWins`（农贸市场获胜场数）与 `marketGames`（农贸市场总对局场数）。旧数据缺少技能字段或保存了 v0.2.2 旧技能 id 时，按默认已学习/携带前 4 个技能处理（诶对了、破解、跑步、补水啦），并在下次学习或调整携带时自动补齐。写入采用「临时文件 + 原子替换」并加线程锁。请保持文件结构合法，否则服务会拒绝读写并记录错误日志。
 
 > 数据隔离约定：真实玩家账号与密码只保存在运行目录 `/root/game/admin.json`（及 `/root/game/backup/` 内的真实快照）。协作仓库 `/root/LiuShuiLa/` 中只允许保留虚构测试用户 `test01`、`test02`、`test03`（密码均为 `test1234`），禁止把真实数据复制过去或提交到 Git。
+
+## 农贸市场排行榜
+
+- 农贸市场排行榜与积分排行榜在游戏大厅账号栏并列展示，也可在两个排行榜弹窗页签之间切换。
+- 统计每个账号在农贸市场对局中的：
+  - **获胜场数**：对局正常分出胜负且该玩家为胜者时 +1（包括对手离开、掉线判胜）；
+  - **胜率**：`获胜场数 ÷ 总对局场数 × 100%`；总场数为 0 时胜率显示为 `0%`。
+- 双人对局分出胜负时，双方总场数各 +1，胜者获胜场数 +1；双方同时掉线导致对局取消时不记录。
+- 排行榜按获胜场数降序、胜率降序排名，同胜场且同胜率并列同一名次；所有账号（包括新注册账号）初始获胜场数与总场数均为 `0`。
+- 数据持久化在 `admin.json` 的 `marketWins` / `marketGames` 字段中。
 
 ## 所有用户与在线状态
 
@@ -144,7 +157,8 @@ python3 -m unittest discover -s tests -v
 
 大厅还包含：
 
-- **排行榜**：展示所有玩家的名次与昵称，**不显示具体积分**；同分玩家并列同一名次。接口返回的每条记录也仅包含 `rank` 与 `username`。
+- **积分排行榜**：展示所有玩家的名次与昵称，**不显示具体积分**；同分玩家并列同一名次。接口返回的每条记录也仅包含 `rank` 与 `username`。
+- **农贸市场排行榜**：展示所有玩家的名次、昵称、获胜场数与胜率，初始所有账号均为 0。
 - **所有用户**：查看全部玩家昵称及在线 / 离线 / 游戏中状态（含具体游戏名称）。
 - **技能库**：查看已学习 / 未学习技能，选择携带技能（最多 4 个），花费积分学习新技能。
 - 账号栏：当前玩家、累计积分、排行榜、所有用户、技能库、修改密码、退出登录。
@@ -212,7 +226,8 @@ python3 -m unittest discover -s tests -v
 | POST | `/api/skills/learn` | 是 | `{"skillId": "tu_ran_hao_qi"}`：按顺序花费 20000 积分解锁下一个新技能 |
 | POST | `/api/skills/equip` | 是 | `{"skills": ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la"]}`：设置携带技能（1–4 个，且必须已学习） |
 | POST | `/api/score` | 是 | `points`, `roundId`：累加 LOL哥真胆大 得分（同一 `roundId` 只计一次） |
-| GET | `/api/leaderboard` | 是 | 排行榜：`[{rank, username}]`，不含积分 |
+| GET | `/api/leaderboard` | 是 | 积分排行榜：`[{rank, username}]`，不含积分 |
+| GET | `/api/market/leaderboard` | 是 | 农贸市场排行榜：`[{rank, username, wins, games, winRate}]` |
 | GET | `/api/games` | 是 | 大厅 4 个子游戏卡片的元数据列表 |
 | GET | `/api/market/state` | 是 | 农贸市场/对局快照（轮询、心跳、触发超时与掉线处理） |
 | POST | `/api/market/enter` | 是 | `{}`：进入农贸市场；满员返回 409 `MARKET_FULL`「人满了，你只能看着」 |
@@ -220,10 +235,10 @@ python3 -m unittest discover -s tests -v
 | POST | `/api/market/ready` | 是 | `{"ready": true/false}`：准备/取消准备；双方准备后开战 |
 | POST | `/api/market/action` | 是 | `{"skill": "ai_dui_le"}`：当前回合玩家释放已携带且有剩余次数的技能 |
 
-静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*` 下的在线资源；`/LSL_V0.2.3.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
+静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*` 下的在线资源；`/LSL_V0.2.4.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
 
 ## 说明与限制
 
 - 登录会话、在线状态/当前游戏与农贸市场/对局状态保存在服务端内存中：**重启服务端后玩家需要重新登录，在线状态会清空，进行中的对局会被清空**；`admin.json` 里的账号、累计积分与技能库数据不会丢失。
 - 当前使用 HTTP 明文传输，且密码按需求明文保存在 `admin.json` 中，仅适合课程演示 / 小范围测试；正式公网运营建议升级 HTTPS 并改回密码哈希存储。
-- 回滚到 V0.2.2 时使用 `backup/V0.2.2/` 中的完整源码与客户端；回滚到 V0.2.1 / V0.1 时使用对应备份目录。注意不要用备份里的 `admin.json` 快照直接覆盖线上较新的玩家数据，除非确认要整体回滚。
+- 回滚到 V0.2.3 时使用 `backup/V0.2.3/` 中的完整源码与客户端；回滚到更早版本时使用对应备份目录。注意不要用备份里的 `admin.json` 快照直接覆盖线上较新的玩家数据，除非确认要整体回滚。

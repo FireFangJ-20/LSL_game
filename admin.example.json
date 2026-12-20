@@ -15,7 +15,9 @@
         "po_jie",
         "pao_bu",
         "bu_shui_la"
-      ]
+      ],
+      "marketWins": 0,
+      "marketGames": 0
     },
     {
       "username": "test02",
@@ -32,7 +34,9 @@
         "po_jie",
         "pao_bu",
         "bu_shui_la"
-      ]
+      ],
+      "marketWins": 0,
+      "marketGames": 0
     },
     {
       "username": "test03",
@@ -49,7 +53,9 @@
         "po_jie",
         "pao_bu",
         "bu_shui_la"
-      ]
+      ],
+      "marketWins": 0,
+      "marketGames": 0
     }
   ]
 }

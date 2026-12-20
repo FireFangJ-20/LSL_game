@@ -6,7 +6,9 @@ admin.json 结构：
     "password": str,
     "totalPoints": int,
     "learnedSkills": [str, ...],    # 可选；旧数据缺失时按默认初始技能处理
-    "equippedSkills": [str, ...]    # 可选；最多携带 4 个技能
+    "equippedSkills": [str, ...],   # 可选；最多携带 4 个技能
+    "marketWins": int,              # 可选；农贸市场获胜场数
+    "marketGames": int              # 可选；农贸市场总对局场数（含胜/负）
   }]}
 
 本模块不感知 HTTP，也不感知任何子游戏规则；只提供线程安全的用户数据操作。
@@ -16,6 +18,7 @@ import json
 import os
 import tempfile
 import threading
+from fractions import Fraction
 
 from .errors import DataFileError
 
@@ -71,6 +74,14 @@ class AdminStore:
                     ):
                         raise DataFileError("用户 {} 的 {} 应为字符串数组".format(username, field))
                     normalized[field] = list(value)
+            for field in ("marketWins", "marketGames"):
+                if field in item:
+                    value = item.get(field)
+                    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                        raise DataFileError("用户 {} 的 {} 应为非负整数".format(username, field))
+                    normalized[field] = value
+            if normalized.get("marketWins", 0) > normalized.get("marketGames", 0):
+                raise DataFileError("用户 {} 的 marketWins 不能大于 marketGames".format(username))
             users.append(normalized)
         return {"users": users}
 
@@ -112,6 +123,14 @@ class AdminStore:
     def public_user(user):
         return {"username": user["username"], "totalPoints": user["totalPoints"]}
 
+    @staticmethod
+    def market_stats(user):
+        """返回用户在农贸市场的 (wins, games, winRate)。缺失字段按 0 处理。"""
+        wins = int(user.get("marketWins", 0) or 0)
+        games = int(user.get("marketGames", 0) or 0)
+        rate = round(wins * 100.0 / games, 1) if games > 0 else 0.0
+        return wins, games, rate
+
     # ---------- 积分与排行榜 ----------
     def award_points(self, username, amount):
         """给指定用户累加积分并返回最新总积分；用户不存在时返回 None。"""
@@ -123,6 +142,24 @@ class AdminStore:
             user["totalPoints"] += amount
             self.save(db)
             return user["totalPoints"]
+
+    def record_market_result(self, winner, loser):
+        """记录一场农贸市场对局结果：胜者 +1 胜场、双方 +1 总场数。"""
+        with self.lock:
+            db = self.load()
+            winner_user = self.find_user(db, winner) if winner else None
+            loser_user = self.find_user(db, loser) if loser and loser != winner else None
+            changed = False
+            if winner_user:
+                winner_user["marketWins"] = int(winner_user.get("marketWins", 0)) + 1
+                winner_user["marketGames"] = int(winner_user.get("marketGames", 0)) + 1
+                changed = True
+            if loser_user:
+                loser_user["marketGames"] = int(loser_user.get("marketGames", 0)) + 1
+                changed = True
+            if changed:
+                self.save(db)
+            return changed
 
     @staticmethod
     def leaderboard(db):
@@ -140,4 +177,33 @@ class AdminStore:
                 last_points = points
                 last_rank = rank
             board.append({"rank": rank, "username": user["username"]})
+        return board
+
+    @staticmethod
+    def market_leaderboard(db):
+        """农贸市场排行榜：按胜场降序、胜率降序排名，返回胜场、总场数与胜率。"""
+        rows = []
+        for user in db["users"]:
+            wins, games, rate = AdminStore.market_stats(user)
+            rate_fraction = Fraction(wins, games) if games > 0 else Fraction(0, 1)
+            rows.append((user, wins, games, rate, rate_fraction))
+        rows.sort(key=lambda item: (-item[1], -item[4], item[0]["username"].casefold()))
+        board = []
+        last_key = None
+        last_rank = 0
+        for index, (user, wins, games, rate, rate_fraction) in enumerate(rows, start=1):
+            key = (wins, rate_fraction)
+            if last_key is not None and key == last_key:
+                rank = last_rank
+            else:
+                rank = index
+                last_key = key
+                last_rank = rank
+            board.append({
+                "rank": rank,
+                "username": user["username"],
+                "wins": wins,
+                "games": games,
+                "winRate": rate,
+            })
         return board

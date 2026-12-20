@@ -1,0 +1,230 @@
+"""HTTP 传输层：只负责解析请求、提供静态文件、调用 Router 并输出 JSON。
+
+这里不包含任何业务逻辑。业务接口在 app/auth_routes.py、app/core_routes.py、
+app/games/*.py 中实现，通过 Router.dispatch() 调用。
+"""
+
+import json
+import os
+import sys
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+from . import config
+from .errors import ApiError, DataFileError
+
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".ico": "image/x-icon",
+}
+
+
+class GameHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 128
+
+    def handle_error(self, request, client_address):
+        # 浏览器关闭页面 / 刷新时的正常断连不需要打印整段堆栈
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
+
+
+class GameRequestHandler(BaseHTTPRequestHandler):
+    server_version = "LiuShuiLa/0.2.3"
+    protocol_version = "HTTP/1.1"
+
+    # ============================================================
+    # 响应工具
+    # ============================================================
+    def _cors_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-LSL-Version, X-LSL-Code")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Max-Age", "86400")
+
+    def _send_json(self, status, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self._cors_headers()
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    # ============================================================
+    # 请求体读取（一次性读完，避免长连接残留污染下一个请求）
+    # ============================================================
+    def _read_request_body(self):
+        header = self.headers.get("Content-Length")
+        try:
+            length = int(header or "0")
+        except ValueError:
+            self.close_connection = True
+            return None, (400, {"ok": False, "code": "BAD_REQUEST", "message": "请求格式不正确"})
+        if length < 0:
+            self.close_connection = True
+            return None, (400, {"ok": False, "code": "BAD_REQUEST", "message": "请求格式不正确"})
+        if length > config.MAX_BODY_BYTES:
+            self.close_connection = True
+            return None, (413, {"ok": False, "code": "TOO_LARGE", "message": "请求内容过大"})
+        if length == 0:
+            return b"", None
+        chunks = []
+        remaining = length
+        try:
+            while remaining > 0:
+                chunk = self.rfile.read(remaining)
+                if not chunk:
+                    self.close_connection = True
+                    return None, (400, {"ok": False, "code": "BAD_REQUEST", "message": "请求内容不完整"})
+                chunks.append(chunk)
+                remaining -= len(chunk)
+        except OSError:
+            self.close_connection = True
+            return None, (400, {"ok": False, "code": "BAD_REQUEST", "message": "请求读取失败"})
+        return b"".join(chunks), None
+
+    # ============================================================
+    # 静态资源
+    # ============================================================
+    @staticmethod
+    def _looks_like_client_path(path):
+        return path in config.CLIENT_PATHS
+
+    def _resolve_static(self, path):
+        """把 URL 映射到 client/ 下的安全文件路径；不允许越权访问其他目录。"""
+        client_dir = os.path.realpath(self.server.application.client_dir)
+        if path in config.CLIENT_PATHS:
+            full = os.path.realpath(os.path.join(client_dir, config.CLIENT_FILE_NAME))
+        elif path.startswith("/css/") or path.startswith("/js/"):
+            rel = path.lstrip("/")
+            parts = rel.split("/")
+            if ".." in parts or "" in parts or "\x00" in rel:
+                return None
+            full = os.path.realpath(os.path.join(client_dir, *parts))
+            css_dir = os.path.join(client_dir, "css") + os.sep
+            js_dir = os.path.join(client_dir, "js") + os.sep
+            if not (full.startswith(css_dir) or full.startswith(js_dir)):
+                return None
+            if os.path.splitext(full)[1].lower() not in CONTENT_TYPES:
+                return None
+        else:
+            return None
+        if not os.path.isfile(full):
+            return None
+        return full
+
+    def _try_serve_static(self, path, head_only=False):
+        full = self._resolve_static(path)
+        if full is None:
+            return False
+        try:
+            with open(full, "rb") as f:
+                body = f.read()
+        except OSError as exc:
+            self.log_error("无法读取静态文件 %s: %s", full, exc)
+            self._send_json(500, {"ok": False, "code": "CLIENT_MISSING", "message": "客户端文件不存在"})
+            return True
+        ctype = CONTENT_TYPES.get(os.path.splitext(full)[1].lower(), "application/octet-stream")
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if not head_only:
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        return True
+
+    # ============================================================
+    # API 调度
+    # ============================================================
+    def _handle_api(self, method, path, query, raw_body):
+        try:
+            status, payload = self.server.application.router.dispatch(
+                method, path, query=query, headers=self.headers, raw_body=raw_body
+            )
+        except ApiError as exc:
+            payload = {"ok": False, "code": exc.code, "message": exc.message}
+            payload.update(exc.extra)
+            status = exc.status
+        except DataFileError as exc:
+            self.log_error("admin.json 数据异常: %s", exc)
+            status, payload = 500, {"ok": False, "code": "DATA_ERROR", "message": "服务器用户数据异常，请稍后再试"}
+        except Exception:
+            self.close_connection = True
+            self.log_error("未处理异常:\n%s", traceback.format_exc())
+            status, payload = 500, {"ok": False, "code": "INTERNAL_ERROR", "message": "服务器开小差了，请稍后再试"}
+        self._send_json(status, payload)
+
+    # ============================================================
+    # HTTP 方法入口
+    # ============================================================
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_HEAD(self):
+        path = urlsplit(self.path).path
+        if self._try_serve_static(path, head_only=True):
+            return
+        self.send_response(404)
+        self._cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        if self._try_serve_static(path):
+            return
+        if path.startswith("/api/"):
+            self._handle_api("GET", path, parse_qs(parsed.query), b"")
+            return
+        self._send_json(404, {"ok": False, "code": "NOT_FOUND", "message": "页面不存在"})
+
+    def do_POST(self):
+        raw_body, error = self._read_request_body()
+        if error is not None:
+            self._send_json(*error)
+            return
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        if not path.startswith("/api/"):
+            self._send_json(404, {"ok": False, "code": "NOT_FOUND", "message": "页面不存在"})
+            return
+        self._handle_api("POST", path, parse_qs(parsed.query), raw_body)
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("[{}] {} - {}\n".format(self.log_date_time_string(), self.address_string(), fmt % args))
+        sys.stderr.flush()
+
+
+def create_http_server(host, port, application):
+    """创建绑定到 application 的 HTTP Server（测试可传 port=0 使用随机端口）。"""
+    httpd = GameHTTPServer((host, port), GameRequestHandler)
+    httpd.application = application
+    return httpd

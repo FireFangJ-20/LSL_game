@@ -24,13 +24,15 @@
     ui.best = $('#menuBest');
     ui.versionTags = LSL.util.$$('.js-client-version');
     ui.btnLeaderboard = $('#btnLeaderboard');
+    ui.btnMarketLeaderboard = $('#btnMarketLeaderboard');
     ui.btnUsers = $('#btnUsers');
     ui.btnSkills = $('#btnSkills');
     ui.btnChangePwd = $('#btnChangePwd');
     ui.btnLogout = $('#btnLogout');
 
     ui.versionTags.forEach(function (el) { el.textContent = cfg.CLIENT_VERSION; });
-    ui.btnLeaderboard.addEventListener('click', function () { LSL.leaderboard.open(); });
+    ui.btnLeaderboard.addEventListener('click', function () { LSL.leaderboard.open('points'); });
+    ui.btnMarketLeaderboard.addEventListener('click', function () { LSL.leaderboard.open('market'); });
     ui.btnUsers.addEventListener('click', function () { LSL.users.open(); });
     ui.btnSkills.addEventListener('click', function () { LSL.skills.open(); });
     ui.btnChangePwd.addEventListener('click', function () {
