@@ -1,0 +1,26 @@
+# ===== 运行期数据：绝不提交到公开仓库 =====
+# admin.json 含真实玩家账号与明文密码；backup 中的 admin.json 同样是数据快照
+admin.json
+backup/**/admin.json
+
+# 日志与进程文件
+server.log
+*.log
+server.pid
+*.pid
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 写入过程中的临时文件
+.admin-*.tmp
+*.tmp
+
+# 编辑器 / 系统文件
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

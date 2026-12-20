@@ -1,0 +1,18 @@
+[Unit]
+Description=LiuShuiLa (LSL_V0.1) user system server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/game
+ExecStart=/usr/bin/python3 /root/game/server.py
+Restart=always
+RestartSec=2
+Environment=PYTHONUNBUFFERED=1
+StandardOutput=append:/root/game/server.log
+StandardError=append:/root/game/server.log
+
+[Install]
+WantedBy=multi-user.target
