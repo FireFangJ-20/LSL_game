@@ -445,6 +445,37 @@ class PetApiTests(unittest.TestCase):
         self.assertEqual(data["code"], "BACKPACK_FULL")
         _ = some_other
 
+    def test_assemble_can_change_lead_pet(self):
+        token = self.register("PetAssembleA")
+        status, data = self.request("GET", "/api/pets", token=token)
+        self.assertEqual(status, 200)
+        water, fire, grass = [p["id"] for p in data["backpack"]]
+        self.assertEqual(data["assembledPetId"], water)
+
+        # 切换到排在后面的火系 / 草系囧哥作为首发
+        status, data = self.request("POST", "/api/pets/assemble", {"petId": fire}, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["assembledPetId"], fire)
+        self.assertEqual(data["pet"]["id"], fire)
+        self.assertTrue(data["pet"]["assembled"])
+        flags = {p["id"]: p["assembled"] for p in data["backpack"]}
+        self.assertEqual(flags, {water: False, fire: True, grass: False})
+
+        status, data = self.request("GET", "/api/pets", token=token)
+        self.assertEqual(data["assembledPetId"], fire)
+        self.assertEqual({p["id"]: p["assembled"] for p in data["backpack"]},
+                         {water: False, fire: True, grass: False})
+
+        status, data = self.request("POST", "/api/pets/assemble", {"petId": grass}, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["assembledPetId"], grass)
+        self.assertEqual({p["id"]: p["assembled"] for p in data["backpack"]},
+                         {water: False, fire: False, grass: True})
+
+        # 持久化后仍是草系首发
+        status, data = self.request("GET", "/api/pets", token=token)
+        self.assertEqual(data["assembledPetId"], grass)
+
     def test_per_pet_independent_learning_and_equip(self):
         token = self.register("PetSkillA")
         status, data = self.request("POST", "/api/score", {
