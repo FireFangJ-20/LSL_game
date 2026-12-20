@@ -18,7 +18,8 @@ VERSION_CODE = "V02K7M9Q4X8B3N6C"
 
 CLIENT_FILE_NAME = "{}.html".format(VERSION)
 CLIENT_FILE = os.path.join(CLIENT_DIR, CLIENT_FILE_NAME)
-CLIENT_PATHS = ("/", "/index.html", "/{}.html".format(VERSION), "/{}".format(VERSION))
+# 仅通过根路径提供游戏页面，不提供单独的客户端 HTML 下载入口
+CLIENT_PATHS = ("/",)
 STATIC_PREFIXES = ("/css/", "/js/")
 
 SERVICE_NAME = "liushuila-user-server"

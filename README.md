@@ -33,8 +33,6 @@ game/
 │   └── js/
 │       ├── core/             核心模块：namespace/config/sfx/version/api/router/auth/leaderboard/lobby/app
 │       └── games/            子游戏模块：registry.js、lol_ge.js、market.js
-├── tools/build_single.py     单文件客户端打包脚本（把 client/ 的 CSS/JS 内联）
-├── dist/LSL_V0.2.html        单文件分发版客户端（由打包脚本生成，可直接发给玩家）
 ├── tests/                    单元测试与接口集成测试（标准库 unittest）
 ├── docs/开发指南.md          模块与接口开发指南
 ├── admin.json                线上用户数据（用户名、明文密码、累计积分；不提交 Git）
@@ -53,11 +51,8 @@ game/
 
 服务默认监听 `0.0.0.0:888`，客户端默认连接 `http://47.108.193.109:888`：
 
-- 浏览器访问：`http://47.108.193.109:888/`
-- 客户端页面也可通过 `/LSL_V0.2.html`、`/LSL_V0.2`、`/index.html` 访问
-- 玩家直接访问网址即可游玩，不需要下载任何文件
-- 需要发送客户端文件时，分发 **`dist/LSL_V0.2.html`** 这一个文件即可：它已内联全部 CSS/JS，双击打开会连接线上服务器（需要联网）
-- 修改 `client/` 下的模块化源码后，运行 `python3 tools/build_single.py` 重新生成单文件分发版
+- **唯一游玩入口**：浏览器访问 `http://47.108.193.109:888/`
+- 不提供客户端 HTML 文件下载，也不支持单独下载 HTML 离线游玩；客户端页面、样式与脚本均由服务器在线提供
 - 本机调试：访问 `http://127.0.0.1:888/`，页面在 888 端口下会自动改用同源地址
 
 服务已注册为系统级 systemd 服务 `liushuila.service`（`/etc/systemd/system/liushuila.service`）：开机自启，异常退出后 2 秒自动重启，运行在 `system.slice` 下，不依赖 SSH 或 ZCode 用户会话。
@@ -167,7 +162,7 @@ python3 -m unittest discover -s tests -v
 | POST | `/api/market/ready` | 是 | `{"ready": true/false}`：准备/取消准备；双方准备后开战 |
 | POST | `/api/market/action` | 是 | `{"skill": "water"|"refill"|"instant"}`：当前回合玩家释放技能 |
 
-静态资源只开放客户端页面（`/`、`/index.html`、`/LSL_V0.2.html`、`/LSL_V0.2`）以及 `client/css/*`、`client/js/*` 下的样式与脚本；`admin.json`、`server.py`、`app/`、`backup/`、日志等文件不会被 HTTP 服务暴露。
+静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*` 下的在线资源；`/LSL_V0.2.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
 
 ## 说明与限制
 
