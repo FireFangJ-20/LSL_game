@@ -1,20 +1,17 @@
-"""技能库：技能目录、已学习/未学习判断、携带选择与学习接口。
+"""技能目录与每只囧哥独立技能的判断工具。
 
-技能是跨子游戏共享的核心能力，随用户数据保存在 admin.json 的：
-  learnedSkills   已学习的技能 id 列表（旧数据缺失或为旧版技能 id 时按默认初始技能处理）
-  equippedSkills  当前携带的技能 id 列表（最多 MAX_EQUIPPED_SKILLS 个）
+v0.2.5 起技能不再由账号级技能库统一管理，而是保存在每只囧哥的：
+  learnedSkills   这只囧哥已学习的技能 id 列表（按目录顺序解锁的前缀）
+  equippedSkills  这只囧哥当前携带的技能 id 列表（最多 MAX_EQUIPPED_SKILLS 个）
 
-v0.2.3 技能规则：
+规则：
   - 初始默认学习并携带前 4 个技能
   - 之后每个新技能学习花费 20000 积分，且必须按目录顺序依次解锁
   - 对局中每个技能有各自的使用次数（PP）限制
 
-本模块不依赖任何具体子游戏；农贸市场等子游戏通过 effective_equipped_skills(user)
-读取玩家携带的技能。
+本模块只提供技能目录与通用辅助函数，不提供 HTTP 接口；
+囧哥技能接口在 app/pets.py，农贸市场通过 effective_equipped_skills(pet) 读取携带技能。
 """
-
-from .errors import ApiError
-from .responses import ok
 
 UNLOCK_COST = 20000
 
@@ -309,121 +306,3 @@ def public_skill_states(learned_ids, equipped_ids):
     learned_set = set(learned_ids or [])
     equipped_set = set(equipped_ids or [])
     return [_public_skill(skill_id, learned_set, equipped_set) for skill_id in SKILL_ORDER]
-
-
-def _library_fields(storage, user):
-    learned_ids = effective_learned_skills(user)
-    equipped_ids = effective_equipped_skills(user)
-    learned_set = set(learned_ids)
-    equipped_set = set(equipped_ids)
-    skills = [_public_skill(skill_id, learned_set, equipped_set) for skill_id in SKILL_ORDER]
-    return {
-        "limit": MAX_EQUIPPED_SKILLS,
-        "equipped": equipped_ids,
-        "learned": [skill for skill in skills if skill["learned"]],
-        "unlearned": [skill for skill in skills if not skill["learned"]],
-        "skills": skills,
-        "user": storage.public_user(user),
-    }
-
-
-def register_skill_routes(router, storage):
-    """注册技能库接口（全部需要登录 + 版本校验）。"""
-
-    def _require_user(db, username):
-        user = storage.find_user(db, username)
-        if not user:
-            raise ApiError(401, "UNAUTHORIZED", "登录已过期，请重新登录")
-        return user
-
-    def handle_library(ctx):
-        with storage.lock:
-            db = storage.load()
-            user = _require_user(db, ctx.username)
-            return ok(**_library_fields(storage, user))
-
-    def handle_learn(ctx):
-        body = ctx.json()
-        skill_id = body.get("skillId")
-        if not isinstance(skill_id, str):
-            raise ApiError(400, "INVALID_SKILL", "技能不存在")
-        skill_id = skill_id.strip()
-        definition = SKILL_BY_ID.get(skill_id)
-        if not definition:
-            raise ApiError(400, "INVALID_SKILL", "技能不存在")
-
-        with storage.lock:
-            db = storage.load()
-            user = _require_user(db, ctx.username)
-            learned = effective_learned_skills(user)
-            if skill_id in learned:
-                raise ApiError(409, "SKILL_ALREADY_LEARNED", "你已经学会了【{}】".format(definition["name"]))
-            index = SKILL_ORDER.index(skill_id)
-            if index > 0:
-                previous_id = SKILL_ORDER[index - 1]
-                if previous_id not in learned:
-                    raise ApiError(
-                        409,
-                        "SKILL_LOCKED",
-                        "需要先学习【{}】才能学习【{}】".format(SKILL_NAMES[previous_id], definition["name"]),
-                    )
-            cost = int(definition["cost"])
-            if user["totalPoints"] < cost:
-                raise ApiError(
-                    400,
-                    "INSUFFICIENT_POINTS",
-                    "积分不足，学习【{}】需要 {} 积分".format(definition["name"], cost),
-                )
-            user["totalPoints"] -= cost
-            learned_set = set(learned)
-            learned_set.add(skill_id)
-            user["learnedSkills"] = [sid for sid in SKILL_ORDER if sid in learned_set]
-            user["equippedSkills"] = effective_equipped_skills(user)
-            # v0.2.5：旧技能库接口同步作用于当前装配的囧哥，保持与宠物技能独立存储兼容
-            from .pets import sync_legacy_skills_to_assembled_pet
-            sync_legacy_skills_to_assembled_pet(user, learned=True)
-            storage.save(db)
-            payload = _library_fields(storage, user)
-
-        return ok(message="学习成功！已学会【{}】".format(definition["name"]), **payload)
-
-    def handle_equip(ctx):
-        body = ctx.json()
-        skills = body.get("skills")
-        if not isinstance(skills, list) or any(not isinstance(item, str) or not item.strip() for item in skills):
-            raise ApiError(400, "INVALID_SKILLS", "携带技能列表格式不正确")
-        normalized = [item.strip() for item in skills]
-        if not normalized:
-            raise ApiError(400, "MIN_EQUIPPED", "至少需要携带 1 个技能")
-        if len(normalized) > MAX_EQUIPPED_SKILLS:
-            raise ApiError(400, "TOO_MANY_SKILLS", "最多只能携带 {} 个技能".format(MAX_EQUIPPED_SKILLS))
-        if len(set(normalized)) != len(normalized):
-            raise ApiError(400, "DUPLICATE_SKILLS", "携带技能不能重复")
-        for skill_id in normalized:
-            if skill_id not in SKILL_BY_ID:
-                raise ApiError(400, "INVALID_SKILL", "技能不存在")
-
-        with storage.lock:
-            db = storage.load()
-            user = _require_user(db, ctx.username)
-            learned = effective_learned_skills(user)
-            learned_set = set(learned)
-            for skill_id in normalized:
-                if skill_id not in learned_set:
-                    raise ApiError(
-                        409,
-                        "SKILL_NOT_LEARNED",
-                        "尚未学习【{}】，无法携带".format(SKILL_NAMES[skill_id]),
-                    )
-            user["learnedSkills"] = learned
-            user["equippedSkills"] = normalized
-            from .pets import sync_legacy_skills_to_assembled_pet
-            sync_legacy_skills_to_assembled_pet(user, equipped=True)
-            storage.save(db)
-            payload = _library_fields(storage, user)
-
-        return ok(message="携带技能已更新", **payload)
-
-    router.add("GET", "/api/skills/library", handle_library, auth=True)
-    router.add("POST", "/api/skills/learn", handle_learn, auth=True)
-    router.add("POST", "/api/skills/equip", handle_equip, auth=True)

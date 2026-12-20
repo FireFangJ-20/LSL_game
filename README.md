@@ -1,6 +1,6 @@
 # 流水啦！LSL_V0.2.5 —— 模块化联网游戏大厅
 
-LSL_V0.2.5 是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、技能库、囧哥精灵系统（隆昌厂房 / 统领C16）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 4 个子游戏席位（已上线 **LOL哥真胆大**、**八圣农贸市场大战**，另有 2 个预留席位）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
+LSL_V0.2.5 是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 4 个子游戏席位（已上线 **LOL哥真胆大**、**八圣农贸市场大战**，另有 2 个预留席位）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
 
 > 协作开发请先阅读 **[docs/开发指南.md](docs/开发指南.md)**：其中写明了模块边界、HTTP 接口规范、新增接口/新增子游戏的完整步骤与客户端模块契约。
 
@@ -16,7 +16,7 @@ game/
 │   ├── http_server.py        HTTP 传输层、静态文件、CORS
 │   ├── auth_routes.py        用户系统接口
 │   ├── core_routes.py        版本/健康检查/积分/排行榜/游戏列表接口
-│   ├── skills.py             技能目录、技能库接口（学习/携带）
+│   ├── skills.py             技能目录与每只囧哥技能判断辅助函数
 │   ├── pets.py               囧哥系统：系别克制、隆昌厂房/统领C16、独立技能接口
 │   ├── presence.py           在线状态与正在玩的游戏追踪（内存态）
 │   ├── presence_routes.py    所有用户列表、心跳/离线、退出登录接口
@@ -33,9 +33,9 @@ game/
 │       └── slot4.py          预留席位 4（coming_soon）
 ├── client/                   客户端（静态资源）
 │   ├── LSL_V0.2.5.html       客户端外壳（核心屏幕骨架 + 资源引用）
-│   ├── css/                  base / auth / lobby / users / skills / pets / lol_ge / market
+│   ├── css/                  base / auth / lobby / users / pets / lol_ge / market
 │   └── js/
-│       ├── core/             核心模块：namespace/config/sfx/version/api/router/auth/presence/leaderboard/users/skills/pets/lobby/app
+│       ├── core/             核心模块：namespace/config/sfx/version/api/router/auth/presence/leaderboard/users/pets/lobby/app
 │       └── games/            子游戏模块：registry.js、lol_ge.js、market.js
 ├── tests/                    单元测试与接口集成测试（标准库 unittest）
 ├── docs/开发指南.md          模块与接口开发指南
@@ -135,7 +135,7 @@ python3 -m unittest discover -s tests -v
 }
 ```
 
-每个用户包含 `username`、`password`、`totalPoints`，以及可选的 `learnedSkills` / `equippedSkills`（旧版账号级技能，兼容旧技能库）、`marketWins` / `marketGames`（农贸市场战绩）与 `pets`（囧哥列表）。`pets` 缺失时旧账号首次访问会自动初始化为背包中的水、火、草三只囧哥；不同囧哥通过唯一 `id`（`pet_XXXX`）区分，同系别也不会互相覆盖。旧数据缺少技能字段或保存了 v0.2.2 旧技能 id 时，按默认已学习/携带前 4 个技能处理（诶对了、破解、跑步、补水啦），并在下次学习或调整携带时自动补齐。写入采用「临时文件 + 原子替换」并加线程锁。请保持文件结构合法，否则服务会拒绝读写并记录错误日志。
+每个用户包含 `username`、`password`、`totalPoints`，以及可选的 `learnedSkills` / `equippedSkills`（旧版账号级技能字段，仅保留数据兼容）、`marketWins` / `marketGames`（农贸市场战绩）与 `pets`（囧哥列表）。`pets` 缺失时旧账号首次访问会自动初始化为背包中的水、火、草三只囧哥；不同囧哥通过唯一 `id`（`pet_XXXX`）区分，同系别也不会互相覆盖。旧数据缺少技能字段或保存了 v0.2.2 旧技能 id 时，按默认已学习/携带前 4 个技能处理（诶对了、破解、跑步、补水啦），并在下次学习或调整携带时自动补齐。写入采用「临时文件 + 原子替换」并加线程锁。请保持文件结构合法，否则服务会拒绝读写并记录错误日志。
 
 > 数据隔离约定：真实玩家账号与密码只保存在运行目录 `/root/game/admin.json`（及 `/root/game/backup/` 内的真实快照）。协作仓库 `/root/LiuShuiLa/` 中只允许保留虚构测试用户 `test01`、`test02`、`test03`（密码均为 `test1234`），禁止把真实数据复制过去或提交到 Git。
 
@@ -168,13 +168,12 @@ python3 -m unittest discover -s tests -v
 - 客户端登录后每 15 秒发送一次心跳（`POST /api/presence/heartbeat`）；进入子游戏时上报当前游戏 id，离开或对局结束时清除。页面关闭时调用 `POST /api/presence/offline` 主动标记离线。
 - 用户列表每 5 秒自动刷新，也可手动点击「↻ 刷新」；玩家按「游戏中 → 在线 → 离线」排序，同状态按昵称排序。
 
-## 技能库
+## 技能与学习
 
-- 大厅账号栏新增「📚 技能库」按钮，弹窗内分为「已学习」和「未学习」两个页签，顶部显示当前积分与已携带数量（最多携带 4 个技能，至少携带 1 个）。
-- 初始已学习并默认携带前 4 个技能：**诶对了**、**破解**、**跑步**、**补水啦**。
+- 技能按**每只囧哥独立**保存在 `admin.json` 的 `pets` 数据中，不再提供大厅级旧技能库入口（`/api/skills/*` 已移除）；统一在「🎒 统领C16」中选中囧哥后学习 / 调整携带技能。
+- 初始每只囧哥默认学习并携带前 4 个技能：**诶对了**、**破解**、**跑步**、**补水啦**。
 - 其余 12 个技能每个学习需要 **20000 积分**，并且必须**按表格顺序依次解锁**：只有学会了前一个技能，才能学习下一个（否则返回 `SKILL_LOCKED`）；积分不足返回 `INSUFFICIENT_POINTS`。
-- 在「未学习」页签点击学习并确认后，服务端在数据锁内扣除积分并写入 `learnedSkills`。学习成功后可在「已学习」页签点击「携带 / 取消携带」，携带列表写入 `equippedSkills`。
-- 技能库状态随账号保存在 `admin.json` 中，重新登录不会丢失。
+- 学习与携带状态随对应囧哥保存在 `admin.json` 中，重新登录不会丢失。
 
 ## 游戏大厅（4 个子游戏席位）
 
@@ -190,9 +189,9 @@ python3 -m unittest discover -s tests -v
 - **积分排行榜**：展示所有玩家的名次与昵称，**不显示具体积分**；同分玩家并列同一名次。接口返回的每条记录也仅包含 `rank` 与 `username`。
 - **农贸市场排行榜**：展示所有玩家的名次、昵称、获胜场数与胜率，初始所有账号均为 0。
 - **所有用户**：查看全部玩家昵称及在线 / 离线 / 游戏中状态（含具体游戏名称）。
-- **技能库（旧版兼容）**：查看已学习 / 未学习技能，操作会同步作用于当前装配的囧哥；新版本推荐在统领C16中对每只囧哥独立学习技能。
+- **技能管理**：旧版大厅技能库已移除，每只囧哥的独立技能统一在「统领C16」中管理。
 - **统领C16 / 隆昌厂房**：管理囧哥背包（6 只）与仓库（40 只），装配首发、学习技能、带进背包或放生。
-- 账号栏：当前玩家、累计积分、排行榜、所有用户、技能库、统领C16、隆昌厂房、修改密码、退出登录。
+- 账号栏：当前玩家、累计积分、排行榜、所有用户、统领C16、隆昌厂房、修改密码、退出登录。
 
 新增子游戏只需要添加服务端模块与客户端模块并注册，大厅卡片会自动出现，无需修改大厅核心代码（详见 `docs/开发指南.md`）。
 
@@ -255,9 +254,6 @@ python3 -m unittest discover -s tests -v
 | GET | `/api/users` | 是 | 所有用户：`users: [{username, status, gameId, gameName}]`，`status` 为 `online` / `offline` / `ingame` |
 | POST | `/api/presence/heartbeat` | 是 | `{"gameId": "lol_ge"|"market"|""}`：心跳并上报当前正在玩的游戏 |
 | POST | `/api/presence/offline` | 是 | `{}`：主动标记离线（页面关闭时调用） |
-| GET | `/api/skills/library` | 是 | 技能库：`limit`, `equipped`, `learned`, `unlearned`, `skills`, `user` |
-| POST | `/api/skills/learn` | 是 | `{"skillId": "tu_ran_hao_qi"}`：旧技能库接口，按顺序花费 20000 积分（同步当前装配囧哥） |
-| POST | `/api/skills/equip` | 是 | `{"skills": ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la"]}`：旧技能库接口，设置当前装配囧哥携带技能（1–4 个） |
 | GET | `/api/pets` | 是 | 囧哥总览：`backpack`, `warehouse`, `pets`, `backpackCount`/`backpackCapacity(6)`, `warehouseCount`/`warehouseCapacity(40)`, `assembledPetId`, `elements`, `user` |
 | GET | `/api/pets/detail?petId=...` | 是 | 单只囧哥详情（含 16 个技能的已学/携带/解锁状态） |
 | POST | `/api/pets/move` | 是 | `{"petId": "pet_0001", "to": "backpack"\|"warehouse"}`：带进背包 / 放回仓库 |
@@ -280,6 +276,6 @@ python3 -m unittest discover -s tests -v
 
 ## 说明与限制
 
-- 登录会话、在线状态/当前游戏与农贸市场/对局状态保存在服务端内存中：**重启服务端后玩家需要重新登录，在线状态会清空，进行中的对局会被清空**；`admin.json` 里的账号、累计积分与技能库数据不会丢失。
+- 登录会话、在线状态/当前游戏与农贸市场/对局状态保存在服务端内存中：**重启服务端后玩家需要重新登录，在线状态会清空，进行中的对局会被清空**；`admin.json` 里的账号、累计积分、囧哥与技能数据不会丢失。
 - 当前使用 HTTP 明文传输，且密码按需求明文保存在 `admin.json` 中，仅适合课程演示 / 小范围测试；正式公网运营建议升级 HTTPS 并改回密码哈希存储。
 - 回滚到 V0.2.4 时使用 `backup/V0.2.4/` 中的完整源码与客户端；回滚到更早版本时使用对应备份目录。注意不要用备份里的 `admin.json` 快照直接覆盖线上较新的玩家数据，除非确认要整体回滚。

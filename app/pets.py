@@ -334,40 +334,6 @@ def backpack_battle_pets(user):
 
 
 # ============================================================
-# 与旧技能库（账号级）兼容同步：只作用于当前装配的囧哥
-# ============================================================
-def sync_legacy_skills_to_assembled_pet(user, learned=False, equipped=False):
-    """旧 /api/skills/* 接口改动账号级技能时，只同步到当前装配囧哥。
-
-    其它囧哥的技能仍保持独立，不受旧接口影响。
-    """
-    if learned or equipped:
-        ensure_pets(user)
-    assembled_id = effective_assembled_id(user)
-    pet = find_pet(user, assembled_id) if assembled_id else None
-    if pet is None:
-        return
-    if learned or equipped:
-        merged = set(effective_learned_skills(pet))
-        merged.update(effective_learned_skills(user))
-        pet["learnedSkills"] = [sid for sid in SKILL_ORDER if sid in merged]
-    if equipped:
-        pet["equippedSkills"] = list(effective_equipped_skills(user))
-    normalize_pet(pet)
-
-
-def sync_account_fields_to_assembled_pet(user):
-    """装配囧哥变化后，把旧技能库的账号级字段对齐到新装配囧哥。"""
-    assembled_id = effective_assembled_id(user)
-    pet = find_pet(user, assembled_id) if assembled_id else None
-    if pet is None:
-        return
-    normalize_pet(pet)
-    user["learnedSkills"] = list(pet["learnedSkills"])
-    user["equippedSkills"] = list(pet["equippedSkills"])
-
-
-# ============================================================
 # HTTP 接口
 # ============================================================
 def register_pet_routes(router, storage):
@@ -464,7 +430,6 @@ def register_pet_routes(router, storage):
                 pet["assembled"] = False
             normalize_pet(pet)
             normalize_assembly(user)
-            sync_account_fields_to_assembled_pet(user)
             storage.save(db)
             message = "已带进统领C16" if target == BACKPACK_LOCATION else "已放回隆昌厂房"
             payload = detail_payload(storage, user, pet, message=message)
@@ -484,7 +449,6 @@ def register_pet_routes(router, storage):
                 other["assembled"] = other is pet
             normalize_pet(pet)
             normalize_assembly(user)
-            sync_account_fields_to_assembled_pet(user)
             storage.save(db)
             payload = detail_payload(storage, user, pet, message="已装配为当前首发囧哥")
         return ok(**payload)
@@ -501,7 +465,6 @@ def register_pet_routes(router, storage):
             released_id = pet["id"]
             user["pets"].remove(pet)
             normalize_assembly(user)
-            sync_account_fields_to_assembled_pet(user)
             storage.save(db)
             fields = overview_fields(storage, user)
             fields["releasedPetId"] = released_id
@@ -551,8 +514,7 @@ def register_pet_routes(router, storage):
             normalize_pet(pet)
             assembled_id = effective_assembled_id(user)
             if pet.get("id") == assembled_id:
-                sync_account_fields_to_assembled_pet(user)
-            storage.save(db)
+                storage.save(db)
             payload = detail_payload(
                 storage, user, pet,
                 message="学习成功！这只囧哥已学会【{}】".format(definition["name"]),
@@ -596,8 +558,7 @@ def register_pet_routes(router, storage):
             normalize_pet(pet)
             assembled_id = effective_assembled_id(user)
             if pet.get("id") == assembled_id:
-                sync_account_fields_to_assembled_pet(user)
-            storage.save(db)
+                storage.save(db)
             payload = detail_payload(storage, user, pet, message="这只囧哥的携带技能已更新")
         return ok(**payload)
 

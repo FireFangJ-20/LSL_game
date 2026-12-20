@@ -12,7 +12,6 @@
 <link rel="stylesheet" href="css/auth.css">
 <link rel="stylesheet" href="css/lobby.css">
 <link rel="stylesheet" href="css/users.css">
-<link rel="stylesheet" href="css/skills.css">
 <link rel="stylesheet" href="css/pets.css">
 <link rel="stylesheet" href="css/lol_ge.css">
 <link rel="stylesheet" href="css/market.css">
@@ -143,7 +142,6 @@
             <button type="button" id="btnLeaderboard" class="account-btn account-btn-leader">🏆 积分排行榜</button>
             <button type="button" id="btnMarketLeaderboard" class="account-btn account-btn-market">⚔️ 农贸市场排行榜</button>
             <button type="button" id="btnUsers" class="account-btn">👥 所有用户</button>
-            <button type="button" id="btnSkills" class="account-btn">📚 技能库</button>
             <button type="button" id="btnPetsBackpack" class="account-btn account-btn-pet">🎒 统领C16</button>
             <button type="button" id="btnPetsWarehouse" class="account-btn account-btn-pet">🏭 隆昌厂房</button>
             <button type="button" id="btnChangePwd" class="account-btn">修改密码</button>
@@ -213,31 +211,6 @@
   </div>
 </div>
 
-    <!-- 核心组件：技能库弹窗（逻辑在 js/core/skills.js） -->
-<div id="skillModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="skillTitle">
-  <div class="skill-card">
-    <button type="button" class="modal-close" id="btnSkillClose" aria-label="关闭技能库">✕</button>
-    <div class="skill-head">
-      <div class="skill-emoji">📚</div>
-      <div>
-        <h2 id="skillTitle">技能库</h2>
-        <p>已携带 <b id="skillEquippedCount">0</b> / <span id="skillLimit">4</span> 个技能 · 旧版技能库仅作用于当前装配的囧哥</p>
-      </div>
-      <div class="skill-points">🏅 当前积分 <b id="skillPoints">0</b></div>
-    </div>
-    <div class="skill-tabs" role="tablist" aria-label="技能分类">
-      <button type="button" class="skill-tab active" data-skill-tab="learned" role="tab" aria-selected="true">已学习 <span id="skillLearnedCount">0</span></button>
-      <button type="button" class="skill-tab" data-skill-tab="unlearned" role="tab" aria-selected="false">未学习 <span id="skillUnlearnedCount">0</span></button>
-    </div>
-    <div id="skillMsg" class="skill-msg" role="status" aria-live="polite"></div>
-    <div id="skillList" class="skill-list"><div class="skill-empty">正在加载技能库…</div></div>
-    <div class="skill-foot">
-      <span>已学习技能可点击携带 / 取消携带；未学习技能可花费积分学习</span>
-      <button type="button" id="btnSkillRefresh" class="account-btn">↻ 刷新</button>
-    </div>
-  </div>
-</div>
-
     <!-- 核心组件：囧哥管理弹窗（逻辑在 js/core/pets.js） -->
 <div id="petModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="petTitle">
   <div class="pet-modal-card">
@@ -296,7 +269,6 @@
 <script src="js/core/presence.js"></script>
 <script src="js/core/leaderboard.js"></script>
 <script src="js/core/users.js"></script>
-<script src="js/core/skills.js"></script>
 <script src="js/core/pets.js"></script>
 <script src="js/core/lobby.js"></script>
 <!-- 子游戏客户端模块（新增子游戏时在 registry.js 之后追加自己的 script） -->

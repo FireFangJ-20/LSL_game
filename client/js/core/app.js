@@ -30,10 +30,6 @@
         if (k === 'escape') LSL.users.close();
         return;
       }
-      if (LSL.skills && LSL.skills.isOpen()) {
-        if (k === 'escape') LSL.skills.close();
-        return;
-      }
       if (LSL.pets && LSL.pets.isOpen()) {
         if (k === 'escape') LSL.pets.close();
         return;
@@ -51,7 +47,6 @@
     LSL.version.init();
     LSL.leaderboard.init();
     LSL.users.init();
-    LSL.skills.init();
     LSL.pets.init();
     LSL.auth.init();
     LSL.presence.init();
