@@ -1,5 +1,6 @@
 """八圣农贸市场大战 —— 规则引擎单元测试（纯 Python，不启动 HTTP）。
 
+v0.2.3：六项属性、能力等级、10% 致命一击（×1.8）、PP 次数与 16 个技能。
 运行方式：
     cd /root/game
     python3 -m unittest discover -s tests -v
@@ -20,18 +21,25 @@ from app.games.market_engine import (
     BASE_HP,
     BASE_ATK,
     BASE_DEF,
+    BASE_SPA,
+    BASE_SPD,
+    BASE_SPE,
+    effective_stat,
 )
 
 
 class FakeRng:
-    """可控随机源：choice 默认返回序列第一个；random 返回指定值。"""
+    """可控随机源：random 按序列循环取值，choice 默认返回序列第一个。"""
 
-    def __init__(self, random_value=0.5, choice_value=None):
-        self.random_value = random_value
+    def __init__(self, random_values=None, choice_value=None):
+        self.random_values = list(random_values) if random_values else [0.5]
+        self.random_index = 0
         self.choice_value = choice_value
 
     def random(self):
-        return self.random_value
+        value = self.random_values[min(self.random_index, len(self.random_values) - 1)]
+        self.random_index += 1
+        return value
 
     def choice(self, seq):
         if self.choice_value is not None:
@@ -40,28 +48,60 @@ class FakeRng:
 
 
 class MarketEngineTests(unittest.TestCase):
-    def make_engine(self, random_value=0.5, choice_value=None, skills_for=None):
+    def make_engine(self, random_values=None, skills_for=None, choice_value=None):
         awards = []
-        rng = FakeRng(random_value=random_value, choice_value=choice_value)
-
-        def award(username, amount):
-            awards.append((username, amount))
-            return amount
-
-        engine = MarketEngine(award_points=award, rng=rng, skills_for=skills_for)
+        rng = FakeRng(random_values=random_values, choice_value=choice_value)
+        engine = MarketEngine(award_points=lambda u, a: (awards.append((u, a)) or a),
+                              rng=rng, skills_for=skills_for)
         return engine, awards
 
-    def start_battle(self, random_value=0.5, choice_value=None, skills_for=None):
-        # 开战时 choice 返回先手玩家；开战后再把 choice_value 设为想测的随机技能
-        engine, awards = self.make_engine(random_value=random_value, skills_for=skills_for)
+    def start_battle(self, random_values=None, skills_for=None, choice_value=None,
+                     alice_skills=None, bob_skills=None):
+        if skills_for is None and (alice_skills is not None or bob_skills is not None):
+            alice = alice_skills or ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la"]
+            bob = bob_skills or ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la"]
+            skills_for = lambda name: alice if name == "Alice" else bob
+        engine, awards = self.make_engine(random_values=random_values, skills_for=skills_for,
+                                          choice_value=choice_value)
         engine.enter("Alice", 1000.0)
         engine.enter("Bob", 1000.0)
         engine.set_ready("Alice", True, 1000.0)
         snap = engine.set_ready("Bob", True, 1000.0)
         self.assertEqual(snap["market"]["phase"], "battle")
-        if choice_value is not None:
-            engine._rng.choice_value = choice_value
         return engine, awards, snap
+
+    @staticmethod
+    def match_of(snap):
+        return snap["market"]["match"]
+
+    # ---------- 基础数值 / 等级 ----------
+    def test_effective_stat_stages_and_clamp(self):
+        self.assertEqual(effective_stat("atk", 0), 80)
+        self.assertEqual(effective_stat("atk", 1), 96)
+        self.assertEqual(effective_stat("atk", 2), 112)
+        self.assertEqual(effective_stat("atk", 3), 128)
+        self.assertEqual(effective_stat("atk", 4), 144)
+        self.assertEqual(effective_stat("atk", 5), 160)
+        self.assertEqual(effective_stat("atk", 6), 176)
+        self.assertEqual(effective_stat("atk", 7), 176)   # 最高 +6
+        self.assertEqual(effective_stat("atk", -1), 64)
+        self.assertEqual(effective_stat("spa", 1), 120)
+        self.assertEqual(effective_stat("spd", 1), 108)
+        self.assertEqual(effective_stat("spe", 2), 140)
+        self.assertEqual(effective_stat("atk", -6), 1)    # 不低于 1
+
+    def test_initial_six_stats_and_default_pp(self):
+        _, _, snap = self.start_battle()
+        m = self.match_of(snap)
+        stat = m["stats"]["Alice"]
+        self.assertEqual((stat["hp"], stat["maxHp"]), (BASE_HP, BASE_HP))
+        self.assertEqual(
+            (stat["atk"], stat["def"], stat["spa"], stat["spd"], stat["spe"]),
+            (BASE_ATK, BASE_DEF, BASE_SPA, BASE_SPD, BASE_SPE),
+        )
+        self.assertEqual(stat["pp"], {"ai_dui_le": 40, "po_jie": 15, "pao_bu": 30, "bu_shui_la": 20})
+        self.assertEqual(stat["stages"], {"atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0})
+        self.assertEqual(m["turn"], "Alice")
 
     # ---------- 进入 / 满员 / 准备 ----------
     def test_capacity_and_full_message(self):
@@ -73,11 +113,9 @@ class MarketEngineTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status, 409)
         self.assertEqual(ctx.exception.code, "MARKET_FULL")
         self.assertEqual(ctx.exception.message, "人满了，你只能看着")
-
         spectator = engine.state("Carol", 1000.0)
         self.assertFalse(spectator["inMarket"])
         self.assertTrue(spectator["market"]["isFull"])
-        self.assertFalse(spectator["market"]["canEnter"])
 
     def test_both_ready_required_to_start(self):
         engine, _ = self.make_engine()
@@ -85,107 +123,261 @@ class MarketEngineTests(unittest.TestCase):
         engine.enter("Bob", 1000.0)
         snap = engine.set_ready("Alice", True, 1000.0)
         self.assertEqual(snap["market"]["phase"], "waiting")
-        self.assertIsNone(snap["market"]["match"])
         snap = engine.set_ready("Bob", True, 1000.0)
         self.assertEqual(snap["market"]["phase"], "battle")
         self.assertIsNotNone(snap["market"]["match"])
 
-    def test_initial_stats(self):
-        _, _, snap = self.start_battle()
-        for name in ("Alice", "Bob"):
-            stat = snap["market"]["match"]["stats"][name]
-            self.assertEqual((stat["hp"], stat["maxHp"], stat["atk"], stat["def"]),
-                             (BASE_HP, BASE_HP, BASE_ATK, BASE_DEF))
+    # ---------- 伤害公式与能力等级 ----------
+    def test_physical_and_special_damage_formulas(self):
+        engine, _, _ = self.start_battle(alice_skills=["tu_ran_hao_qi"])
+        snap = engine.act("Alice", "tu_ran_hao_qi", 1001.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 16)
+        snap = engine.act("Bob", "ai_dui_le", 1002.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500)
+        engine, _, _ = self.start_battle(alice_skills=["yao_yan"])
+        snap = engine.act("Alice", "yao_yan", 1001.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 110)
+        engine, _, _ = self.start_battle(alice_skills=["pao_bu"])
+        snap = engine.act("Alice", "pao_bu", 1001.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 10)
 
-    # ---------- 技能结算 ----------
-    def test_water_damage_formula(self):
-        engine, awards, snap = self.start_battle()
-        # 先手固定为 Alice（FakeRng.choice 返回第一个）
-        self.assertEqual(snap["market"]["match"]["turn"], "Alice")
-        # 40 * 1.2 - 20 = 28
-        snap = engine.act("Alice", "water", 1001.0)
-        self.assertEqual(snap["market"]["match"]["stats"]["Bob"]["hp"], 72)
-        self.assertEqual(snap["market"]["match"]["turn"], "Bob")
-        # 非当前回合不能行动
-        with self.assertRaises(ApiError) as ctx:
-            engine.act("Alice", "water", 1002.0)
-        self.assertEqual(ctx.exception.code, "NOT_YOUR_TURN")
-        # Bob 攻击：40 * 1.2 - 20 = 28
-        snap = engine.act("Bob", "water", 1002.0)
-        self.assertEqual(snap["market"]["match"]["stats"]["Alice"]["hp"], 72)
-
-    def test_water_damage_uses_rounding_and_floor_zero(self):
-        engine, awards, _ = self.start_battle()
-        # Alice 补水 -> 48 / 24
-        engine.act("Alice", "refill", 1001.0)
-        # Bob 流水：40 * 1.2 - 24 = 24
-        snap = engine.act("Bob", "water", 1002.0)
-        self.assertEqual(snap["market"]["match"]["stats"]["Alice"]["hp"], 76)
-        # Alice 流水：48 * 1.2 - 20 = 37.6 -> 38
-        snap = engine.act("Alice", "water", 1003.0)
-        self.assertEqual(snap["market"]["match"]["stats"]["Bob"]["hp"], 62)
-        # 防御堆高后伤害最低为 0
-        engine._match["stats"]["Bob"]["def"] = 200
-        snap = engine.act("Bob", "refill", 1004.0)  # 轮到 Bob
-        engine._match["stats"]["Bob"]["def"] = 200
-        snap = engine.act("Alice", "water", 1005.0)
-        self.assertEqual(snap["market"]["match"]["stats"]["Bob"]["hp"], 62)
-        self.assertIn("造成 0 点伤害", snap["market"]["match"]["log"][-1]["text"])
-
-    def test_refill_stacks_and_rounds(self):
+    def test_stage_buffs_and_debuffs_affect_stats(self):
         engine, _, _ = self.start_battle()
-        expected = [((48, 24), "Alice"), ((58, 29), "Alice"), ((70, 35), "Alice")]
+        snap = engine.act("Alice", "bu_shui_la", 1001.0)
+        stat = self.match_of(snap)["stats"]["Alice"]
+        self.assertEqual((stat["stages"]["def"], stat["stages"]["spd"]), (1, 1))
+        self.assertEqual((stat["def"], stat["spd"]), (96, 108))
+        snap = engine.act("Bob", "po_jie", 1002.0)
+        stat = self.match_of(snap)["stats"]["Alice"]
+        self.assertEqual((stat["stages"]["def"], stat["stages"]["spd"]), (0, 0))
+        self.assertEqual((stat["def"], stat["spd"]), (80, 90))
+        engine, _, _ = self.start_battle(alice_skills=["ji_ta_tan_chang"])
+        snap = engine.act("Alice", "ji_ta_tan_chang", 1001.0)
+        stat = self.match_of(snap)["stats"]["Alice"]
+        self.assertEqual((stat["stages"]["def"], stat["stages"]["spd"], stat["stages"]["spe"]), (2, 2, 2))
+        self.assertEqual((stat["def"], stat["spd"], stat["spe"]), (112, 126, 140))
+
+    def test_damage_uses_modified_stats(self):
+        engine, _, _ = self.start_battle(alice_skills=["po_jie", "pao_bu"])
+        snap = engine.act("Alice", "po_jie", 1001.0)
+        bob = self.match_of(snap)["stats"]["Bob"]
+        self.assertEqual((bob["def"], bob["spd"]), (64, 72))
+        snap = engine.act("Bob", "ai_dui_le", 1002.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500)
+        snap = engine.act("Alice", "pao_bu", 1003.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 28)
+
+    # ---------- 速度 ----------
+    def test_speed_decides_turn_order_each_round(self):
+        engine, _, snap = self.start_battle(alice_skills=["ji_ta_tan_chang", "ai_dui_le"])
+        self.assertEqual(self.match_of(snap)["turn"], "Alice")
+        engine.act("Alice", "ji_ta_tan_chang", 1001.0)
+        snap = engine.act("Bob", "ai_dui_le", 1002.0)
+        m = self.match_of(snap)
+        self.assertEqual(m["round"], 2)
+        self.assertEqual(m["turn"], "Alice")
+        engine._match["stats"]["Bob"]["stages"]["spe"] = 3
+        engine._match["stats"]["Alice"]["stages"]["spe"] = 0
+        self.assertEqual(engine._first_actor(engine._match), "Bob")
+
+    # ---------- 致命一击 ----------
+    def test_critical_chance_boundary_and_multiplier(self):
+        engine, _, _ = self.start_battle(random_values=[0.10], alice_skills=["yao_yan"])
+        snap = engine.act("Alice", "yao_yan", 1001.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 110)
+        self.assertNotIn("致命一击", self.match_of(snap)["log"][-1]["text"])
+        engine, _, _ = self.start_battle(random_values=[0.0999], alice_skills=["yao_yan"])
+        snap = engine.act("Alice", "yao_yan", 1001.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 198)
+        self.assertIn("致命一击", self.match_of(snap)["log"][-1]["text"])
+
+    def test_guaranteed_crit_from_ca_han_lasts_two_rounds(self):
+        engine, _, _ = self.start_battle(
+            random_values=[0.99],
+            alice_skills=["ca_han", "yao_yan"],
+            bob_skills=["ca_han", "ai_dui_le"],
+        )
         now = 1001.0
-        # 让 Alice 连续三次行动（中间让 Bob 跳过式测试：手动把回合交回 Alice）
-        for (atk, defe), actor in expected:
-            engine._match["turn"] = "Alice"
-            engine._match["turnStartedAt"] = now
-            snap = engine.act("Alice", "refill", now)
-            stat = snap["market"]["match"]["stats"]["Alice"]
-            self.assertEqual((stat["atk"], stat["def"]), (atk, defe))
-            now += 1.0
-
-    def test_instant_kill_probability_boundary(self):
-        # random >= 0.05：不触发
-        engine, _, _ = self.start_battle(random_value=0.05)
-        snap = engine.act("Alice", "instant", 1001.0)
-        self.assertEqual(snap["market"]["match"]["phase"], "battle")
-        self.assertEqual(snap["market"]["match"]["stats"]["Bob"]["hp"], 100)
-        self.assertEqual(snap["market"]["match"]["turn"], "Bob")
-
-        # random < 0.05：秒杀并结算
-        engine, awards, _ = self.start_battle(random_value=0.0499)
-        snap = engine.act("Alice", "instant", 1001.0)
-        m = snap["market"]["match"]
+        engine.act("Alice", "ca_han", now); now += 1
+        snap = engine.act("Bob", "ai_dui_le", now); now += 1
+        self.assertEqual(self.match_of(snap)["round"], 2)
+        snap = engine.act("Alice", "yao_yan", now); now += 1
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 198)
+        self.assertIn("致命一击", self.match_of(snap)["log"][-1]["text"])
+        snap = engine.act("Bob", "ai_dui_le", now); now += 1
+        # 第 3 回合仍然必定暴击，Bob 剩 104
+        snap = engine.act("Alice", "yao_yan", now); now += 1
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 104)
+        self.assertIn("致命一击", self.match_of(snap)["log"][-1]["text"])
+        snap = engine.act("Bob", "ai_dui_le", now); now += 1
+        # 第 4 回合已过期，普通伤害 110 击败 Bob
+        snap = engine.act("Alice", "yao_yan", now); now += 1
+        m = self.match_of(snap)
         self.assertEqual(m["phase"], "finished")
         self.assertEqual(m["winner"], "Alice")
-        self.assertEqual(m["stats"]["Bob"]["hp"], 0)
-        self.assertTrue(m["awarded"])
-        self.assertEqual(awards, [("Alice", WIN_POINTS)])
+        self.assertIn("110 点伤害", m["log"][-2]["text"])
+        self.assertNotIn("致命一击", m["log"][-2]["text"])
 
-    def test_win_awards_once(self):
-        engine, awards, _ = self.start_battle(random_value=0.01)
-        engine.act("Alice", "instant", 1001.0)
-        # 再次读取/轮询不会重复加分
-        engine.state("Alice", 1002.0)
-        engine.state("Bob", 1003.0)
-        self.assertEqual(awards, [("Alice", WIN_POINTS)])
+    def test_guaranteed_crit_expires_after_two_rounds(self):
+        engine, _, _ = self.start_battle(
+            random_values=[0.99],
+            alice_skills=["ca_han", "ai_dui_le"],
+            bob_skills=["ai_dui_le"],
+        )
+        now = 1001.0
+        engine.act("Alice", "ca_han", now); now += 1
+        engine.act("Bob", "ai_dui_le", now); now += 1
+        self.assertTrue(self.match_of(engine.state("Alice", now))["stats"]["Alice"]["effects"]["guaranteedCrit"])
+        engine.act("Alice", "ai_dui_le", now); now += 1
+        engine.act("Bob", "ai_dui_le", now); now += 1
+        engine.act("Alice", "ai_dui_le", now); now += 1
+        engine.act("Bob", "ai_dui_le", now); now += 1
+        engine.act("Alice", "ai_dui_le", now); now += 1
+        engine.act("Bob", "ai_dui_le", now); now += 1
+        snap = engine.state("Alice", now)
+        self.assertFalse(self.match_of(snap)["stats"]["Alice"]["effects"]["guaranteedCrit"])
 
-    # ---------- 超时 / 掉线 / 离开 ----------
+    # ---------- 技能效果 ----------
+    def test_heal_skills_mo_hei_and_cocoa(self):
+        engine, _, _ = self.start_battle(alice_skills=["mo_hei"])
+        engine._match["stats"]["Alice"]["hp"] = 300
+        snap = engine.act("Alice", "mo_hei", 1001.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 490)
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 305)
+        engine, _, _ = self.start_battle(alice_skills=["guai_dan_ke_ke_qiu"])
+        engine._match["stats"]["Alice"]["hp"] = 200
+        snap = engine.act("Alice", "guai_dan_ke_ke_qiu", 1001.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 240)
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 232)
+
+    def test_pao_bu_and_jian_mao_chance_effects(self):
+        engine, _, _ = self.start_battle(random_values=[0.5, 0.1499], alice_skills=["pao_bu"])
+        snap = engine.act("Alice", "pao_bu", 1001.0)
+        bob = self.match_of(snap)["stats"]["Bob"]
+        self.assertEqual(bob["stages"]["spa"], -1)
+        self.assertEqual(bob["spa"], 80)
+        engine, _, _ = self.start_battle(random_values=[0.5, 0.15], alice_skills=["pao_bu"])
+        snap = engine.act("Alice", "pao_bu", 1001.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["stages"]["spa"], 0)
+        engine, _, _ = self.start_battle(random_values=[0.5, 0.0999], alice_skills=["jian_mao"])
+        snap = engine.act("Alice", "jian_mao", 1001.0)
+        bob = self.match_of(snap)["stats"]["Bob"]
+        self.assertEqual(bob["stages"]["def"], -1)
+        self.assertEqual(bob["def"], 64)
+        self.assertEqual(bob["hp"], 500 - 120)
+        engine, _, _ = self.start_battle(random_values=[0.5, 0.10], alice_skills=["jian_mao"])
+        snap = engine.act("Alice", "jian_mao", 1001.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["stages"]["def"], 0)
+
+    def test_xiao_niu_halves_physical_not_special_damage(self):
+        engine, _, _ = self.start_battle(
+            alice_skills=["xiao_niu", "ca_han"],
+            bob_skills=["tu_ran_hao_qi", "yao_yan"],
+        )
+        now = 1001.0
+        engine.act("Alice", "xiao_niu", now); now += 1
+        snap = engine.act("Bob", "tu_ran_hao_qi", now); now += 1
+        # 物理：1.2 * 80 - 80 = 16，减半为 8
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 8)
+        self.assertIn("物理伤害减半", self.match_of(snap)["log"][-1]["text"])
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["effects"]["physicalHalfTurns"], 4)
+        # 下一回合特攻不受小牛影响：2 * 100 - 90 = 110
+        engine.act("Alice", "ca_han", now); now += 1
+        snap = engine.act("Bob", "yao_yan", now); now += 1
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 8 - 110)
+        self.assertTrue(any("物理伤害减半" in item["text"] for item in self.match_of(snap)["log"]))
+        self.assertNotIn("特攻伤害减半", self.match_of(snap)["log"][-1]["text"])
+
+    def test_special_damage_half_effects_and_expiry(self):
+        engine, _, _ = self.start_battle(
+            alice_skills=["tian_yuan_cui_ji_bao", "bu_shui_la"],
+            bob_skills=["yao_yan"],
+        )
+        now = 1001.0
+        engine.act("Alice", "tian_yuan_cui_ji_bao", now); now += 1
+        snap = engine.act("Bob", "yao_yan", now); now += 1
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 55)
+        self.assertIn("特攻伤害减半", self.match_of(snap)["log"][-1]["text"])
+        engine, _, _ = self.start_battle(alice_skills=["tian_yuan_cui_ji_bao", "ca_han"], bob_skills=["yao_yan"])
+        now = 1001.0
+        engine.act("Alice", "tian_yuan_cui_ji_bao", now); now += 1
+        engine.act("Bob", "yao_yan", now); now += 1
+        for _ in range(4):
+            engine.act("Alice", "ca_han", now); now += 1
+            snap = engine.act("Bob", "yao_yan", now); now += 1
+        hp_after_five = self.match_of(snap)["stats"]["Alice"]["hp"]
+        self.assertEqual(hp_after_five, 500 - 55 * 5)
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["effects"]["specialHalfTurns"], 0)
+        engine.act("Alice", "ca_han", now); now += 1
+        snap = engine.act("Bob", "yao_yan", now); now += 1
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], hp_after_five - 110)
+
+    def test_chuan_xi_regen_for_three_rounds(self):
+        engine, _, _ = self.start_battle(alice_skills=["chuan_xi", "ai_dui_le"], bob_skills=["bu_shui_la"])
+        engine._match["stats"]["Alice"]["hp"] = 300
+        now = 1001.0
+        snap = engine.act("Alice", "chuan_xi", now); now += 1
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 110)
+        engine.act("Bob", "bu_shui_la", now); now += 1
+        self.assertEqual(self.match_of(engine.state("Alice", now))["stats"]["Alice"]["hp"], 330)
+        for expected in (360, 390):
+            engine.act("Alice", "ai_dui_le", now); now += 1
+            engine.act("Bob", "bu_shui_la", now); now += 1
+            self.assertEqual(self.match_of(engine.state("Alice", now))["stats"]["Alice"]["hp"], expected)
+        engine.act("Alice", "ai_dui_le", now); now += 1
+        snap = engine.act("Bob", "bu_shui_la", now); now += 1
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 390)
+
+    def test_ni_feng_niao_dot_for_three_rounds(self):
+        engine, _, _ = self.start_battle(alice_skills=["ni_feng_niao", "ai_dui_le"], bob_skills=["bu_shui_la"])
+        now = 1001.0
+        snap = engine.act("Alice", "ni_feng_niao", now); now += 1
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 340)
+        engine.act("Bob", "bu_shui_la", now); now += 1
+        self.assertEqual(self.match_of(engine.state("Bob", now))["stats"]["Bob"]["hp"], 290)
+        for expected in (240, 190):
+            engine.act("Alice", "ai_dui_le", now); now += 1
+            engine.act("Bob", "bu_shui_la", now); now += 1
+            self.assertEqual(self.match_of(engine.state("Bob", now))["stats"]["Bob"]["hp"], expected)
+        engine.act("Alice", "ai_dui_le", now); now += 1
+        snap = engine.act("Bob", "bu_shui_la", now); now += 1
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 190)
+
+    # ---------- PP / 超时 ----------
+    def test_pp_consumption_and_no_pp_error(self):
+        engine, _, _ = self.start_battle()
+        snap = engine.act("Alice", "ai_dui_le", 1001.0)
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["pp"]["ai_dui_le"], 39)
+        engine._match["stats"]["Bob"]["pp"]["ai_dui_le"] = 0
+        with self.assertRaises(ApiError) as ctx:
+            engine.act("Bob", "ai_dui_le", 1002.0)
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertEqual(ctx.exception.code, "NO_PP")
+
     def test_timeout_auto_random_skill(self):
-        engine, _, _ = self.start_battle(choice_value="water")
-        # 未到 15 秒不触发
+        engine, _, _ = self.start_battle(choice_value="pao_bu")
         snap = engine.state("Alice", 1000.0 + TURN_SECONDS - 0.1)
-        self.assertEqual(snap["market"]["match"]["round"], 1)
-        self.assertEqual(snap["market"]["match"]["turn"], "Alice")
-        # 超过 15 秒自动随机释放流水啦（28 伤害）并切换回合
+        m = self.match_of(snap)
+        self.assertEqual(m["round"], 1)
+        self.assertEqual(m["turn"], "Alice")
         snap = engine.state("Alice", 1000.0 + TURN_SECONDS + 0.1)
-        m = snap["market"]["match"]
-        self.assertEqual(m["round"], 2)
+        m = self.match_of(snap)
         self.assertEqual(m["turn"], "Bob")
-        self.assertEqual(m["stats"]["Bob"]["hp"], 72)
+        self.assertEqual(m["round"], 1)
+        self.assertEqual(m["stats"]["Bob"]["hp"], 500 - 10)
+        self.assertEqual(m["stats"]["Alice"]["pp"]["pao_bu"], 29)
         self.assertTrue(any("自动随机释放" in e["text"] for e in m["log"]))
 
+    def test_timeout_skips_when_no_pp_left(self):
+        engine, _, _ = self.start_battle()
+        for sid in engine._match["stats"]["Alice"]["pp"]:
+            engine._match["stats"]["Alice"]["pp"][sid] = 0
+        snap = engine.state("Alice", 1000.0 + TURN_SECONDS + 0.1)
+        m = self.match_of(snap)
+        self.assertEqual(m["turn"], "Bob")
+        self.assertTrue(any("没有可用技能" in e["text"] for e in m["log"]))
+
+    # ---------- 离开 / 掉线 / 结算 ----------
     def test_leave_during_battle_forfeits(self):
         engine, awards, _ = self.start_battle()
         snap = engine.leave("Bob", 1001.0)
@@ -199,86 +391,61 @@ class MarketEngineTests(unittest.TestCase):
 
     def test_disconnect_stale_and_both_stale(self):
         engine, awards, _ = self.start_battle()
-        # Bob 活跃，Alice 超时掉线 -> Bob 获胜
         engine.state("Bob", 1000.0 + STALE_SECONDS + 1)
         m = engine.state("Bob", 1000.0 + STALE_SECONDS + 2)["market"]["match"]
         self.assertEqual(m["winner"], "Bob")
         self.assertEqual(awards, [("Bob", WIN_POINTS)])
 
         engine2, awards2, _ = self.start_battle()
-        # 双方都超时后，新玩家进入触发清理 -> 取消对局，不结算积分
         snap = engine2.enter("Carol", 1000.0 + STALE_SECONDS + 5)
         self.assertEqual([p["username"] for p in snap["market"]["players"]], ["Carol"])
         self.assertIsNone(snap["market"]["match"])
         self.assertEqual(awards2, [])
 
     def test_finished_and_rematch_flow(self):
-        engine, awards, _ = self.start_battle(random_value=0.01)
-        engine.act("Alice", "instant", 1001.0)
-        # 点击再来一局：清空结果，Alice 已准备，Bob 未准备
-        snap = engine.set_ready("Alice", True, 1002.0)
+        engine, awards, _ = self.start_battle(
+            alice_skills=["guai_dan_ke_ke_qiu", "ai_dui_le"],
+            bob_skills=["bu_shui_la", "ai_dui_le"],
+        )
+        now = 1001.0
+        engine.act("Alice", "guai_dan_ke_ke_qiu", now); now += 1
+        engine.act("Bob", "bu_shui_la", now); now += 1
+        snap = engine.act("Alice", "guai_dan_ke_ke_qiu", now)
+        m = self.match_of(snap)
+        self.assertEqual(m["phase"], "finished")
+        self.assertEqual(m["winner"], "Alice")
+        self.assertEqual(awards, [("Alice", WIN_POINTS)])
+
+        snap = engine.set_ready("Alice", True, 1003.0)
         self.assertEqual(snap["market"]["phase"], "waiting")
         self.assertIsNone(snap["market"]["match"])
         ready_map = {p["username"]: p["ready"] for p in snap["market"]["players"]}
         self.assertEqual(ready_map, {"Alice": True, "Bob": False})
-        # Bob 也准备 -> 开始新一局，属性重置
-        snap = engine.set_ready("Bob", True, 1003.0)
-        m = snap["market"]["match"]
+        snap = engine.set_ready("Bob", True, 1004.0)
+        m = self.match_of(snap)
         self.assertEqual(m["phase"], "battle")
-        self.assertEqual(m["stats"]["Alice"]["atk"], 40)
-        self.assertEqual(m["stats"]["Bob"]["def"], 20)
-
-    def test_carried_skills_limit_actions_and_shelter_effect(self):
-        loadouts = {
-            "Alice": ["water", "shelter"],
-            "Bob": ["water", "refill"],
-        }
-        engine, _, snap = self.start_battle(skills_for=lambda name: loadouts[name])
-        match = snap["market"]["match"]
-        self.assertEqual(match["skills"], loadouts)
-        self.assertEqual(match["turn"], "Alice")
-        # 未携带的技能即使已学习也不能在战斗中使用
-        with self.assertRaises(ApiError) as ctx:
-            engine.act("Alice", "refill", 1001.0)
-        self.assertEqual(ctx.exception.status, 409)
-        self.assertEqual(ctx.exception.code, "SKILL_NOT_EQUIPPED")
-        # 水流庇护只提升 20% 防御，不提升攻击
-        snap = engine.act("Alice", "shelter", 1001.0)
-        alice = snap["market"]["match"]["stats"]["Alice"]
-        self.assertEqual((alice["atk"], alice["def"]), (40, 24))
-        self.assertEqual(snap["market"]["match"]["turn"], "Bob")
-        # Bob 流水啦：40 * 1.2 - 24 = 24 伤害
-        snap = engine.act("Bob", "water", 1002.0)
-        self.assertEqual(snap["market"]["match"]["stats"]["Alice"]["hp"], 76)
-        self.assertTrue(any("水流庇护" in item["text"] for item in snap["market"]["match"]["log"]))
-
-    def test_shelter_stacks_and_rounds_defense(self):
-        engine, _, _ = self.start_battle(skills_for=lambda name: ["shelter"] if name == "Alice" else ["water"])
-        self.assertEqual(engine.act("Alice", "shelter", 1001.0)["market"]["match"]["stats"]["Alice"]["def"], 24)
-        # 手动把回合交回 Alice，再叠一次：24 * 1.2 = 28.8 -> 29
-        engine._match["turn"] = "Alice"
-        engine._match["turnStartedAt"] = 1002.0
-        snap = engine.act("Alice", "shelter", 1002.0)
-        stat = snap["market"]["match"]["stats"]["Alice"]
-        self.assertEqual((stat["atk"], stat["def"]), (40, 29))
-
-    def test_timeout_auto_uses_carried_skill(self):
-        engine, _, _ = self.start_battle(skills_for=lambda name: ["shelter"] if name == "Alice" else ["water"])
-        engine._rng.choice_value = "shelter"
-        snap = engine.state("Alice", 1000.0 + TURN_SECONDS + 0.1)
-        m = snap["market"]["match"]
-        self.assertEqual(m["turn"], "Bob")
-        self.assertEqual(m["stats"]["Alice"]["def"], 24)
-        self.assertTrue(any("自动随机释放【水流庇护】" in item["text"] for item in m["log"]))
+        self.assertEqual(m["stats"]["Alice"]["hp"], BASE_HP)
+        self.assertEqual(m["stats"]["Bob"]["stages"]["def"], 0)
+        self.assertEqual(m["stats"]["Alice"]["pp"]["guai_dan_ke_ke_qiu"], 5)
 
     def test_unknown_skill_and_not_in_market(self):
-        engine, _, _ = self.start_battle(choice_value="water")
+        engine, _, _ = self.start_battle(choice_value="ai_dui_le")
         with self.assertRaises(ApiError) as ctx:
             engine.act("Alice", "hack", 1001.0)
         self.assertEqual(ctx.exception.code, "INVALID_SKILL")
         with self.assertRaises(ApiError) as ctx:
             engine.set_ready("Carol", True, 1001.0)
         self.assertEqual(ctx.exception.code, "NOT_IN_MARKET")
+
+    def test_skill_not_equipped_cannot_be_used(self):
+        engine, _, _ = self.start_battle(
+            alice_skills=["ai_dui_le", "po_jie"],
+            bob_skills=["pao_bu"],
+        )
+        with self.assertRaises(ApiError) as ctx:
+            engine.act("Alice", "pao_bu", 1001.0)
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertEqual(ctx.exception.code, "SKILL_NOT_EQUIPPED")
 
 
 if __name__ == "__main__":

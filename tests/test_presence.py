@@ -34,21 +34,41 @@ class PresenceTrackerTests(unittest.TestCase):
 
 
 class SkillCompatibilityTests(unittest.TestCase):
+    DEFAULT = ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la"]
+
     def test_legacy_user_without_skill_fields_gets_defaults(self):
         legacy = {"username": "OldUser", "password": "x", "totalPoints": 0}
-        self.assertEqual(effective_learned_skills(legacy), ["water", "refill", "instant"])
-        self.assertEqual(effective_equipped_skills(legacy), ["water", "refill", "instant"])
+        self.assertEqual(effective_learned_skills(legacy), self.DEFAULT)
+        self.assertEqual(effective_equipped_skills(legacy), self.DEFAULT)
 
-    def test_unknown_and_excess_equipped_skills_are_sanitized(self):
+    def test_old_v022_skill_ids_fall_back_to_new_defaults(self):
+        legacy = {
+            "username": "V022User",
+            "password": "x",
+            "totalPoints": 0,
+            "learnedSkills": ["water", "refill", "instant", "shelter"],
+            "equippedSkills": ["water", "refill", "instant", "shelter"],
+        }
+        self.assertEqual(effective_learned_skills(legacy), self.DEFAULT)
+        self.assertEqual(effective_equipped_skills(legacy), self.DEFAULT)
+
+    def test_unknown_gap_and_excess_equipped_skills_are_sanitized(self):
         user = {
             "username": "User",
             "password": "x",
             "totalPoints": 0,
-            "learnedSkills": ["water", "refill", "instant", "shelter", "unknown"],
-            "equippedSkills": ["shelter", "unknown", "water", "shelter", "refill", "instant"],
+            # 跳过了 mo_hei 直接记录 yao_yan，应按顺序只保留连续前缀
+            "learnedSkills": self.DEFAULT + ["tu_ran_hao_qi", "yao_yan", "unknown"],
+            "equippedSkills": [
+                "tu_ran_hao_qi", "unknown", "ai_dui_le", "tu_ran_hao_qi",
+                "po_jie", "pao_bu", "bu_shui_la",
+            ],
         }
-        self.assertEqual(effective_learned_skills(user), ["water", "refill", "instant", "shelter"])
-        self.assertEqual(effective_equipped_skills(user), ["shelter", "water", "refill", "instant"])
+        self.assertEqual(effective_learned_skills(user), self.DEFAULT + ["tu_ran_hao_qi"])
+        self.assertEqual(
+            effective_equipped_skills(user),
+            ["tu_ran_hao_qi", "ai_dui_le", "po_jie", "pao_bu"],
+        )
 
 
 if __name__ == "__main__":

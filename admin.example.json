@@ -5,14 +5,16 @@
       "password": "test1234",
       "totalPoints": 0,
       "learnedSkills": [
-        "water",
-        "refill",
-        "instant"
+        "ai_dui_le",
+        "po_jie",
+        "pao_bu",
+        "bu_shui_la"
       ],
       "equippedSkills": [
-        "water",
-        "refill",
-        "instant"
+        "ai_dui_le",
+        "po_jie",
+        "pao_bu",
+        "bu_shui_la"
       ]
     },
     {
@@ -20,14 +22,16 @@
       "password": "test1234",
       "totalPoints": 1200,
       "learnedSkills": [
-        "water",
-        "refill",
-        "instant"
+        "ai_dui_le",
+        "po_jie",
+        "pao_bu",
+        "bu_shui_la"
       ],
       "equippedSkills": [
-        "water",
-        "refill",
-        "instant"
+        "ai_dui_le",
+        "po_jie",
+        "pao_bu",
+        "bu_shui_la"
       ]
     },
     {
@@ -35,14 +39,16 @@
       "password": "test1234",
       "totalPoints": 3400,
       "learnedSkills": [
-        "water",
-        "refill",
-        "instant"
+        "ai_dui_le",
+        "po_jie",
+        "pao_bu",
+        "bu_shui_la"
       ],
       "equippedSkills": [
-        "water",
-        "refill",
-        "instant"
+        "ai_dui_le",
+        "po_jie",
+        "pao_bu",
+        "bu_shui_la"
       ]
     }
   ]

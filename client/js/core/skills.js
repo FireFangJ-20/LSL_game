@@ -252,7 +252,9 @@
         action = 'learn';
         actionClass = 'skill-action learn';
         var cost = Number(skill.cost) || 0;
-        if (state.busy) { disabled = ' disabled'; actionLabel = '请稍候…'; }
+        var locked = skill.unlockable === false;
+        if (locked) { disabled = ' disabled'; actionLabel = '未解锁'; }
+        else if (state.busy) { disabled = ' disabled'; actionLabel = '请稍候…'; }
         else if (points < cost) { disabled = ' disabled'; actionLabel = '积分不足'; }
         else actionLabel = '花费 ' + cost + ' 积分学习';
       }
@@ -261,14 +263,18 @@
         tag = isEquipped
           ? '<span class="skill-tag equipped">已携带</span>'
           : '<span class="skill-tag">未携带</span>';
+      } else if (skill.unlockable === false) {
+        tag = '<span class="skill-tag locked">需先学习【' + esc(skill.previousName || '前置技能') + '】</span>';
       } else {
         tag = '<span class="skill-tag cost">学习花费 ' + (Number(skill.cost) || 0) + ' 积分</span>';
       }
+      var desc = skill.description || skill.short || '';
+      if (skill.pp) desc += ' · 使用次数 ' + skill.pp;
       html += '<div class="skill-row' + (isEquipped && state.tab === 'learned' ? ' equipped' : '') + '">' +
         '<span class="skill-row-ico">' + esc(skill.emoji || '✨') + '</span>' +
         '<div class="skill-row-info">' +
           '<div class="skill-row-head"><b class="skill-row-name">' + esc(skill.name) + '</b>' + tag + '</div>' +
-          '<div class="skill-row-desc">' + esc(skill.description || skill.short || '') + '</div>' +
+          '<div class="skill-row-desc">' + esc(desc) + '</div>' +
         '</div>' +
         '<button type="button" class="' + actionClass + '" data-skill-action="' + action +
           '" data-skill-id="' + esc(skill.id) + '"' + disabled + '>' + esc(actionLabel) + '</button>' +
