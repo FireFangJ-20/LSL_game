@@ -35,8 +35,8 @@ game/
 │       └── games/            子游戏模块：registry.js、lol_ge.js、market.js
 ├── tests/                    单元测试与接口集成测试（标准库 unittest）
 ├── docs/开发指南.md          模块与接口开发指南
-├── admin.json                线上用户数据（用户名、明文密码、累计积分；不提交 Git）
-├── admin.example.json        空用户数据模板
+├── admin.json                用户数据（/root/game 为真实数据；/root/LiuShuiLa 仅为虚构测试用户；不提交 Git）
+├── admin.example.json        虚构测试用户模板（test01、test02、test03，密码均为 test1234）
 ├── 更新说明.md               可对外发布的更新说明
 ├── start.sh / stop.sh        启动 / 停止系统服务
 ├── server.log                服务日志（由 systemd 追加写入）
@@ -106,6 +106,8 @@ python3 -m unittest discover -s tests -v
 ```
 
 每个用户只包含 `username`、`password`、`totalPoints` 三个字段；写入采用「临时文件 + 原子替换」并加线程锁。请保持文件结构合法，否则服务会拒绝读写并记录错误日志。
+
+> 数据隔离约定：真实玩家账号与密码只保存在运行目录 `/root/game/admin.json`（及 `/root/game/backup/` 内的真实快照）。协作仓库 `/root/LiuShuiLa/` 中只允许保留虚构测试用户 `test01`、`test02`、`test03`（密码均为 `test1234`），禁止把真实数据复制过去或提交到 Git。
 
 ## 游戏大厅（4 个子游戏席位）
 
