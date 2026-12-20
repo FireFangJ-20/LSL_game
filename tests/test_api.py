@@ -192,32 +192,44 @@ class MarketApiTests(ApiTestBase):
         match = data["market"]["match"]
         self.assertEqual(match["turnSeconds"], 15)
         self.assertIsNotNone(match["turn"])
-        self.assertEqual(match["stats"]["MarketA"]["hp"], 100)
-        self.assertEqual(match["stats"]["MarketA"]["atk"], 40)
-        self.assertEqual(match["stats"]["MarketA"]["def"], 20)
+        stat = match["stats"]["MarketA"]
+        self.assertEqual((stat["hp"], stat["maxHp"]), (500, 500))
+        self.assertEqual((stat["atk"], stat["def"], stat["spa"], stat["spd"], stat["spe"]),
+                         (80, 80, 100, 90, 100))
+        self.assertEqual(stat["stages"], {"atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0})
+        self.assertEqual(stat["pp"]["ai_dui_le"], 40)
+        self.assertEqual(match["skills"]["MarketA"],
+                         ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la"])
+        # 接口附带技能基础信息表（16 个技能）
+        self.assertEqual(len(data["skillMeta"]), 16)
+        self.assertEqual(data["skillMeta"]["ai_dui_le"]["name"], "诶对了")
+        self.assertEqual(data["skillMeta"]["ai_dui_le"]["type"], "physical")
+        self.assertEqual(data["skillMeta"]["guai_dan_ke_ke_qiu"]["pp"], 5)
 
-        # 非法技能
         turn_token = tok_a if match["turn"] == "MarketA" else tok_b
         other_token = tok_b if turn_token == tok_a else tok_a
+        # 非法技能
         status, data = self.request("POST", "/api/market/action", {"skill": "hack"}, token=turn_token)
         self.assertEqual(status, 400)
         self.assertEqual(data["code"], "INVALID_SKILL")
         # 非当前回合
-        status, data = self.request("POST", "/api/market/action", {"skill": "water"}, token=other_token)
+        status, data = self.request("POST", "/api/market/action", {"skill": "ai_dui_le"}, token=other_token)
         self.assertEqual(status, 409)
         self.assertEqual(data["code"], "NOT_YOUR_TURN")
-        # 当前回合使用 补水啦
+        # 当前回合使用 补水啦：防御、特防等级 +1
         actor = match["turn"]
-        status, data = self.request("POST", "/api/market/action", {"skill": "refill"}, token=turn_token)
+        status, data = self.request("POST", "/api/market/action", {"skill": "bu_shui_la"}, token=turn_token)
         self.assertEqual(status, 200)
-        self.assertEqual(data["market"]["match"]["stats"][actor]["atk"], 48)
-        self.assertEqual(data["market"]["match"]["stats"][actor]["def"], 24)
+        actor_stat = data["market"]["match"]["stats"][actor]
+        self.assertEqual((actor_stat["stages"]["def"], actor_stat["stages"]["spd"]), (1, 1))
+        self.assertEqual((actor_stat["def"], actor_stat["spd"]), (96, 108))
+        self.assertEqual(actor_stat["pp"]["bu_shui_la"], 19)
 
-        # 不经过 http 层直接验证：接口返回结构与错误码由单元测试 + 浏览器端到端测试共同覆盖
         status, data = self.request("GET", "/api/market/state", token=tok_c)
         self.assertEqual(status, 200)
         self.assertFalse(data["inMarket"])
         self.assertTrue(data["market"]["isFull"])
+        self.assertEqual(len(data["skillMeta"]), 16)
 
 
 class UsersPresenceApiTests(ApiTestBase):
@@ -290,107 +302,124 @@ class UsersPresenceApiTests(ApiTestBase):
 
 
 class SkillLibraryApiTests(ApiTestBase):
+    DEFAULT = ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la"]
+
     def test_library_defaults_and_equip_validation(self):
         token, _ = self.register("SkillA")
         status, data = self.request("GET", "/api/skills/library", token=token)
         self.assertEqual(status, 200)
         self.assertEqual(data["limit"], 4)
-        self.assertEqual(data["equipped"], ["water", "refill", "instant"])
-        self.assertEqual([s["id"] for s in data["learned"]], ["water", "refill", "instant"])
-        self.assertEqual([s["id"] for s in data["unlearned"]], ["shelter"])
-        shelter = data["unlearned"][0]
-        self.assertEqual(shelter["name"], "水流庇护")
-        self.assertEqual(shelter["cost"], 100000)
-        self.assertFalse(shelter["learned"])
+        self.assertEqual(data["equipped"], self.DEFAULT)
+        self.assertEqual([s["id"] for s in data["learned"]], self.DEFAULT)
+        self.assertEqual(len(data["unlearned"]), 12)
+        first_unlearned = data["unlearned"][0]
+        self.assertEqual(first_unlearned["id"], "tu_ran_hao_qi")
+        self.assertEqual(first_unlearned["name"], "突然好奇")
+        self.assertEqual(first_unlearned["cost"], 20000)
+        self.assertTrue(first_unlearned["unlockable"])
+        second_unlearned = data["unlearned"][1]
+        self.assertEqual(second_unlearned["id"], "mo_hei")
+        self.assertFalse(second_unlearned["unlockable"])
+        self.assertEqual(second_unlearned["previousName"], "突然好奇")
+        self.assertEqual(len(data["skills"]), 16)
         self.assertEqual(data["user"], {"username": "SkillA", "totalPoints": 0})
 
-        status, data = self.request("POST", "/api/skills/equip", {"skills": ["water", "hack"]}, token=token)
+        status, data = self.request("POST", "/api/skills/equip", {"skills": ["ai_dui_le", "water"]}, token=token)
         self.assertEqual(status, 400)
         self.assertEqual(data["code"], "INVALID_SKILL")
-        status, data = self.request("POST", "/api/skills/equip", {"skills": ["shelter"]}, token=token)
+        status, data = self.request("POST", "/api/skills/equip", {"skills": ["tu_ran_hao_qi"]}, token=token)
         self.assertEqual(status, 409)
         self.assertEqual(data["code"], "SKILL_NOT_LEARNED")
         status, data = self.request("POST", "/api/skills/equip", {
-            "skills": ["water", "refill", "instant", "shelter", "water"],
+            "skills": ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la", "ai_dui_le"],
         }, token=token)
         self.assertEqual(status, 400)
         self.assertEqual(data["code"], "TOO_MANY_SKILLS")
         status, data = self.request("POST", "/api/skills/equip", {"skills": []}, token=token)
         self.assertEqual(status, 400)
         self.assertEqual(data["code"], "MIN_EQUIPPED")
-        status, data = self.request("POST", "/api/skills/equip", {"skills": ["water", "water"]}, token=token)
+        status, data = self.request("POST", "/api/skills/equip", {"skills": ["po_jie", "po_jie"]}, token=token)
         self.assertEqual(status, 400)
         self.assertEqual(data["code"], "DUPLICATE_SKILLS")
 
-        # 合法调整携带顺序
-        status, data = self.request("POST", "/api/skills/equip", {"skills": ["refill", "water"]}, token=token)
+        status, data = self.request("POST", "/api/skills/equip", {"skills": ["po_jie", "ai_dui_le"]}, token=token)
         self.assertEqual(status, 200)
-        self.assertEqual(data["equipped"], ["refill", "water"])
-        self.assertEqual([s["id"] for s in data["learned"]], ["water", "refill", "instant"])
-        self.assertEqual([s["id"] for s in data["unlearned"]], ["shelter"])
+        self.assertEqual(data["equipped"], ["po_jie", "ai_dui_le"])
+        self.assertEqual([s["id"] for s in data["learned"]], self.DEFAULT)
 
-    def test_learn_shelter_costs_points_and_persists(self):
+    def test_sequential_learning_costs_20000_and_persists(self):
         token, _ = self.register("SkillB")
         status, data = self.request("POST", "/api/score", {
-            "points": 99999, "roundId": "skill-b-1",
+            "points": 19999, "roundId": "skill-b-1",
         }, token=token)
         self.assertEqual(status, 200)
-        self.assertEqual(data["user"]["totalPoints"], 99999)
+        self.assertEqual(data["user"]["totalPoints"], 19999)
 
-        status, data = self.request("POST", "/api/skills/learn", {"skillId": "shelter"}, token=token)
+        # 积分不足学习第 5 个技能
+        status, data = self.request("POST", "/api/skills/learn", {"skillId": "tu_ran_hao_qi"}, token=token)
         self.assertEqual(status, 400)
         self.assertEqual(data["code"], "INSUFFICIENT_POINTS")
-        self.assertIn("100000", data["message"])
+        self.assertIn("20000", data["message"])
+        # 未解锁前一个技能时，不能跳级学习后面的技能
+        status, data = self.request("POST", "/api/skills/learn", {"skillId": "mo_hei"}, token=token)
+        self.assertEqual(status, 409)
+        self.assertEqual(data["code"], "SKILL_LOCKED")
+        self.assertIn("突然好奇", data["message"])
         status, data = self.request("GET", "/api/skills/library", token=token)
-        self.assertEqual(data["user"]["totalPoints"], 99999)
-        self.assertEqual([s["id"] for s in data["unlearned"]], ["shelter"])
+        self.assertEqual(data["user"]["totalPoints"], 19999)
+        self.assertEqual(len(data["unlearned"]), 12)
 
-        # 再得 1 分恰好够 100000，学习后扣到 0
+        # 恰好 20000 积分，学习第 5 个技能后扣到 0
         status, data = self.request("POST", "/api/score", {
             "points": 1, "roundId": "skill-b-2",
         }, token=token)
-        self.assertEqual(data["user"]["totalPoints"], 100000)
-        status, data = self.request("POST", "/api/skills/learn", {"skillId": "shelter"}, token=token)
+        self.assertEqual(data["user"]["totalPoints"], 20000)
+        status, data = self.request("POST", "/api/skills/learn", {"skillId": "tu_ran_hao_qi"}, token=token)
         self.assertEqual(status, 200, data)
         self.assertEqual(data["user"]["totalPoints"], 0)
-        self.assertEqual([s["id"] for s in data["learned"]], ["water", "refill", "instant", "shelter"])
-        self.assertEqual(data["unlearned"], [])
-        # 学习不会自动携带
-        self.assertEqual(data["equipped"], ["water", "refill", "instant"])
+        self.assertEqual([s["id"] for s in data["learned"]], self.DEFAULT + ["tu_ran_hao_qi"])
+        self.assertEqual(len(data["unlearned"]), 11)
+        self.assertTrue(data["unlearned"][0]["unlockable"])   # 抹黑已解锁可学习
+        self.assertFalse(data["unlearned"][1]["unlockable"])  # 谣言仍需前置
+        self.assertEqual(data["equipped"], self.DEFAULT)      # 学习不会自动携带
 
-        status, data = self.request("POST", "/api/skills/learn", {"skillId": "shelter"}, token=token)
+        status, data = self.request("POST", "/api/skills/learn", {"skillId": "tu_ran_hao_qi"}, token=token)
         self.assertEqual(status, 409)
         self.assertEqual(data["code"], "SKILL_ALREADY_LEARNED")
+        # 下一个技能已解锁但积分不足
+        status, data = self.request("POST", "/api/skills/learn", {"skillId": "mo_hei"}, token=token)
+        self.assertEqual(status, 400)
+        self.assertEqual(data["code"], "INSUFFICIENT_POINTS")
         status, data = self.request("POST", "/api/skills/learn", {"skillId": "hack"}, token=token)
         self.assertEqual(status, 400)
         self.assertEqual(data["code"], "INVALID_SKILL")
 
-        # 学习后即可携带第 4 个技能
+        # 学习后即可携带（最多 4 个）
         status, data = self.request("POST", "/api/skills/equip", {
-            "skills": ["water", "refill", "instant", "shelter"],
+            "skills": ["ai_dui_le", "po_jie", "pao_bu", "tu_ran_hao_qi"],
         }, token=token)
         self.assertEqual(status, 200, data)
-        self.assertEqual(data["equipped"], ["water", "refill", "instant", "shelter"])
+        self.assertEqual(data["equipped"], ["ai_dui_le", "po_jie", "pao_bu", "tu_ran_hao_qi"])
 
         # 持久化到 admin.json
         with open(self.admin_file, "r", encoding="utf-8") as f:
             saved = json.load(f)
         user = next(u for u in saved["users"] if u["username"] == "SkillB")
         self.assertEqual(user["totalPoints"], 0)
-        self.assertEqual(user["learnedSkills"], ["water", "refill", "instant", "shelter"])
-        self.assertEqual(user["equippedSkills"], ["water", "refill", "instant", "shelter"])
+        self.assertEqual(user["learnedSkills"], self.DEFAULT + ["tu_ran_hao_qi"])
+        self.assertEqual(user["equippedSkills"], ["ai_dui_le", "po_jie", "pao_bu", "tu_ran_hao_qi"])
 
-    def test_market_battle_uses_equipped_skills_and_shelter(self):
+    def test_market_battle_uses_equipped_skills_and_new_damage(self):
         tok_a, _ = self.register("MarketSkillA")
         tok_b, _ = self.register("MarketSkillB")
         status, data = self.request("POST", "/api/score", {
-            "points": 100000, "roundId": "market-skill-a",
+            "points": 20000, "roundId": "market-skill-a",
         }, token=tok_a)
-        self.assertEqual(data["user"]["totalPoints"], 100000)
-        status, data = self.request("POST", "/api/skills/learn", {"skillId": "shelter"}, token=tok_a)
+        self.assertEqual(data["user"]["totalPoints"], 20000)
+        status, data = self.request("POST", "/api/skills/learn", {"skillId": "tu_ran_hao_qi"}, token=tok_a)
         self.assertEqual(status, 200, data)
         status, data = self.request("POST", "/api/skills/equip", {
-            "skills": ["water", "refill", "instant", "shelter"],
+            "skills": ["ai_dui_le", "po_jie", "pao_bu", "tu_ran_hao_qi"],
         }, token=tok_a)
         self.assertEqual(status, 200, data)
 
@@ -401,22 +430,16 @@ class SkillLibraryApiTests(ApiTestBase):
         self.assertEqual(status, 200, data)
         match = data["market"]["match"]
         self.assertEqual(match["phase"], "battle")
-        self.assertEqual(match["skills"]["MarketSkillA"], ["water", "refill", "instant", "shelter"])
-        self.assertEqual(match["skills"]["MarketSkillB"], ["water", "refill", "instant"])
-
-        # 让 MarketSkillA 使用【水流庇护】并验证防御 +20%
-        if match["turn"] == "MarketSkillB":
-            status, data = self.request("POST", "/api/market/action", {"skill": "refill"}, token=tok_b)
-            self.assertEqual(status, 200, data)
-        status, data = self.request("POST", "/api/market/action", {"skill": "shelter"}, token=tok_a)
+        self.assertEqual(match["skills"]["MarketSkillA"], ["ai_dui_le", "po_jie", "pao_bu", "tu_ran_hao_qi"])
+        self.assertEqual(match["skills"]["MarketSkillB"], self.DEFAULT)
+        # 物理伤害 1.2 * 80 - 80 = 16
+        status, data = self.request("POST", "/api/market/action", {"skill": "tu_ran_hao_qi"}, token=tok_a)
         self.assertEqual(status, 200, data)
-        stats = data["market"]["match"]["stats"]
-        self.assertEqual(stats["MarketSkillA"]["def"], 24)
-        self.assertEqual(stats["MarketSkillA"]["atk"], 40)
-        self.assertTrue(any("水流庇护" in item["text"] for item in data["market"]["match"]["log"]))
-
-        # 轮到 MarketSkillB：对手没有携带 shelter，尝试使用应返回 SKILL_NOT_EQUIPPED
-        status, data = self.request("POST", "/api/market/action", {"skill": "shelter"}, token=tok_b)
+        m = data["market"]["match"]
+        self.assertEqual(m["stats"]["MarketSkillB"]["hp"], 500 - 16)
+        self.assertEqual(m["stats"]["MarketSkillA"]["pp"]["tu_ran_hao_qi"], 24)
+        # 对手未携带/未学习 tu_ran_hao_qi
+        status, data = self.request("POST", "/api/market/action", {"skill": "tu_ran_hao_qi"}, token=tok_b)
         self.assertEqual(status, 409, data)
         self.assertEqual(data["code"], "SKILL_NOT_EQUIPPED")
 

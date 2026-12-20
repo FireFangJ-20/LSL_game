@@ -17,7 +17,7 @@ import time
 from ..config import VERSION
 from ..errors import ApiError
 from ..responses import ok
-from ..skills import DEFAULT_EQUIPPED_SKILLS, effective_equipped_skills
+from ..skills import DEFAULT_EQUIPPED_SKILLS, effective_equipped_skills, public_skill_catalog
 from .base import BaseGame
 from .market_engine import MarketEngine, SKILL_IDS
 
@@ -29,8 +29,8 @@ class MarketGame(BaseGame):
         "name": "八圣农贸市场大战",
         "tag": "在线 1V1",
         "emoji": "⚔️",
-        "description": "囧哥对决囧哥！15 秒内选择技能，预判对手、强化自己，胜者独享 2000 积分。",
-        "chips": ["❤️ HP 100", "⚔️ 攻击 40", "🛡️ 防御 20", "🏆 胜者 +2000"],
+        "description": "六项属性、能力等级与 16 个技能！15 秒内选择技能，强化自己、预判对手，胜者独享 2000 积分。",
+        "chips": ["❤️ 体力 500", "✨ 特攻 100", "💨 速度 100", "🏆 胜者 +2000"],
         "footer_note": "🏆 全服同时仅开放一场对局",
         "action_label": "进入农贸市场",
         "action_icon": "⚔️",
@@ -60,7 +60,7 @@ class MarketGame(BaseGame):
     # ---------- 统一响应包装 ----------
     @staticmethod
     def _response(username, now, data):
-        payload = ok(version=VERSION, serverTime=now, me=username)
+        payload = ok(version=VERSION, serverTime=now, me=username, skillMeta=public_skill_catalog())
         payload.update(data)
         return 200, payload
 

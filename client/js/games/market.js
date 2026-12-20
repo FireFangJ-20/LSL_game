@@ -22,12 +22,6 @@
   var $ = function (s) { return rootEl.querySelector(s); };
   function playClick(){ LSL.sfx.ensureContext(); LSL.sfx.click(); }
   var MARKET_POLL_MS = 1000;   // 状态轮询间隔（毫秒）
-  var SKILL_META = {
-    water: { name: '流水啦', ico: '💧', desc: '攻击 · 伤害 = 攻击×1.2 − 对方防御', cls: 'skill-water' },
-    refill: { name: '补水啦', ico: '🥤', desc: '强化 · 自身攻击、防御 +20%', cls: 'skill-refill' },
-    instant: { name: '跟你没玩', ico: '🎲', desc: '豪赌 · 5% 概率直接秒杀', cls: 'skill-instant' },
-    shelter: { name: '水流庇护', ico: '🛡️', desc: '防御 · 自身防御 +20%', cls: 'skill-shelter' }
-  };
 
   const market = {
     active: false,
@@ -239,7 +233,10 @@
     const inMarket = !!st.inMarket;
     const myTurn = !!(inMarket && match.phase === 'battle' && match.turn === me);
     const canAct = myTurn && !market.acting;
-    ui.battleSkills.querySelectorAll('.skill-btn').forEach(btn => { btn.disabled = !canAct; });
+    ui.battleSkills.querySelectorAll('.skill-btn').forEach(btn => {
+      const pp = Number(btn.getAttribute('data-pp'));
+      btn.disabled = !canAct || !(pp > 0);
+    });
     if(match.phase !== 'battle'){ ui.battleControlHint.textContent = ''; return; }
     if(!inMarket){
       ui.battleControlHint.textContent = '👀 观战中：人满了，你只能看着';
@@ -279,16 +276,30 @@
     LSL.presence.setGame(playing ? 'market' : '');
   }
 
-  function renderBattleSkills(skillIds){
-    const list = (skillIds || []).filter(id => SKILL_META[id]);
-    const key = list.join(',');
+  function formatBattleStat(value, stage){
+    const s = Number(stage) || 0;
+    return String(value) + (s ? ' (' + (s > 0 ? '+' : '') + s + ')' : '');
+  }
+
+  function renderBattleSkills(skillIds, ppMap, skillMeta){
+    const list = (skillIds || []).slice();
+    const pp = ppMap || {};
+    const metaMap = skillMeta || {};
+    const key = list.map(function(id){
+      const m = metaMap[id] || {};
+      return id + ':' + (Number(pp[id]) || 0) + ':' + (m.name || '') + ':' + (m.short || '');
+    }).join(',');
     if(market.renderedSkillsKey === key) return;
     market.renderedSkillsKey = key;
     ui.battleSkills.innerHTML = list.map(function(id){
-      const meta = SKILL_META[id];
-      return '<button type="button" class="skill-btn ' + meta.cls + '" data-skill="' + id + '">' +
-        '<span class="skill-ico">' + meta.ico + '</span>' +
-        '<span class="skill-info"><b>' + escHtml(meta.name) + '</b><small>' + escHtml(meta.desc) + '</small></span></button>';
+      const meta = metaMap[id] || { name: id, emoji: '✨', short: '', pp: 0, type: 'status' };
+      const left = Number(pp[id]) || 0;
+      const typeCls = ['physical', 'special', 'status'].indexOf(meta.type) >= 0 ? meta.type : 'status';
+      return '<button type="button" class="skill-btn skill-' + typeCls + '" data-skill="' + escHtml(id) +
+        '" data-pp="' + left + '">' +
+        '<span class="skill-ico">' + escHtml(meta.emoji || '✨') + '</span>' +
+        '<span class="skill-info"><b>' + escHtml(meta.name || id) + '</b><small>PP ' + left + '/' +
+        (Number(meta.pp) || 0) + ' · ' + escHtml(meta.short || meta.description || '') + '</small></span></button>';
     }).join('');
     ui.battleSkills.style.gridTemplateColumns = 'repeat(' + Math.max(1, list.length) + ',minmax(0,1fr))';
   }
@@ -377,11 +388,15 @@
     const finished = match.phase === 'finished';
     const order = match.order || [];
     const mySkills = (isParticipant && match.skills && match.skills[me]) ? match.skills[me] : [];
-    renderBattleSkills(mySkills);
+    const myState = (isParticipant && match.stats && match.stats[me]) ? match.stats[me] : {};
+    renderBattleSkills(mySkills, myState.pp || {}, data.skillMeta || {});
 
     for(let i = 0; i < 2; i++){
       const name = order[i] || '';
-      const stat = (match.stats && match.stats[name]) || { hp: 0, maxHp: 100, atk: 0, def: 0, alive: false };
+      const stat = (match.stats && match.stats[name]) || {
+        hp: 0, maxHp: 500, atk: 0, def: 0, spa: 0, spd: 0, spe: 0, stages: {}, alive: false
+      };
+      const stages = stat.stages || {};
       const f = ui.fighters[i];
       const isWinner = finished && match.winner === name;
       const isTurn = !finished && match.turn === name;
@@ -396,8 +411,11 @@
       f.hpFill.style.width = pct.toFixed(1) + '%';
       f.hpFill.classList.toggle('low', pct <= 35);
       f.hpText.textContent = stat.hp + ' / ' + stat.maxHp;
-      f.atk.textContent = String(stat.atk);
-      f.def.textContent = String(stat.def);
+      f.atk.textContent = formatBattleStat(stat.atk, stages.atk);
+      f.def.textContent = formatBattleStat(stat.def, stages.def);
+      f.spa.textContent = formatBattleStat(stat.spa, stages.spa);
+      f.spd.textContent = formatBattleStat(stat.spd, stages.spd);
+      f.spe.textContent = formatBattleStat(stat.spe, stages.spe);
     }
 
     ui.battleRound.textContent = finished ? '对局结束' : ('第 ' + match.round + ' 回合');
@@ -527,14 +545,14 @@
           <aside class="market-guide">
             <div class="market-guide-title">⚔️ 对战规则</div>
             <ul>
-              <li><span>❤️</span><div><b>基础属性</b><small>双方 HP 100 · 攻击 40 · 防御 20</small></div></li>
-              <li><span>💧</span><div><b>流水啦</b><small>发动攻击：伤害 = 我方攻击 × 1.2 − 对方防御</small></div></li>
-              <li><span>🥤</span><div><b>补水啦</b><small>自身攻击、防御各提升 20%</small></div></li>
-              <li><span>🎲</span><div><b>跟你没玩</b><small>5% 概率直接秒杀对手</small></div></li>
-              <li><span>🛡️</span><div><b>水流庇护</b><small>自身防御提升 20%（需在技能库学习并携带）</small></div></li>
-              <li><span>⏱</span><div><b>15 秒抉择</b><small>超时将在已携带技能中自动随机释放</small></div></li>
+              <li><span>❤️</span><div><b>六项属性</b><small>体力 500 · 攻击 80 · 防御 80 · 特攻 100 · 特防 90 · 速度 100</small></div></li>
+              <li><span>⚔️</span><div><b>伤害公式</b><small>物攻：威力 × 攻击 − 防御；特攻：威力 × 特攻 − 特防</small></div></li>
+              <li><span>💥</span><div><b>致命一击</b><small>10% 概率触发，伤害 ×1.8；擦汗可使接下来 2 回合必定致命</small></div></li>
+              <li><span>📈</span><div><b>能力等级</b><small>每 +1 级按初始值 +20%，最高 +6 级（-1 级对应 -20%）</small></div></li>
+              <li><span>💨</span><div><b>出手顺序</b><small>每回合速度高者先出手，速度相同按入场顺序</small></div></li>
+              <li><span>🎒</span><div><b>技能与次数</b><small>技能库最多携带 4 个技能，每个技能有独立使用次数</small></div></li>
             </ul>
-            <div class="market-guide-foot">🏆 胜者获得 2000 积分 · 最多携带 4 个技能</div>
+            <div class="market-guide-foot">🏆 胜者获得 2000 积分 · 超时自动随机释放已携带技能</div>
           </aside>
         </div>
 
@@ -548,8 +566,8 @@
                   <div><div class="fighter-name" id="fighterName0">—</div><div class="fighter-sub" id="fighterSub0">—</div></div>
                   <span class="turn-badge hidden" id="fighterTurn0">出手</span>
                 </div>
-                <div class="hp-row"><span>HP</span><div class="hp-track"><div class="hp-fill" id="fighterHpFill0"></div></div><b id="fighterHpText0">100 / 100</b></div>
-                <div class="fighter-stats"><span>⚔️ 攻击 <b id="fighterAtk0">40</b></span><span>🛡️ 防御 <b id="fighterDef0">20</b></span></div>
+                <div class="hp-row"><span>HP</span><div class="hp-track"><div class="hp-fill" id="fighterHpFill0"></div></div><b id="fighterHpText0">500 / 500</b></div>
+                <div class="fighter-stats"><span>⚔️ 攻击 <b id="fighterAtk0">80</b></span><span>🛡️ 防御 <b id="fighterDef0">80</b></span><span>✨ 特攻 <b id="fighterSpa0">100</b></span><span>🔮 特防 <b id="fighterSpd0">90</b></span><span>💨 速度 <b id="fighterSpe0">100</b></span></div>
               </div>
               <div class="battle-vs">VS</div>
               <div class="fighter-card" id="fighter1">
@@ -558,8 +576,8 @@
                   <div><div class="fighter-name" id="fighterName1">—</div><div class="fighter-sub" id="fighterSub1">—</div></div>
                   <span class="turn-badge hidden" id="fighterTurn1">出手</span>
                 </div>
-                <div class="hp-row"><span>HP</span><div class="hp-track"><div class="hp-fill" id="fighterHpFill1"></div></div><b id="fighterHpText1">100 / 100</b></div>
-                <div class="fighter-stats"><span>⚔️ 攻击 <b id="fighterAtk1">40</b></span><span>🛡️ 防御 <b id="fighterDef1">20</b></span></div>
+                <div class="hp-row"><span>HP</span><div class="hp-track"><div class="hp-fill" id="fighterHpFill1"></div></div><b id="fighterHpText1">500 / 500</b></div>
+                <div class="fighter-stats"><span>⚔️ 攻击 <b id="fighterAtk1">80</b></span><span>🛡️ 防御 <b id="fighterDef1">80</b></span><span>✨ 特攻 <b id="fighterSpa1">100</b></span><span>🔮 特防 <b id="fighterSpd1">90</b></span><span>💨 速度 <b id="fighterSpe1">100</b></span></div>
               </div>
             </div>
 
@@ -609,8 +627,8 @@
       marketSlots: [$('#marketSlot0'), $('#marketSlot1')], marketRoomActions: $('#marketRoomActions'),
       marketBattle: $('#marketBattle'),
       fighters: [
-        { root: $('#fighter0'), avatar: $('#fighterAvatar0'), name: $('#fighterName0'), sub: $('#fighterSub0'), turn: $('#fighterTurn0'), hpFill: $('#fighterHpFill0'), hpText: $('#fighterHpText0'), atk: $('#fighterAtk0'), def: $('#fighterDef0') },
-        { root: $('#fighter1'), avatar: $('#fighterAvatar1'), name: $('#fighterName1'), sub: $('#fighterSub1'), turn: $('#fighterTurn1'), hpFill: $('#fighterHpFill1'), hpText: $('#fighterHpText1'), atk: $('#fighterAtk1'), def: $('#fighterDef1') },
+        { root: $('#fighter0'), avatar: $('#fighterAvatar0'), name: $('#fighterName0'), sub: $('#fighterSub0'), turn: $('#fighterTurn0'), hpFill: $('#fighterHpFill0'), hpText: $('#fighterHpText0'), atk: $('#fighterAtk0'), def: $('#fighterDef0'), spa: $('#fighterSpa0'), spd: $('#fighterSpd0'), spe: $('#fighterSpe0') },
+        { root: $('#fighter1'), avatar: $('#fighterAvatar1'), name: $('#fighterName1'), sub: $('#fighterSub1'), turn: $('#fighterTurn1'), hpFill: $('#fighterHpFill1'), hpText: $('#fighterHpText1'), atk: $('#fighterAtk1'), def: $('#fighterDef1'), spa: $('#fighterSpa1'), spd: $('#fighterSpd1'), spe: $('#fighterSpe1') },
       ],
       battleRound: $('#battleRound'), battleTurnText: $('#battleTurnText'), battleTimerBox: $('#battleTimerBox'),
       battleTimerTextBox: $('#battleTimerTextBox'), battleTimerText: $('#battleTimerText'), battleTimerFill: $('#battleTimerFill'),

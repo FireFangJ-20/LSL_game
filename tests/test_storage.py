@@ -35,14 +35,14 @@ class StorageSkillFieldTests(unittest.TestCase):
                 "username": "new",
                 "password": "pass1234",
                 "totalPoints": 0,
-                "learnedSkills": ["water", "refill", "instant", "shelter"],
-                "equippedSkills": ["water", "shelter"],
+                "learnedSkills": ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la", "tu_ran_hao_qi"],
+                "equippedSkills": ["ai_dui_le", "tu_ran_hao_qi"],
             }]})
             store = AdminStore(path)
             db = store.load()
             user = db["users"][0]
-            self.assertEqual(user["learnedSkills"], ["water", "refill", "instant", "shelter"])
-            self.assertEqual(user["equippedSkills"], ["water", "shelter"])
+            self.assertEqual(user["learnedSkills"], ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la", "tu_ran_hao_qi"])
+            self.assertEqual(user["equippedSkills"], ["ai_dui_le", "tu_ran_hao_qi"])
             store.save(db)
             self.assertEqual(store.load(), db)
 
