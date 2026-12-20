@@ -432,11 +432,11 @@ class SkillLibraryApiTests(ApiTestBase):
         self.assertEqual(match["phase"], "battle")
         self.assertEqual(match["skills"]["MarketSkillA"], ["ai_dui_le", "po_jie", "pao_bu", "tu_ran_hao_qi"])
         self.assertEqual(match["skills"]["MarketSkillB"], self.DEFAULT)
-        # 物理伤害 1.2 * 80 - 80 = 16
+        # 物理伤害 1.7 * 80 - 80 = 56
         status, data = self.request("POST", "/api/market/action", {"skill": "tu_ran_hao_qi"}, token=tok_a)
         self.assertEqual(status, 200, data)
         m = data["market"]["match"]
-        self.assertEqual(m["stats"]["MarketSkillB"]["hp"], 500 - 16)
+        self.assertEqual(m["stats"]["MarketSkillB"]["hp"], 500 - 56)
         self.assertEqual(m["stats"]["MarketSkillA"]["pp"]["tu_ran_hao_qi"], 24)
         # 对手未携带/未学习 tu_ran_hao_qi
         status, data = self.request("POST", "/api/market/action", {"skill": "tu_ran_hao_qi"}, token=tok_b)

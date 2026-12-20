@@ -103,6 +103,25 @@ class MarketEngineTests(unittest.TestCase):
         self.assertEqual(stat["stages"], {"atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0})
         self.assertEqual(m["turn"], "Alice")
 
+    def test_power_coefficients_damage_table(self):
+        # 不强化时按当前技能表威力系数计算的伤害
+        cases = [
+            ("ai_dui_le", 48),
+            ("pao_bu", 70),
+            ("tu_ran_hao_qi", 56),
+            ("mo_hei", 60),
+            ("yao_yan", 100),
+            ("chuan_xi", 100),
+            ("jian_mao", 152),
+            ("ni_feng_niao", 170),
+            ("gen_ni_mei_wan", 200),
+            ("guai_dan_ke_ke_qiu", 260),
+        ]
+        for skill_id, expected_damage in cases:
+            engine, _, _ = self.start_battle(alice_skills=[skill_id])
+            snap = engine.act("Alice", skill_id, 1001.0)
+            self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - expected_damage, skill_id)
+
     # ---------- 进入 / 满员 / 准备 ----------
     def test_capacity_and_full_message(self):
         engine, _ = self.make_engine()
@@ -131,15 +150,16 @@ class MarketEngineTests(unittest.TestCase):
     def test_physical_and_special_damage_formulas(self):
         engine, _, _ = self.start_battle(alice_skills=["tu_ran_hao_qi"])
         snap = engine.act("Alice", "tu_ran_hao_qi", 1001.0)
-        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 16)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 56)
         snap = engine.act("Bob", "ai_dui_le", 1002.0)
-        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500)
+        # Bob 物攻 1.6 * 80 - 80 = 48
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 48)
         engine, _, _ = self.start_battle(alice_skills=["yao_yan"])
         snap = engine.act("Alice", "yao_yan", 1001.0)
-        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 110)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 100)
         engine, _, _ = self.start_battle(alice_skills=["pao_bu"])
         snap = engine.act("Alice", "pao_bu", 1001.0)
-        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 10)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 70)
 
     def test_stage_buffs_and_debuffs_affect_stats(self):
         engine, _, _ = self.start_battle()
@@ -163,9 +183,10 @@ class MarketEngineTests(unittest.TestCase):
         bob = self.match_of(snap)["stats"]["Bob"]
         self.assertEqual((bob["def"], bob["spd"]), (64, 72))
         snap = engine.act("Bob", "ai_dui_le", 1002.0)
-        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500)
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 48)
         snap = engine.act("Alice", "pao_bu", 1003.0)
-        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 28)
+        # 1.6 * 100 - 72 = 88
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 88)
 
     # ---------- 速度 ----------
     def test_speed_decides_turn_order_each_round(self):
@@ -184,11 +205,11 @@ class MarketEngineTests(unittest.TestCase):
     def test_critical_chance_boundary_and_multiplier(self):
         engine, _, _ = self.start_battle(random_values=[0.10], alice_skills=["yao_yan"])
         snap = engine.act("Alice", "yao_yan", 1001.0)
-        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 110)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 100)
         self.assertNotIn("致命一击", self.match_of(snap)["log"][-1]["text"])
         engine, _, _ = self.start_battle(random_values=[0.0999], alice_skills=["yao_yan"])
         snap = engine.act("Alice", "yao_yan", 1001.0)
-        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 198)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 180)
         self.assertIn("致命一击", self.match_of(snap)["log"][-1]["text"])
 
     def test_guaranteed_crit_from_ca_han_lasts_two_rounds(self):
@@ -202,20 +223,25 @@ class MarketEngineTests(unittest.TestCase):
         snap = engine.act("Bob", "ai_dui_le", now); now += 1
         self.assertEqual(self.match_of(snap)["round"], 2)
         snap = engine.act("Alice", "yao_yan", now); now += 1
-        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 198)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 180)
         self.assertIn("致命一击", self.match_of(snap)["log"][-1]["text"])
         snap = engine.act("Bob", "ai_dui_le", now); now += 1
-        # 第 3 回合仍然必定暴击，Bob 剩 104
+        # 第 3 回合仍然必定暴击：100 * 1.8 = 180，Bob 剩 140
         snap = engine.act("Alice", "yao_yan", now); now += 1
-        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 104)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 140)
         self.assertIn("致命一击", self.match_of(snap)["log"][-1]["text"])
         snap = engine.act("Bob", "ai_dui_le", now); now += 1
-        # 第 4 回合已过期，普通伤害 110 击败 Bob
+        # 第 4 回合已过期，普通伤害 100，Bob 剩 40
+        snap = engine.act("Alice", "yao_yan", now); now += 1
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 40)
+        self.assertIn("100 点伤害", self.match_of(snap)["log"][-1]["text"])
+        self.assertNotIn("致命一击", self.match_of(snap)["log"][-1]["text"])
+        snap = engine.act("Bob", "ai_dui_le", now); now += 1
         snap = engine.act("Alice", "yao_yan", now); now += 1
         m = self.match_of(snap)
         self.assertEqual(m["phase"], "finished")
         self.assertEqual(m["winner"], "Alice")
-        self.assertIn("110 点伤害", m["log"][-2]["text"])
+        self.assertIn("100 点伤害", m["log"][-2]["text"])
         self.assertNotIn("致命一击", m["log"][-2]["text"])
 
     def test_guaranteed_crit_expires_after_two_rounds(self):
@@ -242,11 +268,13 @@ class MarketEngineTests(unittest.TestCase):
         engine, _, _ = self.start_battle(alice_skills=["mo_hei"])
         engine._match["stats"]["Alice"]["hp"] = 300
         snap = engine.act("Alice", "mo_hei", 1001.0)
-        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 490)
-        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 305)
+        # 特攻 1.5 * 100 - 90 = 60，回复一半 = 30
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 440)
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 330)
         engine, _, _ = self.start_battle(alice_skills=["guai_dan_ke_ke_qiu"])
         engine._match["stats"]["Alice"]["hp"] = 200
         snap = engine.act("Alice", "guai_dan_ke_ke_qiu", 1001.0)
+        # 特攻 3.5 * 100 - 90 = 260，回复 1/8 = 32
         self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 240)
         self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 232)
 
@@ -264,7 +292,7 @@ class MarketEngineTests(unittest.TestCase):
         bob = self.match_of(snap)["stats"]["Bob"]
         self.assertEqual(bob["stages"]["def"], -1)
         self.assertEqual(bob["def"], 64)
-        self.assertEqual(bob["hp"], 500 - 120)
+        self.assertEqual(bob["hp"], 500 - 152)
         engine, _, _ = self.start_battle(random_values=[0.5, 0.10], alice_skills=["jian_mao"])
         snap = engine.act("Alice", "jian_mao", 1001.0)
         self.assertEqual(self.match_of(snap)["stats"]["Bob"]["stages"]["def"], 0)
@@ -277,14 +305,14 @@ class MarketEngineTests(unittest.TestCase):
         now = 1001.0
         engine.act("Alice", "xiao_niu", now); now += 1
         snap = engine.act("Bob", "tu_ran_hao_qi", now); now += 1
-        # 物理：1.2 * 80 - 80 = 16，减半为 8
-        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 8)
+        # 物理：1.7 * 80 - 80 = 56，减半为 28
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 28)
         self.assertIn("物理伤害减半", self.match_of(snap)["log"][-1]["text"])
         self.assertEqual(self.match_of(snap)["stats"]["Alice"]["effects"]["physicalHalfTurns"], 4)
-        # 下一回合特攻不受小牛影响：2 * 100 - 90 = 110
+        # 下一回合特攻不受小牛影响：1.9 * 100 - 90 = 100
         engine.act("Alice", "ca_han", now); now += 1
         snap = engine.act("Bob", "yao_yan", now); now += 1
-        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 8 - 110)
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 28 - 100)
         self.assertTrue(any("物理伤害减半" in item["text"] for item in self.match_of(snap)["log"]))
         self.assertNotIn("特攻伤害减半", self.match_of(snap)["log"][-1]["text"])
 
@@ -296,7 +324,7 @@ class MarketEngineTests(unittest.TestCase):
         now = 1001.0
         engine.act("Alice", "tian_yuan_cui_ji_bao", now); now += 1
         snap = engine.act("Bob", "yao_yan", now); now += 1
-        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 55)
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 500 - 50)
         self.assertIn("特攻伤害减半", self.match_of(snap)["log"][-1]["text"])
         engine, _, _ = self.start_battle(alice_skills=["tian_yuan_cui_ji_bao", "ca_han"], bob_skills=["yao_yan"])
         now = 1001.0
@@ -306,18 +334,18 @@ class MarketEngineTests(unittest.TestCase):
             engine.act("Alice", "ca_han", now); now += 1
             snap = engine.act("Bob", "yao_yan", now); now += 1
         hp_after_five = self.match_of(snap)["stats"]["Alice"]["hp"]
-        self.assertEqual(hp_after_five, 500 - 55 * 5)
+        self.assertEqual(hp_after_five, 500 - 50 * 5)
         self.assertEqual(self.match_of(snap)["stats"]["Alice"]["effects"]["specialHalfTurns"], 0)
         engine.act("Alice", "ca_han", now); now += 1
         snap = engine.act("Bob", "yao_yan", now); now += 1
-        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], hp_after_five - 110)
+        self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], hp_after_five - 100)
 
     def test_chuan_xi_regen_for_three_rounds(self):
         engine, _, _ = self.start_battle(alice_skills=["chuan_xi", "ai_dui_le"], bob_skills=["bu_shui_la"])
         engine._match["stats"]["Alice"]["hp"] = 300
         now = 1001.0
         snap = engine.act("Alice", "chuan_xi", now); now += 1
-        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 110)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 100)
         engine.act("Bob", "bu_shui_la", now); now += 1
         self.assertEqual(self.match_of(engine.state("Alice", now))["stats"]["Alice"]["hp"], 330)
         for expected in (360, 390):
@@ -329,19 +357,19 @@ class MarketEngineTests(unittest.TestCase):
         self.assertEqual(self.match_of(snap)["stats"]["Alice"]["hp"], 390)
 
     def test_ni_feng_niao_dot_for_three_rounds(self):
-        engine, _, _ = self.start_battle(alice_skills=["ni_feng_niao", "ai_dui_le"], bob_skills=["bu_shui_la"])
+        engine, _, _ = self.start_battle(alice_skills=["ni_feng_niao", "ca_han"], bob_skills=["bu_shui_la"])
         now = 1001.0
         snap = engine.act("Alice", "ni_feng_niao", now); now += 1
-        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 340)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 330)
         engine.act("Bob", "bu_shui_la", now); now += 1
-        self.assertEqual(self.match_of(engine.state("Bob", now))["stats"]["Bob"]["hp"], 290)
-        for expected in (240, 190):
-            engine.act("Alice", "ai_dui_le", now); now += 1
+        self.assertEqual(self.match_of(engine.state("Bob", now))["stats"]["Bob"]["hp"], 280)
+        for expected in (230, 180):
+            engine.act("Alice", "ca_han", now); now += 1
             engine.act("Bob", "bu_shui_la", now); now += 1
             self.assertEqual(self.match_of(engine.state("Bob", now))["stats"]["Bob"]["hp"], expected)
-        engine.act("Alice", "ai_dui_le", now); now += 1
+        engine.act("Alice", "ca_han", now); now += 1
         snap = engine.act("Bob", "bu_shui_la", now); now += 1
-        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 190)
+        self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 180)
 
     # ---------- PP / 超时 ----------
     def test_pp_consumption_and_no_pp_error(self):
@@ -364,7 +392,7 @@ class MarketEngineTests(unittest.TestCase):
         m = self.match_of(snap)
         self.assertEqual(m["turn"], "Bob")
         self.assertEqual(m["round"], 1)
-        self.assertEqual(m["stats"]["Bob"]["hp"], 500 - 10)
+        self.assertEqual(m["stats"]["Bob"]["hp"], 500 - 70)
         self.assertEqual(m["stats"]["Alice"]["pp"]["pao_bu"], 29)
         self.assertTrue(any("自动随机释放" in e["text"] for e in m["log"]))
 
@@ -410,7 +438,7 @@ class MarketEngineTests(unittest.TestCase):
         now = 1001.0
         engine.act("Alice", "guai_dan_ke_ke_qiu", now); now += 1
         engine.act("Bob", "bu_shui_la", now); now += 1
-        snap = engine.act("Alice", "guai_dan_ke_ke_qiu", now)
+        snap = engine.act("Alice", "guai_dan_ke_ke_qiu", now); now += 1
         m = self.match_of(snap)
         self.assertEqual(m["phase"], "finished")
         self.assertEqual(m["winner"], "Alice")
