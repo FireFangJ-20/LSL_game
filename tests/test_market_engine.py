@@ -146,15 +146,15 @@ class MarketEngineTests(unittest.TestCase):
             now += 1.0
 
     def test_instant_kill_probability_boundary(self):
-        # random >= 0.10：不触发
-        engine, _, _ = self.start_battle(random_value=0.10)
+        # random >= 0.05：不触发
+        engine, _, _ = self.start_battle(random_value=0.05)
         snap = engine.act("Alice", "instant", 1001.0)
         self.assertEqual(snap["market"]["match"]["phase"], "battle")
         self.assertEqual(snap["market"]["match"]["stats"]["Bob"]["hp"], 100)
         self.assertEqual(snap["market"]["match"]["turn"], "Bob")
 
-        # random < 0.10：秒杀并结算
-        engine, awards, _ = self.start_battle(random_value=0.0999)
+        # random < 0.05：秒杀并结算
+        engine, awards, _ = self.start_battle(random_value=0.0499)
         snap = engine.act("Alice", "instant", 1001.0)
         m = snap["market"]["match"]
         self.assertEqual(m["phase"], "finished")
@@ -164,7 +164,7 @@ class MarketEngineTests(unittest.TestCase):
         self.assertEqual(awards, [("Alice", WIN_POINTS)])
 
     def test_win_awards_once(self):
-        engine, awards, _ = self.start_battle(random_value=0.05)
+        engine, awards, _ = self.start_battle(random_value=0.01)
         engine.act("Alice", "instant", 1001.0)
         # 再次读取/轮询不会重复加分
         engine.state("Alice", 1002.0)
@@ -213,7 +213,7 @@ class MarketEngineTests(unittest.TestCase):
         self.assertEqual(awards2, [])
 
     def test_finished_and_rematch_flow(self):
-        engine, awards, _ = self.start_battle(random_value=0.05)
+        engine, awards, _ = self.start_battle(random_value=0.01)
         engine.act("Alice", "instant", 1001.0)
         # 点击再来一局：清空结果，Alice 已准备，Bob 未准备
         snap = engine.set_ready("Alice", True, 1002.0)

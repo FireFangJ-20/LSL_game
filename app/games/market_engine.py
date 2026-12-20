@@ -24,6 +24,7 @@ WIN_POINTS = 2000
 BASE_HP = 100
 BASE_ATK = 40
 BASE_DEF = 20
+INSTANT_KILL_CHANCE = 0.05
 DEFAULT_SKILLS = tuple(DEFAULT_EQUIPPED_SKILLS)
 
 
@@ -256,11 +257,13 @@ class MarketEngine:
                 "refill",
             )
         elif skill == "instant":
-            if self._rng.random() < 0.10:
+            if self._rng.random() < INSTANT_KILL_CHANCE:
                 target["hp"] = 0
                 self._log(
                     match,
-                    "{} 使用【跟你没玩】，触发 10% 秒杀！{} 当场倒下！".format(actor_name, target_name),
+                    "{} 使用【跟你没玩】，触发 {}% 秒杀！{} 当场倒下！".format(
+                        actor_name, int(round(INSTANT_KILL_CHANCE * 100)), target_name
+                    ),
                     "instant",
                 )
                 finished = True

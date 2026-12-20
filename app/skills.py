@@ -32,8 +32,8 @@ SKILL_CATALOG = (
         "id": "instant",
         "name": "跟你没玩",
         "emoji": "🎲",
-        "short": "豪赌 · 10% 概率直接秒杀",
-        "description": "10% 概率直接秒杀对手，未触发则无事发生。",
+        "short": "豪赌 · 5% 概率直接秒杀",
+        "description": "5% 概率直接秒杀对手，未触发则无事发生。",
         "cost": 0,
     },
     {
