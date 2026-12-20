@@ -51,6 +51,29 @@ class SessionStore:
             for token in [t for t, info in self._sessions.items() if info["username"] == username]:
                 self._sessions.pop(token, None)
 
+    def drop_token(self, token):
+        if not token:
+            return
+        with self._lock:
+            self._sessions.pop(token, None)
+
+    def has_active(self, username):
+        """该用户是否存在未过期的登录会话。"""
+        if not username:
+            return False
+        now = time.time()
+        with self._lock:
+            active = False
+            expired = []
+            for token, info in self._sessions.items():
+                if now - info["createdAt"] > self.session_ttl:
+                    expired.append(token)
+                elif info["username"] == username:
+                    active = True
+            for token in expired:
+                self._sessions.pop(token, None)
+            return active
+
     # ---------- 积分对局去重 ----------
     def round_counted(self, username, round_id):
         if not round_id:

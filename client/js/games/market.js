@@ -7,7 +7,8 @@
  *
  * 本模块自包含：市场大厅/对战/结算 DOM 模板、轮询心跳、倒计时、渲染与交互都在此文件内。
  * 服务端规则在同名模块 app/games/market.py + market_engine.py，接口前缀 /api/market/*。
- * 仅依赖核心服务：LSL.api / LSL.auth / LSL.version / LSL.router / LSL.sfx。
+ * 技能按钮根据对局快照里的 match.skills 动态渲染（来自技能库携带的技能，最多 4 个）。
+ * 仅依赖核心服务：LSL.api / LSL.auth / LSL.version / LSL.router / LSL.sfx / LSL.presence。
  */
 (function () {
   'use strict';
@@ -21,6 +22,12 @@
   var $ = function (s) { return rootEl.querySelector(s); };
   function playClick(){ LSL.sfx.ensureContext(); LSL.sfx.click(); }
   var MARKET_POLL_MS = 1000;   // 状态轮询间隔（毫秒）
+  var SKILL_META = {
+    water: { name: '流水啦', ico: '💧', desc: '攻击 · 伤害 = 攻击×1.2 − 对方防御', cls: 'skill-water' },
+    refill: { name: '补水啦', ico: '🥤', desc: '强化 · 自身攻击、防御 +20%', cls: 'skill-refill' },
+    instant: { name: '跟你没玩', ico: '🎲', desc: '豪赌 · 10% 概率直接秒杀', cls: 'skill-instant' },
+    shelter: { name: '水流庇护', ico: '🛡️', desc: '防御 · 自身防御 +20%', cls: 'skill-shelter' }
+  };
 
   const market = {
     active: false,
@@ -35,6 +42,7 @@
     toastTimer: null,
     lastLogId: 0,
     accountRefreshed: false,
+    renderedSkillsKey: null,
   };
 
   function showMarketToast(text, isError){
@@ -52,6 +60,7 @@
   }
 
   function stopMarketPolling(){
+    if(LSL.presence) LSL.presence.setGame('');
     market.active = false;
     if(market.pollTimer){ clearInterval(market.pollTimer); market.pollTimer = null; }
     if(countdownTimer){ clearInterval(countdownTimer); countdownTimer = null; }
@@ -73,6 +82,7 @@
     market.timeoutPolled = false;
     market.lastLogId = 0;
     market.accountRefreshed = false;
+    market.renderedSkillsKey = null;
     ui.marketMeName.textContent = user.username;
     hideMarketToast();
     ui.marketBattle.classList.add('hidden');
@@ -229,7 +239,7 @@
     const inMarket = !!st.inMarket;
     const myTurn = !!(inMarket && match.phase === 'battle' && match.turn === me);
     const canAct = myTurn && !market.acting;
-    ui.skillBtns.forEach(btn => { btn.disabled = !canAct; });
+    ui.battleSkills.querySelectorAll('.skill-btn').forEach(btn => { btn.disabled = !canAct; });
     if(match.phase !== 'battle'){ ui.battleControlHint.textContent = ''; return; }
     if(!inMarket){
       ui.battleControlHint.textContent = '👀 观战中：人满了，你只能看着';
@@ -260,8 +270,32 @@
     }
   }
 
+  function syncMarketGamePresence(data){
+    if(!LSL.presence) return;
+    const match = data && data.market ? data.market.match : null;
+    const me = data.me || (LSL.auth.getUser() ? LSL.auth.getUser().username : '');
+    const playing = !!(data && data.inMarket && match && match.phase === 'battle' &&
+      (match.order || []).indexOf(me) !== -1);
+    LSL.presence.setGame(playing ? 'market' : '');
+  }
+
+  function renderBattleSkills(skillIds){
+    const list = (skillIds || []).filter(id => SKILL_META[id]);
+    const key = list.join(',');
+    if(market.renderedSkillsKey === key) return;
+    market.renderedSkillsKey = key;
+    ui.battleSkills.innerHTML = list.map(function(id){
+      const meta = SKILL_META[id];
+      return '<button type="button" class="skill-btn ' + meta.cls + '" data-skill="' + id + '">' +
+        '<span class="skill-ico">' + meta.ico + '</span>' +
+        '<span class="skill-info"><b>' + escHtml(meta.name) + '</b><small>' + escHtml(meta.desc) + '</small></span></button>';
+    }).join('');
+    ui.battleSkills.style.gridTemplateColumns = 'repeat(' + Math.max(1, list.length) + ',minmax(0,1fr))';
+  }
+
   function renderMarket(data){
     market.state = data;
+    syncMarketGamePresence(data);
     const m = data.market;
     const me = data.me || (LSL.auth.getUser() ? LSL.auth.getUser().username : '');
     ui.marketMeName.textContent = me;
@@ -342,6 +376,8 @@
     const isSpectator = !isParticipant;
     const finished = match.phase === 'finished';
     const order = match.order || [];
+    const mySkills = (isParticipant && match.skills && match.skills[me]) ? match.skills[me] : [];
+    renderBattleSkills(mySkills);
 
     for(let i = 0; i < 2; i++){
       const name = order[i] || '';
@@ -495,9 +531,10 @@
               <li><span>💧</span><div><b>流水啦</b><small>发动攻击：伤害 = 我方攻击 × 1.2 − 对方防御</small></div></li>
               <li><span>🥤</span><div><b>补水啦</b><small>自身攻击、防御各提升 20%</small></div></li>
               <li><span>🎲</span><div><b>跟你没玩</b><small>10% 概率直接秒杀对手</small></div></li>
-              <li><span>⏱</span><div><b>15 秒抉择</b><small>超时未选技能将自动随机释放一个技能</small></div></li>
+              <li><span>🛡️</span><div><b>水流庇护</b><small>自身防御提升 20%（需在技能库学习并携带）</small></div></li>
+              <li><span>⏱</span><div><b>15 秒抉择</b><small>超时将在已携带技能中自动随机释放</small></div></li>
             </ul>
-            <div class="market-guide-foot">🏆 胜者获得 2000 积分</div>
+            <div class="market-guide-foot">🏆 胜者获得 2000 积分 · 最多携带 4 个技能</div>
           </aside>
         </div>
 
@@ -539,11 +576,7 @@
             </div>
 
             <div class="battle-controls" id="battleControls">
-              <div class="battle-skills" id="battleSkills">
-                <button type="button" class="skill-btn skill-water" data-skill="water"><span class="skill-ico">💧</span><span class="skill-info"><b>流水啦</b><small>攻击 · 伤害 = 攻击×1.2 − 对方防御</small></span></button>
-                <button type="button" class="skill-btn skill-refill" data-skill="refill"><span class="skill-ico">🥤</span><span class="skill-info"><b>补水啦</b><small>强化 · 自身攻击、防御 +20%</small></span></button>
-                <button type="button" class="skill-btn skill-instant" data-skill="instant"><span class="skill-ico">🎲</span><span class="skill-info"><b>跟你没玩</b><small>豪赌 · 10% 概率直接秒杀</small></span></button>
-              </div>
+              <div class="battle-skills" id="battleSkills"></div>
               <div class="battle-controls-foot">
                 <span id="battleControlHint">等待对手选择技能…</span>
                 <button type="button" id="btnBattleLeave" class="account-btn battle-leave-btn">离开农贸市场</button>
@@ -582,7 +615,7 @@
       battleRound: $('#battleRound'), battleTurnText: $('#battleTurnText'), battleTimerBox: $('#battleTimerBox'),
       battleTimerTextBox: $('#battleTimerTextBox'), battleTimerText: $('#battleTimerText'), battleTimerFill: $('#battleTimerFill'),
       battleLog: $('#battleLog'), battleControls: $('#battleControls'), battleSkills: $('#battleSkills'),
-      battleControlHint: $('#battleControlHint'), btnBattleLeave: $('#btnBattleLeave'), skillBtns: rootEl.querySelectorAll('.skill-btn'),
+      battleControlHint: $('#battleControlHint'), btnBattleLeave: $('#btnBattleLeave'),
       battleResult: $('#battleResult'), battleResultCard: $('#battleResultCard'), battleResultEmoji: $('#battleResultEmoji'),
       battleResultTitle: $('#battleResultTitle'), battleResultSub: $('#battleResultSub'), battleResultReason: $('#battleResultReason'),
       battleResultActions: $('#battleResultActions'), btnBattleAgain: $('#btnBattleAgain'),
@@ -605,11 +638,11 @@
       else if(action === 'unready') setMarketReady(false);
       else if(action === 'leave') leaveMarketAndGoLobby();
     });
-    ui.skillBtns.forEach(btn => {
-      btn.addEventListener('click', () => {
-        playClick();
-        useMarketSkill(btn.getAttribute('data-skill'));
-      });
+    ui.battleSkills.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('.skill-btn') : null;
+      if(!btn || btn.disabled) return;
+      playClick();
+      useMarketSkill(btn.getAttribute('data-skill'));
     });
     document.addEventListener('lsl:version-blocked', stopMarketPolling);
     window.addEventListener('keydown', function(e){

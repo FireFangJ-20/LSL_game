@@ -40,7 +40,7 @@ class FakeRng:
 
 
 class MarketEngineTests(unittest.TestCase):
-    def make_engine(self, random_value=0.5, choice_value=None):
+    def make_engine(self, random_value=0.5, choice_value=None, skills_for=None):
         awards = []
         rng = FakeRng(random_value=random_value, choice_value=choice_value)
 
@@ -48,12 +48,12 @@ class MarketEngineTests(unittest.TestCase):
             awards.append((username, amount))
             return amount
 
-        engine = MarketEngine(award_points=award, rng=rng)
+        engine = MarketEngine(award_points=award, rng=rng, skills_for=skills_for)
         return engine, awards
 
-    def start_battle(self, random_value=0.5, choice_value=None):
+    def start_battle(self, random_value=0.5, choice_value=None, skills_for=None):
         # 开战时 choice 返回先手玩家；开战后再把 choice_value 设为想测的随机技能
-        engine, awards = self.make_engine(random_value=random_value)
+        engine, awards = self.make_engine(random_value=random_value, skills_for=skills_for)
         engine.enter("Alice", 1000.0)
         engine.enter("Bob", 1000.0)
         engine.set_ready("Alice", True, 1000.0)
@@ -227,6 +227,49 @@ class MarketEngineTests(unittest.TestCase):
         self.assertEqual(m["phase"], "battle")
         self.assertEqual(m["stats"]["Alice"]["atk"], 40)
         self.assertEqual(m["stats"]["Bob"]["def"], 20)
+
+    def test_carried_skills_limit_actions_and_shelter_effect(self):
+        loadouts = {
+            "Alice": ["water", "shelter"],
+            "Bob": ["water", "refill"],
+        }
+        engine, _, snap = self.start_battle(skills_for=lambda name: loadouts[name])
+        match = snap["market"]["match"]
+        self.assertEqual(match["skills"], loadouts)
+        self.assertEqual(match["turn"], "Alice")
+        # 未携带的技能即使已学习也不能在战斗中使用
+        with self.assertRaises(ApiError) as ctx:
+            engine.act("Alice", "refill", 1001.0)
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertEqual(ctx.exception.code, "SKILL_NOT_EQUIPPED")
+        # 水流庇护只提升 20% 防御，不提升攻击
+        snap = engine.act("Alice", "shelter", 1001.0)
+        alice = snap["market"]["match"]["stats"]["Alice"]
+        self.assertEqual((alice["atk"], alice["def"]), (40, 24))
+        self.assertEqual(snap["market"]["match"]["turn"], "Bob")
+        # Bob 流水啦：40 * 1.2 - 24 = 24 伤害
+        snap = engine.act("Bob", "water", 1002.0)
+        self.assertEqual(snap["market"]["match"]["stats"]["Alice"]["hp"], 76)
+        self.assertTrue(any("水流庇护" in item["text"] for item in snap["market"]["match"]["log"]))
+
+    def test_shelter_stacks_and_rounds_defense(self):
+        engine, _, _ = self.start_battle(skills_for=lambda name: ["shelter"] if name == "Alice" else ["water"])
+        self.assertEqual(engine.act("Alice", "shelter", 1001.0)["market"]["match"]["stats"]["Alice"]["def"], 24)
+        # 手动把回合交回 Alice，再叠一次：24 * 1.2 = 28.8 -> 29
+        engine._match["turn"] = "Alice"
+        engine._match["turnStartedAt"] = 1002.0
+        snap = engine.act("Alice", "shelter", 1002.0)
+        stat = snap["market"]["match"]["stats"]["Alice"]
+        self.assertEqual((stat["atk"], stat["def"]), (40, 29))
+
+    def test_timeout_auto_uses_carried_skill(self):
+        engine, _, _ = self.start_battle(skills_for=lambda name: ["shelter"] if name == "Alice" else ["water"])
+        engine._rng.choice_value = "shelter"
+        snap = engine.state("Alice", 1000.0 + TURN_SECONDS + 0.1)
+        m = snap["market"]["match"]
+        self.assertEqual(m["turn"], "Bob")
+        self.assertEqual(m["stats"]["Alice"]["def"], 24)
+        self.assertTrue(any("自动随机释放【水流庇护】" in item["text"] for item in m["log"]))
 
     def test_unknown_skill_and_not_in_market(self):
         engine, _, _ = self.start_battle(choice_value="water")

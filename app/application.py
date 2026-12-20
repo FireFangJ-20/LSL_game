@@ -9,8 +9,11 @@ from . import config
 from .auth_routes import register_auth_routes
 from .core_routes import register_core_routes
 from .games import build_game_registry
+from .presence import PresenceTracker
+from .presence_routes import register_presence_routes
 from .router import Router
 from .sessions import SessionStore
+from .skills import register_skill_routes
 from .storage import AdminStore
 
 
@@ -22,14 +25,17 @@ class Application:
         # 基础设施
         self.storage = AdminStore(self.admin_file)
         self.sessions = SessionStore()
-        self.router = Router(self.sessions)
+        self.presence = PresenceTracker()
+        self.router = Router(self.sessions, on_auth=self.presence.touch)
 
         # 子游戏模块（每个模块持有自己的状态与路由）
         self.games = build_game_registry(self.storage)
 
-        # 注册接口：核心接口 + 各子游戏专属接口
-        register_auth_routes(self.router, self.storage, self.sessions)
+        # 注册接口：核心接口 + 技能库 + 在线状态 + 各子游戏专属接口
+        register_auth_routes(self.router, self.storage, self.sessions, self.presence)
         register_core_routes(self.router, self.storage, self.sessions, self.games)
+        register_skill_routes(self.router, self.storage)
+        register_presence_routes(self.router, self.storage, self.sessions, self.presence, self.games)
         self.games.register_routes(self.router)
 
     def initialize(self):

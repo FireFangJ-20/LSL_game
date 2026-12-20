@@ -55,8 +55,9 @@ class Route:
 
 
 class Router:
-    def __init__(self, sessions):
+    def __init__(self, sessions, on_auth=None):
         self.sessions = sessions
+        self.on_auth = on_auth
         self._routes = {}
 
     def add(self, method, path, handler, *, auth=False, version=True):
@@ -94,6 +95,8 @@ class Router:
                 raise ApiError(401, "UNAUTHORIZED", "登录已过期，请重新登录")
             ctx.token = token
             ctx.username = username
+            if self.on_auth is not None:
+                self.on_auth(username)
 
         result = route.handler(ctx)
         if isinstance(result, tuple):

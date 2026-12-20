@@ -383,6 +383,13 @@
 
   function logout() {
     var username = session.user ? session.user.username : '';
+    var token = session.token;
+    if (token) {
+      try {
+        LSL.api.post('/api/logout', {}, { token: token }).catch(function () {});
+      } catch (e) {}
+    }
+    if (LSL.presence && LSL.presence.reset) LSL.presence.reset();
     LSL.sfx.click();
     clearSession();
     LSL.router.go('auth');

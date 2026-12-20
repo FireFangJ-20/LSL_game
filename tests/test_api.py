@@ -220,5 +220,206 @@ class MarketApiTests(ApiTestBase):
         self.assertTrue(data["market"]["isFull"])
 
 
+class UsersPresenceApiTests(ApiTestBase):
+    def test_users_list_online_ingame_offline_flow(self):
+        # 未登录不可查看用户列表
+        status, data = self.request("GET", "/api/users")
+        self.assertEqual(status, 401)
+        self.assertEqual(data["code"], "UNAUTHORIZED")
+
+        tok_a, _ = self.register("PresenceA")
+        tok_b, _ = self.register("PresenceB")
+
+        status, data = self.request("GET", "/api/users", token=tok_a)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["total"], 2)
+        self.assertEqual((data["online"], data["ingame"], data["offline"]), (2, 0, 0))
+        rows = {row["username"]: row for row in data["users"]}
+        self.assertEqual(rows["PresenceA"], {
+            "username": "PresenceA", "status": "online", "gameId": None, "gameName": None,
+        })
+        self.assertEqual(rows["PresenceB"]["status"], "online")
+
+        # 心跳上报正在玩 LOL哥真胆大
+        status, data = self.request("POST", "/api/presence/heartbeat", {"gameId": "lol_ge"}, token=tok_a)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["gameId"], "lol_ge")
+        status, data = self.request("GET", "/api/users", token=tok_b)
+        rows = {row["username"]: row for row in data["users"]}
+        self.assertEqual(rows["PresenceA"], {
+            "username": "PresenceA", "status": "ingame", "gameId": "lol_ge", "gameName": "LOL哥真胆大",
+        })
+        self.assertEqual(rows["PresenceB"]["status"], "online")
+        self.assertEqual((data["online"], data["ingame"], data["offline"]), (1, 1, 0))
+
+        # 不支持的游戏 / 占位席位不允许上报
+        for bad_id in ("slot_3", "not_a_game"):
+            status, data = self.request("POST", "/api/presence/heartbeat", {"gameId": bad_id}, token=tok_a)
+            self.assertEqual(status, 400, data)
+            self.assertEqual(data["code"], "INVALID_GAME")
+
+        # 上报空 gameId 回到在线空闲
+        status, data = self.request("POST", "/api/presence/heartbeat", {"gameId": ""}, token=tok_a)
+        self.assertEqual(status, 200)
+        status, data = self.request("GET", "/api/users", token=tok_a)
+        rows = {row["username"]: row for row in data["users"]}
+        self.assertEqual(rows["PresenceA"]["status"], "online")
+
+        # 页面关闭主动标记离线
+        status, data = self.request("POST", "/api/presence/heartbeat", {"gameId": "market"}, token=tok_a)
+        self.assertEqual(status, 200)
+        status, data = self.request("POST", "/api/presence/offline", {}, token=tok_a)
+        self.assertEqual(status, 200)
+        status, data = self.request("GET", "/api/users", token=tok_b)
+        rows = {row["username"]: row for row in data["users"]}
+        self.assertEqual(rows["PresenceA"]["status"], "offline")
+        self.assertIsNone(rows["PresenceA"]["gameId"])
+        self.assertIsNone(rows["PresenceA"]["gameName"])
+
+        # 退出登录后 token 失效且立刻显示离线
+        status, data = self.request("POST", "/api/logout", {}, token=tok_b)
+        self.assertEqual(status, 200)
+        status, data = self.request("GET", "/api/me", token=tok_b)
+        self.assertEqual(status, 401)
+        status, data = self.request("GET", "/api/users", token=tok_a)
+        rows = {row["username"]: row for row in data["users"]}
+        self.assertEqual(rows["PresenceB"]["status"], "offline")
+        self.assertEqual(rows["PresenceA"]["status"], "online")
+        self.assertEqual(data["online"] + data["ingame"], 1)
+        self.assertEqual(data["offline"], 1)
+
+
+class SkillLibraryApiTests(ApiTestBase):
+    def test_library_defaults_and_equip_validation(self):
+        token, _ = self.register("SkillA")
+        status, data = self.request("GET", "/api/skills/library", token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["limit"], 4)
+        self.assertEqual(data["equipped"], ["water", "refill", "instant"])
+        self.assertEqual([s["id"] for s in data["learned"]], ["water", "refill", "instant"])
+        self.assertEqual([s["id"] for s in data["unlearned"]], ["shelter"])
+        shelter = data["unlearned"][0]
+        self.assertEqual(shelter["name"], "水流庇护")
+        self.assertEqual(shelter["cost"], 100000)
+        self.assertFalse(shelter["learned"])
+        self.assertEqual(data["user"], {"username": "SkillA", "totalPoints": 0})
+
+        status, data = self.request("POST", "/api/skills/equip", {"skills": ["water", "hack"]}, token=token)
+        self.assertEqual(status, 400)
+        self.assertEqual(data["code"], "INVALID_SKILL")
+        status, data = self.request("POST", "/api/skills/equip", {"skills": ["shelter"]}, token=token)
+        self.assertEqual(status, 409)
+        self.assertEqual(data["code"], "SKILL_NOT_LEARNED")
+        status, data = self.request("POST", "/api/skills/equip", {
+            "skills": ["water", "refill", "instant", "shelter", "water"],
+        }, token=token)
+        self.assertEqual(status, 400)
+        self.assertEqual(data["code"], "TOO_MANY_SKILLS")
+        status, data = self.request("POST", "/api/skills/equip", {"skills": []}, token=token)
+        self.assertEqual(status, 400)
+        self.assertEqual(data["code"], "MIN_EQUIPPED")
+        status, data = self.request("POST", "/api/skills/equip", {"skills": ["water", "water"]}, token=token)
+        self.assertEqual(status, 400)
+        self.assertEqual(data["code"], "DUPLICATE_SKILLS")
+
+        # 合法调整携带顺序
+        status, data = self.request("POST", "/api/skills/equip", {"skills": ["refill", "water"]}, token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["equipped"], ["refill", "water"])
+        self.assertEqual([s["id"] for s in data["learned"]], ["water", "refill", "instant"])
+        self.assertEqual([s["id"] for s in data["unlearned"]], ["shelter"])
+
+    def test_learn_shelter_costs_points_and_persists(self):
+        token, _ = self.register("SkillB")
+        status, data = self.request("POST", "/api/score", {
+            "points": 99999, "roundId": "skill-b-1",
+        }, token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["user"]["totalPoints"], 99999)
+
+        status, data = self.request("POST", "/api/skills/learn", {"skillId": "shelter"}, token=token)
+        self.assertEqual(status, 400)
+        self.assertEqual(data["code"], "INSUFFICIENT_POINTS")
+        self.assertIn("100000", data["message"])
+        status, data = self.request("GET", "/api/skills/library", token=token)
+        self.assertEqual(data["user"]["totalPoints"], 99999)
+        self.assertEqual([s["id"] for s in data["unlearned"]], ["shelter"])
+
+        # 再得 1 分恰好够 100000，学习后扣到 0
+        status, data = self.request("POST", "/api/score", {
+            "points": 1, "roundId": "skill-b-2",
+        }, token=token)
+        self.assertEqual(data["user"]["totalPoints"], 100000)
+        status, data = self.request("POST", "/api/skills/learn", {"skillId": "shelter"}, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["user"]["totalPoints"], 0)
+        self.assertEqual([s["id"] for s in data["learned"]], ["water", "refill", "instant", "shelter"])
+        self.assertEqual(data["unlearned"], [])
+        # 学习不会自动携带
+        self.assertEqual(data["equipped"], ["water", "refill", "instant"])
+
+        status, data = self.request("POST", "/api/skills/learn", {"skillId": "shelter"}, token=token)
+        self.assertEqual(status, 409)
+        self.assertEqual(data["code"], "SKILL_ALREADY_LEARNED")
+        status, data = self.request("POST", "/api/skills/learn", {"skillId": "hack"}, token=token)
+        self.assertEqual(status, 400)
+        self.assertEqual(data["code"], "INVALID_SKILL")
+
+        # 学习后即可携带第 4 个技能
+        status, data = self.request("POST", "/api/skills/equip", {
+            "skills": ["water", "refill", "instant", "shelter"],
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["equipped"], ["water", "refill", "instant", "shelter"])
+
+        # 持久化到 admin.json
+        with open(self.admin_file, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        user = next(u for u in saved["users"] if u["username"] == "SkillB")
+        self.assertEqual(user["totalPoints"], 0)
+        self.assertEqual(user["learnedSkills"], ["water", "refill", "instant", "shelter"])
+        self.assertEqual(user["equippedSkills"], ["water", "refill", "instant", "shelter"])
+
+    def test_market_battle_uses_equipped_skills_and_shelter(self):
+        tok_a, _ = self.register("MarketSkillA")
+        tok_b, _ = self.register("MarketSkillB")
+        status, data = self.request("POST", "/api/score", {
+            "points": 100000, "roundId": "market-skill-a",
+        }, token=tok_a)
+        self.assertEqual(data["user"]["totalPoints"], 100000)
+        status, data = self.request("POST", "/api/skills/learn", {"skillId": "shelter"}, token=tok_a)
+        self.assertEqual(status, 200, data)
+        status, data = self.request("POST", "/api/skills/equip", {
+            "skills": ["water", "refill", "instant", "shelter"],
+        }, token=tok_a)
+        self.assertEqual(status, 200, data)
+
+        self.request("POST", "/api/market/enter", {}, token=tok_a)
+        self.request("POST", "/api/market/enter", {}, token=tok_b)
+        self.request("POST", "/api/market/ready", {"ready": True}, token=tok_a)
+        status, data = self.request("POST", "/api/market/ready", {"ready": True}, token=tok_b)
+        self.assertEqual(status, 200, data)
+        match = data["market"]["match"]
+        self.assertEqual(match["phase"], "battle")
+        self.assertEqual(match["skills"]["MarketSkillA"], ["water", "refill", "instant", "shelter"])
+        self.assertEqual(match["skills"]["MarketSkillB"], ["water", "refill", "instant"])
+
+        # 让 MarketSkillA 使用【水流庇护】并验证防御 +20%
+        if match["turn"] == "MarketSkillB":
+            status, data = self.request("POST", "/api/market/action", {"skill": "refill"}, token=tok_b)
+            self.assertEqual(status, 200, data)
+        status, data = self.request("POST", "/api/market/action", {"skill": "shelter"}, token=tok_a)
+        self.assertEqual(status, 200, data)
+        stats = data["market"]["match"]["stats"]
+        self.assertEqual(stats["MarketSkillA"]["def"], 24)
+        self.assertEqual(stats["MarketSkillA"]["atk"], 40)
+        self.assertTrue(any("水流庇护" in item["text"] for item in data["market"]["match"]["log"]))
+
+        # 轮到 MarketSkillB：对手没有携带 shelter，尝试使用应返回 SKILL_NOT_EQUIPPED
+        status, data = self.request("POST", "/api/market/action", {"skill": "shelter"}, token=tok_b)
+        self.assertEqual(status, 409, data)
+        self.assertEqual(data["code"], "SKILL_NOT_EQUIPPED")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,7 @@
  *   LSL.auth  获取 token / 用户信息 / 登录失效处理
  *   LSL.api   上报积分 POST /api/score
  *   LSL.router 注册并切换屏幕，返回大厅调用 LSL.router.go('lobby')
+ *   LSL.presence 上报正在玩的游戏（在线状态显示「游戏中 · LOL哥真胆大」）
  */
 (function () {
   'use strict';
@@ -2357,11 +2358,13 @@
   function handleShow(){
     active = true;
     lastTs = performance.now();
+    if(LSL.presence) LSL.presence.setGame('lol_ge');
     startGame();
   }
 
   function handleHide(){
     active = false;
+    if(LSL.presence) LSL.presence.setGame('');
     state.runId++;
     state.failing = false;
     Audio.stopLeakLoop(false);

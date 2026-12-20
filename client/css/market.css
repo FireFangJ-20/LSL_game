@@ -96,6 +96,7 @@
   .log-line.kind-water{color:#a9ecff;background:rgba(80,190,255,.09);}
   .log-line.kind-refill{color:#a6f5c4;background:rgba(105,240,165,.08);}
   .log-line.kind-instant{color:#ffd0a0;background:rgba(255,170,90,.09);}
+  .log-line.kind-shelter{color:#c9d8ff;background:rgba(150,175,255,.1);}
   .log-line.kind-finish{color:#ffe08c;background:rgba(255,200,90,.12);font-weight:900;}
   .log-line.kind-system{color:#8fa3d0;}
   .battle-controls{flex:none;display:flex;flex-direction:column;gap:7px;}
@@ -108,6 +109,7 @@
   .skill-btn.skill-water{border-color:rgba(111,227,255,.32);background:linear-gradient(160deg,rgba(80,190,255,.15),rgba(255,255,255,.04));}
   .skill-btn.skill-refill{border-color:rgba(125,240,168,.3);background:linear-gradient(160deg,rgba(105,240,165,.13),rgba(255,255,255,.04));}
   .skill-btn.skill-instant{border-color:rgba(255,190,120,.34);background:linear-gradient(160deg,rgba(255,170,90,.15),rgba(255,255,255,.04));}
+  .skill-btn.skill-shelter{border-color:rgba(185,168,255,.4);background:linear-gradient(160deg,rgba(150,135,255,.17),rgba(255,255,255,.04));}
   .skill-btn:not(:disabled):hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.3);filter:brightness(1.08);}
   .skill-btn:not(:disabled):active{transform:translateY(1px) scale(.99);}
   .skill-btn:disabled{opacity:.42;cursor:not-allowed;filter:saturate(.55);}
