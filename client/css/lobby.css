@@ -5,8 +5,8 @@
 /* 顶部栏 */
 .eyebrow{display:inline-flex;align-items:center;gap:9px;padding:8px 16px;border-radius:999px;background:rgba(111,227,255,.1);border:1px solid rgba(111,227,255,.28);color:#a9eaff;font-size:14px;font-weight:700;letter-spacing:2px;}
 .pulse-dot{width:8px;height:8px;border-radius:50%;background:#6fe3ff;box-shadow:0 0 12px #6fe3ff;animation:pulseDot 1.4s ease-in-out infinite;}
-.lobby-top{flex:none;display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:42px;}
-.account-bar{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;}
+.lobby-top{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;}
+.account-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;}
 .account-chip{display:inline-flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;border-radius:999px;background:rgba(111,227,255,.08);border:1px solid rgba(111,227,255,.24);font-size:13.5px;font-weight:700;color:#c4d3f5;white-space:nowrap;box-shadow:inset 0 1px 0 rgba(255,255,255,.06);}
 .account-avatar{width:30px;height:30px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#6fe3ff,#4a8cff);color:#06203c;font-weight:900;font-size:15px;box-shadow:0 2px 8px rgba(60,160,255,.4);flex:none;}
 .account-name{color:#a9b8de;}
@@ -14,13 +14,15 @@
 .account-divider{width:1px;height:14px;background:rgba(160,190,255,.25);}
 .account-points{color:#ffd58f;font-weight:800;}
 .account-points b{color:#ffe08c;font-size:15.5px;font-variant-numeric:tabular-nums;margin-left:2px;}
-.account-btn{flex:none;border:1px solid rgba(160,190,255,.2);background:rgba(255,255,255,.045);color:#c4d3f5;font-size:12.5px;font-weight:800;padding:7px 11px;border-radius:999px;cursor:pointer;transition:background .16s,border-color .16s,color .16s,transform .16s;letter-spacing:.5px;white-space:nowrap;}
+.account-btn{flex:none;border:1px solid rgba(160,190,255,.2);background:rgba(255,255,255,.045);color:#c4d3f5;font-size:12px;font-weight:800;padding:6px 9px;border-radius:999px;cursor:pointer;transition:background .16s,border-color .16s,color .16s,transform .16s;letter-spacing:.5px;white-space:nowrap;}
 .account-btn:hover{background:rgba(255,255,255,.12);border-color:rgba(190,215,255,.45);color:#fff;transform:translateY(-1px);}
 .account-btn:disabled{opacity:.6;cursor:wait;}
 .account-btn-leader{background:linear-gradient(135deg,rgba(255,224,140,.2),rgba(255,179,92,.14));border-color:rgba(255,208,130,.5);color:#ffe0a0;}
 .account-btn-leader:hover{background:linear-gradient(135deg,rgba(255,224,140,.32),rgba(255,179,92,.24));border-color:rgba(255,221,160,.8);color:#fff3cf;}
 .account-btn-market{background:linear-gradient(135deg,rgba(255,150,120,.18),rgba(185,168,255,.14));border-color:rgba(255,160,120,.48);color:#ffd0b8;}
 .account-btn-market:hover{background:linear-gradient(135deg,rgba(255,150,120,.3),rgba(185,168,255,.22));border-color:rgba(255,185,150,.78);color:#fff1e6;}
+.account-btn-pet{background:linear-gradient(135deg,rgba(125,240,168,.16),rgba(111,227,255,.12));border-color:rgba(125,240,168,.42);color:#d4ffe2;}
+.account-btn-pet:hover{background:linear-gradient(135deg,rgba(125,240,168,.26),rgba(111,227,255,.2));border-color:rgba(160,245,190,.7);color:#f0fff6;}
 
 /* 标题区 */
 .lobby-head{flex:none;display:flex;align-items:flex-end;justify-content:space-between;gap:18px;padding:0 2px;}

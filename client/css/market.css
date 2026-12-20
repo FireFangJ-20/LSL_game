@@ -131,3 +131,23 @@
 /* 文档流内元素隐藏时必须移出布局 */
 #marketRoom.hidden,#marketBattle.hidden,#marketToast.hidden{display:none !important;}
 .turn-badge.hidden,.battle-leave-btn.hidden,.battle-result.hidden,.battle-result-actions.hidden,.battle-result-wait.hidden,.battle-timer-box.hidden,.battle-controls.hidden{display:none !important;}
+
+/* v0.2.5 战斗中的囧哥切换栏 */
+.battle-switch-box{flex:none;display:flex;flex-direction:column;gap:5px;}
+.battle-switch-box.hidden{display:none !important;}
+.battle-switch-head{display:flex;align-items:baseline;gap:8px;font-size:12px;font-weight:900;color:#d8e6ff;letter-spacing:.3px;}
+.battle-switch-head small{font-size:10.5px;font-weight:700;color:#8fa3d0;}
+.battle-switch{display:flex;gap:7px;overflow-x:auto;padding-bottom:2px;scrollbar-width:thin;}
+.battle-switch::-webkit-scrollbar{height:4px;}
+.battle-switch::-webkit-scrollbar-thumb{background:rgba(160,190,255,.25);border-radius:999px;}
+.pet-switch-btn{flex:none;display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:12px;border:1.5px solid rgba(160,190,255,.22);background:rgba(255,255,255,.055);color:#f4f8ff;cursor:pointer;font-family:var(--font);transition:transform .12s,border-color .16s,background .16s,box-shadow .16s;}
+.pet-switch-btn .pst-ico{font-size:15px;line-height:1;}
+.pet-switch-btn .pst-info{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15;}
+.pet-switch-btn .pst-info b{font-size:12px;font-weight:900;letter-spacing:.2px;white-space:nowrap;}
+.pet-switch-btn .pst-info small{font-size:10px;font-weight:700;color:#93a5ce;white-space:nowrap;}
+.pet-switch-btn:not(:disabled):hover{transform:translateY(-1px);border-color:rgba(111,227,255,.58);background:rgba(111,227,255,.11);}
+.pet-switch-btn.active{border-color:rgba(255,214,110,.7);background:linear-gradient(135deg,rgba(255,224,140,.18),rgba(255,179,92,.1));cursor:default;}
+.pet-switch-btn.active .pst-info small{color:#ffe08c;}
+.pet-switch-btn.dead{opacity:.45;filter:saturate(.5);}
+.pet-switch-btn:disabled{cursor:not-allowed;}
+.pet-switch-btn.dead:disabled,.pet-switch-btn.active:disabled{opacity:.72;}

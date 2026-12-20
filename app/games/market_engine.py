@@ -15,6 +15,9 @@ v0.2.3 战斗规则：
   - 致命一击概率 10%，伤害 ×1.8（擦汗可使接下来 2 回合直接攻击必定致命一击）
   - 速度高者每回合先出手
   - 每个技能有独立使用次数（PP）
+  - v0.2.5：每名玩家从统领C16的囧哥队伍中选首发出战，对战中可以主动切换囧哥
+    （消耗本回合行动）；当前囧哥倒下时自动被动切换（不消耗回合）；
+    系别克制时伤害 ×1.4（水克火、火克草、草克水，可可系克制其他所有系）
 
 时间由调用方传入 now（秒），方便编写确定性单元测试。
 """
@@ -25,6 +28,7 @@ import threading
 import traceback
 
 from ..errors import ApiError
+from ..pets import COUNTER_MULTIPLIER, element_counters
 from ..skills import (
     DEFAULT_EQUIPPED_SKILLS,
     MAX_EQUIPPED_SKILLS,
@@ -36,7 +40,7 @@ from ..skills import (
 CAPACITY = 2
 TURN_SECONDS = 15
 STALE_SECONDS = 30
-WIN_POINTS = 2000
+WIN_POINTS = 10000
 
 BASE_HP = 500
 BASE_ATK = 80
@@ -79,29 +83,35 @@ def _stage_text(stage):
     return str(stage)
 
 
+def _fresh_effects():
+    return {
+        "critFromRound": None,
+        "critUntilRound": None,
+        "specialHalfTurns": 0,
+        "physicalHalfTurns": 0,
+        "regenTurns": 0,
+        "dotTurns": 0,
+    }
+
+
 def _base_stats(skills):
     return {
         "hp": BASE_HP,
         "maxHp": BASE_HP,
         "stages": {key: 0 for key in STAT_KEYS},
-        "effects": {
-            "critFromRound": None,
-            "critUntilRound": None,
-            "specialHalfTurns": 0,
-            "physicalHalfTurns": 0,
-            "regenTurns": 0,
-            "dotTurns": 0,
-        },
+        "effects": _fresh_effects(),
         "pp": {skill_id: SKILL_BY_ID[skill_id]["pp"] for skill_id in skills},
     }
 
 
 class MarketEngine:
-    def __init__(self, award_points=None, rng=None, skills_for=None, record_result=None):
+    def __init__(self, award_points=None, rng=None, skills_for=None, record_result=None, pets_for=None):
         self._award_points = award_points
         self._rng = rng or random.SystemRandom()
-        # skills_for(username) -> 该玩家在技能库中携带的技能 id 列表
+        # skills_for(username) -> 旧版单宠模式的技能列表（未提供 pets_for 时使用）
         self._skills_for = skills_for
+        # pets_for(username) -> 统领C16 的囧哥队伍列表（含 id / element / skills）
+        self._pets_for = pets_for
         # record_result(winner, loser) -> 记录农贸市场胜负场数
         self._record_result = record_result
         self._lock = threading.RLock()
@@ -171,6 +181,8 @@ class MarketEngine:
                     self._match = None
                     for other in self._players:
                         other["ready"] = False
+            if ready and not self._player_team(username):
+                raise ApiError(409, "NO_PETS", "统领C16里没有可出战的囧哥，请先从隆昌厂房带进背包")
             player["ready"] = bool(ready)
             if len(self._players) == CAPACITY and all(p["ready"] for p in self._players) and self._match is None:
                 self._start_match(self._players[0]["username"], self._players[1]["username"], now)
@@ -192,11 +204,49 @@ class MarketEngine:
                 raise ApiError(400, "INVALID_SKILL", "技能不存在")
             equipped = match.get("skills", {}).get(username) or list(DEFAULT_SKILLS)
             if skill not in equipped:
-                raise ApiError(409, "SKILL_NOT_EQUIPPED", "你没有携带这个技能，请先在技能库中携带")
+                raise ApiError(409, "SKILL_NOT_EQUIPPED", "这只囧哥没有携带这个技能，请在统领C16中调整携带技能")
             state = match["stats"][username]
             if state["pp"].get(skill, 0) <= 0:
                 raise ApiError(409, "NO_PP", "【{}】的使用次数已用完".format(SKILL_NAMES[skill]))
             self._apply_skill(match, username, skill, now, auto=False)
+            return self._snapshot(username, now)
+
+    def switch_pet(self, username, pet_id, now):
+        """主动切换当前出战的囧哥：消耗本回合行动，随后轮到对手。"""
+        with self._lock:
+            self._housekeeping(now)
+            player = self._find_player(username)
+            if player is None:
+                raise ApiError(409, "NOT_IN_MARKET", "你已不在农贸市场")
+            player["lastSeen"] = now
+            match = self._match
+            if match is None or match["phase"] != "battle":
+                raise ApiError(409, "NO_BATTLE", "当前没有进行中的对局")
+            if match["turn"] != username:
+                raise ApiError(409, "NOT_YOUR_TURN", "还没轮到你出手，不能切换囧哥")
+            if not isinstance(pet_id, str) or not pet_id:
+                raise ApiError(400, "INVALID_PET", "请选择要切换的囧哥")
+            team = match.get("teams", {}).get(username) or []
+            target = next((pet for pet in team if pet["id"] == pet_id), None)
+            if target is None:
+                raise ApiError(409, "PET_NOT_IN_TEAM", "这只囧哥不在你的出战队伍中")
+            active_id = match["activePet"][username]
+            if active_id == pet_id:
+                raise ApiError(409, "PET_ALREADY_ACTIVE", "这只囧哥已经在场上")
+            state = match["petStates"][username][pet_id]
+            if state["hp"] <= 0:
+                raise ApiError(409, "PET_FAINTED", "这只囧哥已经倒下了，无法切换")
+            old_desc = next((pet for pet in team if pet["id"] == active_id), None)
+            self._switch_active(match, username, pet_id)
+            old_name = old_desc["name"] if old_desc else active_id
+            self._log(
+                match,
+                "🔄 {} 主动切换囧哥：【{}】→【{}】（消耗本回合行动）".format(
+                    username, old_name, target["name"]
+                ),
+                "switch",
+            )
+            self._advance_turn(match, username, now)
             return self._snapshot(username, now)
 
     # ============================================================
@@ -209,7 +259,7 @@ class MarketEngine:
         return None
 
     def _player_skills(self, username):
-        """读取玩家携带的技能（限制在技能目录与携带上限内），异常时回退默认技能。"""
+        """旧版单宠模式：读取玩家携带的技能（限制在技能目录与携带上限内），异常时回退默认技能。"""
         raw = None
         if self._skills_for is not None:
             try:
@@ -217,6 +267,10 @@ class MarketEngine:
             except Exception:
                 traceback.print_exc()
                 raw = None
+        return self._normalize_skills(raw)
+
+    @staticmethod
+    def _normalize_skills(raw):
         result = []
         if isinstance(raw, (list, tuple)):
             for skill_id in raw:
@@ -227,6 +281,53 @@ class MarketEngine:
         if not result:
             result = list(DEFAULT_SKILLS)
         return result
+
+    def _player_team(self, username):
+        """读取玩家的出战队伍。
+
+        未注入 pets_for 时退化为单只无系别囧哥（兼容旧版账号技能与旧测试）；
+        注入 pets_for 时读取统领C16背包中的囧哥队伍，每只囧哥使用自己的携带技能。
+        """
+        if self._pets_for is None:
+            return [{
+                "id": "default",
+                "name": "囧哥",
+                "element": None,
+                "skills": self._player_skills(username),
+                "assembled": True,
+            }]
+        raw = None
+        try:
+            raw = self._pets_for(username)
+        except Exception:
+            traceback.print_exc()
+            raw = None
+        team = []
+        seen = set()
+        if isinstance(raw, (list, tuple)):
+            for item in raw:
+                if not isinstance(item, dict):
+                    continue
+                pet_id = item.get("id")
+                if not isinstance(pet_id, str) or not pet_id or pet_id in seen:
+                    continue
+                seen.add(pet_id)
+                element = item.get("element")
+                if element not in ("water", "fire", "grass", "coco"):
+                    element = None
+                name = item.get("name")
+                if not isinstance(name, str) or not name:
+                    name = "囧哥"
+                team.append({
+                    "id": pet_id,
+                    "name": name,
+                    "element": element,
+                    "skills": self._normalize_skills(item.get("skills")),
+                    "assembled": bool(item.get("assembled")),
+                })
+                if len(team) >= 6:
+                    break
+        return team
 
     @staticmethod
     def _log(match, text, kind="system"):
@@ -300,8 +401,82 @@ class MarketEngine:
             )
         return healed
 
+    @staticmethod
+    def _pet_state(pet):
+        return _base_stats(pet["skills"])
+
+    @staticmethod
+    def _clear_battle_effects(state):
+        state["stages"] = {key: 0 for key in STAT_KEYS}
+        state["effects"] = _fresh_effects()
+
+    def _switch_active(self, match, username, pet_id):
+        """把玩家的当前出战囧哥切换为 pet_id（PVP 状态中 PP/HP 保留，能力等级与持续效果重置）。"""
+        old_id = match["activePet"][username]
+        if old_id != pet_id:
+            old_state = match["petStates"][username].get(old_id)
+            if old_state is not None:
+                self._clear_battle_effects(old_state)
+        new_state = match["petStates"][username][pet_id]
+        self._clear_battle_effects(new_state)
+        match["activePet"][username] = pet_id
+        match["stats"][username] = new_state
+        match["skills"][username] = list(new_state["skills"])
+        return new_state
+
+    def _handle_faint(self, match, player, attacker, now):
+        """主动囧哥倒下时自动被动切换到下一只存活囧哥。
+
+        返回 True 表示已切换且对局继续（被动切换不消耗回合）；
+        返回 False 表示没有存活囧哥，对局已结束。
+        """
+        active_id = match["activePet"][player]
+        team = match.get("teams", {}).get(player) or []
+        old_desc = next((pet for pet in team if pet["id"] == active_id), None)
+        next_desc = None
+        for pet in team:
+            if pet["id"] == active_id:
+                continue
+            if match["petStates"][player][pet["id"]]["hp"] > 0:
+                next_desc = pet
+                break
+        if next_desc is None:
+            reason = "击败了对手" if len(team) <= 1 else "击败了对手的全部囧哥"
+            self._finish_match(match, attacker, reason, now)
+            return False
+        old_name = old_desc["name"] if old_desc else active_id
+        self._log(
+            match,
+            "💀 {} 的【{}】倒下了！被动切换为【{}】（不消耗回合）".format(
+                player, old_name, next_desc["name"]
+            ),
+            "switch",
+        )
+        self._switch_active(match, player, next_desc["id"])
+        return True
+
     def _start_match(self, p1, p2, now):
-        skills = {p1: self._player_skills(p1), p2: self._player_skills(p2)}
+        teams = {p1: self._player_team(p1), p2: self._player_team(p2)}
+        if not teams[p1] or not teams[p2]:
+            raise ApiError(409, "NO_PETS", "统领C16里没有可出战的囧哥，请先从隆昌厂房带进背包")
+        pet_states = {}
+        active_pet = {}
+        stats = {}
+        skills = {}
+        for name in (p1, p2):
+            states = {}
+            for pet in teams[name]:
+                state = self._pet_state(pet)
+                state["petId"] = pet["id"]
+                state["petName"] = pet["name"]
+                state["element"] = pet["element"]
+                state["skills"] = list(pet["skills"])
+                states[pet["id"]] = state
+            pet_states[name] = states
+            lead = next((pet for pet in teams[name] if pet.get("assembled")), teams[name][0])
+            active_pet[name] = lead["id"]
+            stats[name] = states[lead["id"]]
+            skills[name] = list(lead["skills"])
         match = {
             "phase": "battle",
             "order": [p1, p2],
@@ -309,7 +484,10 @@ class MarketEngine:
             "acted": [],
             "turn": None,
             "turnStartedAt": now,
-            "stats": {p1: _base_stats(skills[p1]), p2: _base_stats(skills[p2])},
+            "teams": teams,
+            "petStates": pet_states,
+            "activePet": active_pet,
+            "stats": stats,
             "skills": skills,
             "winner": None,
             "reason": "",
@@ -322,10 +500,14 @@ class MarketEngine:
         self._match = match
         for player in self._players:
             player["ready"] = False
+        lead_info = []
+        for name in (p1, p2):
+            lead_pet = next(pet for pet in teams[name] if pet["id"] == active_pet[name])
+            lead_info.append("{} 首发【{}】".format(name, lead_pet["name"]))
         self._log(
             match,
-            "对战开始！{} 速度更快，先手出手！双方体力 {}、攻击 {}、防御 {}、特攻 {}、特防 {}、速度 {}。".format(
-                first, BASE_HP, BASE_ATK, BASE_DEF, BASE_SPA, BASE_SPD, BASE_SPE
+            "对战开始！{}，{} 速度更快，先手出手！双方体力 {}、攻击 {}、防御 {}、特攻 {}、特防 {}、速度 {}。".format(
+                "，".join(lead_info), first, BASE_HP, BASE_ATK, BASE_DEF, BASE_SPA, BASE_SPD, BASE_SPE
             ),
             "system",
         )
@@ -357,6 +539,9 @@ class MarketEngine:
             atk_value = effective_stat(atk_key, actor["stages"][atk_key])
             def_value = effective_stat(def_key, target["stages"][def_key])
             damage = max(0, _round_half_up(definition["power"] * atk_value - def_value))
+            element_countered = element_counters(actor.get("element"), target.get("element"))
+            if element_countered:
+                damage = _round_half_up(damage * COUNTER_MULTIPLIER)
 
             guaranteed_crit = self._is_crit_guaranteed(match, actor_name)
             crit = guaranteed_crit
@@ -375,6 +560,8 @@ class MarketEngine:
             text = "{} 使用【{}】，对 {} 造成 {} 点伤害".format(
                 actor_name, definition["name"], target_name, damage
             )
+            if element_countered:
+                text += "（系别克制 ×{}）".format(COUNTER_MULTIPLIER)
             if crit:
                 text += "（致命一击 ×1.8）"
             if special_halved:
@@ -391,7 +578,9 @@ class MarketEngine:
                 self._heal(match, actor_name, damage // 8, definition["name"])
 
             if target["hp"] <= 0:
-                self._finish_match(match, actor_name, "击败了对手", now)
+                if self._handle_faint(match, target_name, actor_name, now):
+                    # 被动切换后对局继续；本次技能不再对刚上场的替补囧哥追加效果
+                    self._advance_turn(match, actor_name, now)
                 return
 
             # 附带概率/持续效果
@@ -542,8 +731,8 @@ class MarketEngine:
                         "effect",
                     )
                     if target["hp"] <= 0:
-                        self._finish_match(match, name, "【逆风尿】的持续伤害击败了对手", now)
-                        return
+                        if not self._handle_faint(match, other, name, now):
+                            return
 
         for name in order:
             effects = match["stats"][name]["effects"]
@@ -656,7 +845,30 @@ class MarketEngine:
                         "dotTurns": effects["dotTurns"],
                     },
                     "alive": state["hp"] > 0,
+                    "petId": state.get("petId"),
+                    "petName": state.get("petName", "囧哥"),
+                    "element": state.get("element"),
+                    "skills": list(state.get("skills", [])),
                 }
+            team_view = {}
+            for name in match["order"]:
+                active_id = match["activePet"].get(name)
+                rows = []
+                for pet in match.get("teams", {}).get(name, []):
+                    pet_state = match["petStates"][name][pet["id"]]
+                    rows.append({
+                        "id": pet["id"],
+                        "name": pet["name"],
+                        "element": pet.get("element"),
+                        "assembled": bool(pet.get("assembled")),
+                        "active": pet["id"] == active_id,
+                        "hp": pet_state["hp"],
+                        "maxHp": pet_state["maxHp"],
+                        "alive": pet_state["hp"] > 0,
+                        "skills": list(pet.get("skills", [])),
+                        "pp": dict(pet_state.get("pp", {})),
+                    })
+                team_view[name] = rows
             match_view = {
                 "phase": match["phase"],
                 "order": list(match["order"]),
@@ -668,6 +880,8 @@ class MarketEngine:
                 "reason": match["reason"],
                 "reward": WIN_POINTS,
                 "awarded": bool(match.get("awarded")),
+                "activePet": dict(match.get("activePet", {})),
+                "team": team_view,
                 "stats": stats_view,
                 "skills": {
                     name: list(match.get("skills", {}).get(name, DEFAULT_SKILLS))

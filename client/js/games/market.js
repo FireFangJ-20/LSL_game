@@ -37,6 +37,8 @@
     lastLogId: 0,
     accountRefreshed: false,
     renderedSkillsKey: null,
+    renderedTeamKey: null,
+    renderedTeamTurn: '',
   };
 
   function showMarketToast(text, isError){
@@ -77,6 +79,8 @@
     market.lastLogId = 0;
     market.accountRefreshed = false;
     market.renderedSkillsKey = null;
+    market.renderedTeamKey = null;
+    market.renderedTeamTurn = '';
     ui.marketMeName.textContent = user.username;
     hideMarketToast();
     ui.marketBattle.classList.add('hidden');
@@ -225,6 +229,27 @@
     }
   }
 
+  async function useMarketSwitch(petId){
+    const st = market.state;
+    if(!st || market.acting) return;
+    const match = st.market.match;
+    const me = LSL.auth.getUser() ? LSL.auth.getUser().username : '';
+    if(!match || match.phase !== 'battle' || !st.inMarket || match.turn !== me) return;
+    market.acting = true;
+    updateBattleControls();
+    try {
+      const data = await LSL.api.post('/api/market/action', { action: 'switch', petId: petId }, { token: LSL.auth.getToken() });
+      market.acting = false;
+      if(market.active) renderMarket(data);
+    } catch(err){
+      market.acting = false;
+      if(handleMarketAuthError(err)) return;
+      showMarketToast(err.message || '切换囧哥失败，请稍后重试', true);
+      updateBattleControls();
+      pollMarket();
+    }
+  }
+
   function updateBattleControls(){
     const st = market.state;
     const match = st && st.market ? st.market.match : null;
@@ -237,15 +262,22 @@
       const pp = Number(btn.getAttribute('data-pp'));
       btn.disabled = !canAct || !(pp > 0);
     });
+    if(ui.battleSwitch){
+      ui.battleSwitch.querySelectorAll('.pet-switch-btn').forEach(btn => {
+        const isActive = btn.getAttribute('data-active') === '1';
+        const alive = btn.getAttribute('data-alive') === '1';
+        btn.disabled = !canAct || isActive || !alive;
+      });
+    }
     if(match.phase !== 'battle'){ ui.battleControlHint.textContent = ''; return; }
     if(!inMarket){
       ui.battleControlHint.textContent = '👀 观战中：人满了，你只能看着';
     } else if(market.acting){
-      ui.battleControlHint.textContent = '⏳ 技能释放中…';
+      ui.battleControlHint.textContent = '⏳ 行动处理中…';
     } else if(myTurn){
-      ui.battleControlHint.textContent = '⚡ 轮到你出手！请在倒计时结束前选择技能';
+      ui.battleControlHint.textContent = '⚡ 轮到你出手！选择技能，或切换囧哥（主动切换消耗本回合行动）';
     } else {
-      ui.battleControlHint.textContent = '等待 ' + (match.turn || '对手') + ' 选择技能…（超时将自动随机释放）';
+      ui.battleControlHint.textContent = '等待 ' + (match.turn || '对手') + ' 行动…（超时将自动随机释放技能）';
     }
   }
 
@@ -378,6 +410,50 @@
     if(market.acting) setMarketActionButtonsDisabled(true);
   }
 
+  function elementMetaMap(data){
+    const map = {};
+    const list = (data && data.elementMeta && data.elementMeta.elements) || [];
+    list.forEach(function(item){ if(item && item.id) map[item.id] = item; });
+    return map;
+  }
+
+  function elementOf(map, elementId){
+    return map[elementId] || { id: elementId || '', label: '', emoji: '❓', counters: [] };
+  }
+
+  function renderBattleTeam(match, me, isParticipant, data){
+    if(!ui.battleSwitchBox || !ui.battleSwitch) return;
+    const team = (isParticipant && match.team && match.team[me]) ? match.team[me] : [];
+    const show = isParticipant && match.phase === 'battle' && team.length > 1;
+    ui.battleSwitchBox.classList.toggle('hidden', !show);
+    if(!show){
+      ui.battleSwitch.innerHTML = '';
+      market.renderedTeamKey = '';
+      return;
+    }
+    const myTurn = match.turn === me;
+    const key = team.map(function(p){
+      return [p.id, p.name, p.element || '', p.hp, p.alive ? 1 : 0,
+        (match.activePet && match.activePet[me] === p.id) ? 1 : 0].join(':');
+    }).join(',') + '|' + (myTurn ? '1' : '0') + '|' + (market.acting ? '1' : '0');
+    if(market.renderedTeamKey === key) return;
+    market.renderedTeamKey = key;
+    const elems = elementMetaMap(data);
+    ui.battleSwitch.innerHTML = team.map(function(pet){
+      const el = elementOf(elems, pet.element);
+      const active = !!(match.activePet && match.activePet[me] === pet.id);
+      const alive = pet.alive !== false && Number(pet.hp) > 0;
+      const disabled = !myTurn || market.acting || active || !alive;
+      const stateText = active ? '当前出战' : (alive ? ('HP ' + pet.hp + '/' + pet.maxHp) : '已倒下');
+      return '<button type="button" class="pet-switch-btn' + (active ? ' active' : '') + (alive ? '' : ' dead') + '"' +
+        ' data-pet-switch="' + escHtml(pet.id) + '" data-active="' + (active ? '1' : '0') + '" data-alive="' + (alive ? '1' : '0') + '"' +
+        (disabled ? ' disabled' : '') + '>' +
+        '<span class="pst-ico">' + escHtml(el.emoji || '❓') + '</span>' +
+        '<span class="pst-info"><b>' + escHtml(pet.name || '囧哥') + '</b><small>' + escHtml(stateText) + '</small></span>' +
+        '</button>';
+    }).join('');
+  }
+
   function renderMarketBattle(data){
     const m = data.market;
     const match = m.match;
@@ -389,7 +465,9 @@
     const order = match.order || [];
     const mySkills = (isParticipant && match.skills && match.skills[me]) ? match.skills[me] : [];
     const myState = (isParticipant && match.stats && match.stats[me]) ? match.stats[me] : {};
+    const elems = elementMetaMap(data);
     renderBattleSkills(mySkills, myState.pp || {}, data.skillMeta || {});
+    renderBattleTeam(match, me, isParticipant, data);
 
     for(let i = 0; i < 2; i++){
       const name = order[i] || '';
@@ -400,9 +478,14 @@
       const f = ui.fighters[i];
       const isWinner = finished && match.winner === name;
       const isTurn = !finished && match.turn === name;
+      const el = elementOf(elems, stat.element);
+      const teamRows = (match.team && match.team[name]) || [];
+      const aliveCount = teamRows.filter(function(p){ return p.alive !== false && Number(p.hp) > 0; }).length;
+      const teamText = teamRows.length > 1 ? (' · 队伍 ' + aliveCount + '/' + teamRows.length) : '';
       f.name.textContent = name || '—';
-      f.avatar.textContent = firstChar(name || '?');
-      f.sub.textContent = name === me ? '你 · 囧哥' : (isParticipant ? '对手 · 囧哥' : '选手 · 囧哥');
+      f.avatar.textContent = stat.element ? (el.emoji || '❓') : firstChar(name || '?');
+      f.sub.textContent = (name === me ? '你' : (isParticipant ? '对手' : '选手')) + ' · ' +
+        (stat.petName || '囧哥') + teamText;
       f.turn.classList.toggle('hidden', !isTurn);
       f.root.classList.toggle('turn-active', isTurn);
       f.root.classList.toggle('winner', isWinner);
@@ -550,9 +633,11 @@
               <li><span>💥</span><div><b>致命一击</b><small>10% 概率触发，伤害 ×1.8；擦汗可使接下来 2 回合必定致命</small></div></li>
               <li><span>📈</span><div><b>能力等级</b><small>每 +1 级按初始值 +20%，最高 +6 级（-1 级对应 -20%）</small></div></li>
               <li><span>💨</span><div><b>出手顺序</b><small>每回合速度高者先出手，速度相同按入场顺序</small></div></li>
-              <li><span>🎒</span><div><b>技能与次数</b><small>技能库最多携带 4 个技能，每个技能有独立使用次数</small></div></li>
+              <li><span>🎒</span><div><b>技能与次数</b><small>每只囧哥独立学习技能，最多携带 4 个技能，每个技能有独立使用次数</small></div></li>
+              <li><span>🧪</span><div><b>系别克制</b><small>水克火、火克草、草克水；可可系克制其他所有系别，克制伤害 ×1.4</small></div></li>
+              <li><span>🔄</span><div><b>切换囧哥</b><small>出战队伍来自统领C16；主动切换消耗本回合行动，倒下被动切换不消耗回合</small></div></li>
             </ul>
-            <div class="market-guide-foot">🏆 胜者获得 2000 积分 · 超时自动随机释放已携带技能</div>
+            <div class="market-guide-foot">🏆 胜者获得 10000 积分 · 超时自动随机释放已携带技能</div>
           </aside>
         </div>
 
@@ -594,6 +679,10 @@
             </div>
 
             <div class="battle-controls" id="battleControls">
+              <div id="battleSwitchBox" class="battle-switch-box hidden">
+                <div class="battle-switch-head"><span>🔄 切换囧哥</span><small>主动切换消耗本回合行动 · 倒下时自动被动切换（不消耗回合）</small></div>
+                <div class="battle-switch" id="battleSwitch"></div>
+              </div>
               <div class="battle-skills" id="battleSkills"></div>
               <div class="battle-controls-foot">
                 <span id="battleControlHint">等待对手选择技能…</span>
@@ -605,7 +694,7 @@
               <div class="battle-result-card" id="battleResultCard">
                 <div class="battle-result-emoji" id="battleResultEmoji">🏆</div>
                 <h3 id="battleResultTitle">胜利！</h3>
-                <p id="battleResultSub">获得 2000 积分</p>
+                <p id="battleResultSub">获得 10000 积分</p>
                 <p class="battle-result-reason" id="battleResultReason"></p>
                 <div class="battle-result-actions" id="battleResultActions">
                   <button type="button" id="btnBattleAgain" class="btn btn-primary btn-sm"><span class="btn-ico">↻</span> 再来一局</button>
@@ -633,6 +722,7 @@
       battleRound: $('#battleRound'), battleTurnText: $('#battleTurnText'), battleTimerBox: $('#battleTimerBox'),
       battleTimerTextBox: $('#battleTimerTextBox'), battleTimerText: $('#battleTimerText'), battleTimerFill: $('#battleTimerFill'),
       battleLog: $('#battleLog'), battleControls: $('#battleControls'), battleSkills: $('#battleSkills'),
+      battleSwitchBox: $('#battleSwitchBox'), battleSwitch: $('#battleSwitch'),
       battleControlHint: $('#battleControlHint'), btnBattleLeave: $('#btnBattleLeave'),
       battleResult: $('#battleResult'), battleResultCard: $('#battleResultCard'), battleResultEmoji: $('#battleResultEmoji'),
       battleResultTitle: $('#battleResultTitle'), battleResultSub: $('#battleResultSub'), battleResultReason: $('#battleResultReason'),
@@ -661,6 +751,12 @@
       if(!btn || btn.disabled) return;
       playClick();
       useMarketSkill(btn.getAttribute('data-skill'));
+    });
+    ui.battleSwitch.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('.pet-switch-btn') : null;
+      if(!btn || btn.disabled) return;
+      playClick();
+      useMarketSwitch(btn.getAttribute('data-pet-switch'));
     });
     document.addEventListener('lsl:version-blocked', stopMarketPolling);
     window.addEventListener('keydown', function(e){

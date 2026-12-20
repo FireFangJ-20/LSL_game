@@ -13,8 +13,8 @@ HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "888"))
 
 # 版本校验：每个版本使用不同的 16 位字符串
-VERSION = "LSL_V0.2.4"
-VERSION_CODE = "V024T8N6WQ2XRZ5M"
+VERSION = "LSL_V0.2.5"
+VERSION_CODE = "V025K7M2QX9RT4BZ"
 
 CLIENT_FILE_NAME = "{}.html".format(VERSION)
 CLIENT_FILE = os.path.join(CLIENT_DIR, CLIENT_FILE_NAME)

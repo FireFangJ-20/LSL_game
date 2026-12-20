@@ -10,15 +10,18 @@
   POST /api/market/enter   进入农贸市场（满员返回 409 MARKET_FULL）
   POST /api/market/leave   离开农贸市场（对战中离开判负）
   POST /api/market/ready   {"ready": bool} 准备/取消准备/结算后再来一局
-  POST /api/market/action      {"skill": "<技能 id>"} 当前回合释放已携带技能
+  POST /api/market/action      {"skill": "<技能 id>"} 当前回合释放携带技能
+                              或 {"action": "switch", "petId": "<囧哥 id>"} 主动切换囧哥（消耗回合）
+  POST /api/market/switch      {"petId": "<囧哥 id>"} 主动切换囧哥（等价于 action=switch）
 """
 
 import time
 
 from ..config import VERSION
 from ..errors import ApiError
+from ..pets import backpack_battle_pets, ensure_pets, public_element_meta
 from ..responses import ok
-from ..skills import DEFAULT_EQUIPPED_SKILLS, effective_equipped_skills, public_skill_catalog
+from ..skills import public_skill_catalog
 from .base import BaseGame
 from .market_engine import MarketEngine, SKILL_IDS
 
@@ -30,8 +33,8 @@ class MarketGame(BaseGame):
         "name": "八圣农贸市场大战",
         "tag": "在线 1V1",
         "emoji": "⚔️",
-        "description": "六项属性、能力等级与 16 个技能！15 秒内选择技能，强化自己、预判对手，胜者独享 2000 积分。",
-        "chips": ["❤️ 体力 500", "✨ 特攻 100", "💨 速度 100", "🏆 胜者 +2000"],
+        "description": "六项属性、能力等级与 16 个技能！15 秒内选择技能，强化自己、预判对手，胜者独享 10000 积分。",
+        "chips": ["❤️ 体力 500", "✨ 特攻 100", "💨 速度 100", "🏆 胜者 +10000"],
         "footer_note": "🏆 全服同时仅开放一场对局",
         "action_label": "进入农贸市场",
         "action_icon": "⚔️",
@@ -43,18 +46,20 @@ class MarketGame(BaseGame):
         # 通过构造函数显式注入依赖：积分入账 + 随机源 + 技能库读取 + 对局结果记录
         self.storage = storage
 
-        def skills_for(username):
+        def pets_for(username):
             with storage.lock:
                 db = storage.load()
                 user = storage.find_user(db, username)
-            if not user:
-                return list(DEFAULT_EQUIPPED_SKILLS)
-            return effective_equipped_skills(user)
+                if not user:
+                    return []
+                if ensure_pets(user):
+                    storage.save(db)
+                return backpack_battle_pets(user)
 
         self.engine = MarketEngine(
             award_points=storage.award_points,
             rng=rng,
-            skills_for=skills_for,
+            pets_for=pets_for,
             record_result=storage.record_market_result,
         )
 
@@ -65,11 +70,18 @@ class MarketGame(BaseGame):
         router.add("POST", "/api/market/leave", self._handle_leave, auth=True)
         router.add("POST", "/api/market/ready", self._handle_ready, auth=True)
         router.add("POST", "/api/market/action", self._handle_action, auth=True)
+        router.add("POST", "/api/market/switch", self._handle_switch, auth=True)
 
     # ---------- 统一响应包装 ----------
     @staticmethod
     def _response(username, now, data):
-        payload = ok(version=VERSION, serverTime=now, me=username, skillMeta=public_skill_catalog())
+        payload = ok(
+            version=VERSION,
+            serverTime=now,
+            me=username,
+            skillMeta=public_skill_catalog(),
+            elementMeta=public_element_meta(),
+        )
         payload.update(data)
         return 200, payload
 
@@ -104,11 +116,38 @@ class MarketGame(BaseGame):
         data = self.engine.set_ready(ctx.username, ready, now)
         return self._response(ctx.username, now, data)
 
+    @staticmethod
+    def _switch_pet_id(body):
+        for key in ("petId", "switchPetId", "pet"):
+            value = body.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return ""
+
     def _handle_action(self, ctx):
         body = ctx.json()
-        skill = body.get("skill")
-        if skill not in SKILL_IDS:
-            raise ApiError(400, "INVALID_SKILL", "技能不存在")
+        action = body.get("action") or body.get("type")
+        pet_id = self._switch_pet_id(body)
+        is_switch = action in ("switch", "switch_pet", "change_pet") or (
+            not body.get("skill") and bool(pet_id)
+        )
         now = time.time()
-        data = self.engine.act(ctx.username, skill, now)
+        if is_switch:
+            if not pet_id:
+                raise ApiError(400, "INVALID_PET", "请选择要切换的囧哥")
+            data = self.engine.switch_pet(ctx.username, pet_id, now)
+        else:
+            skill = body.get("skill")
+            if skill not in SKILL_IDS:
+                raise ApiError(400, "INVALID_SKILL", "技能不存在")
+            data = self.engine.act(ctx.username, skill, now)
+        return self._response(ctx.username, now, data)
+
+    def _handle_switch(self, ctx):
+        body = ctx.json()
+        pet_id = self._switch_pet_id(body)
+        if not pet_id:
+            raise ApiError(400, "INVALID_PET", "请选择要切换的囧哥")
+        now = time.time()
+        data = self.engine.switch_pet(ctx.username, pet_id, now)
         return self._response(ctx.username, now, data)

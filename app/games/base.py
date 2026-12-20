@@ -34,6 +34,14 @@ class BaseGame:
         """可选：注册该子游戏的专属接口。默认无专属接口。"""
         return None
 
+    def on_score_recorded(self, user, db=None):
+        """可选：单机积分成功入账后由 /api/score 回调（duplicate 不会触发）。
+
+        user 为当前用户字典；如需额外奖励可直接修改 user / db。
+        返回值会原样放在 /api/score 响应的 droppedPet 字段中。
+        """
+        return None
+
 
 class PlaceholderGame(BaseGame):
     """预留子游戏席位的通用占位模块。"""

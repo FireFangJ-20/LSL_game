@@ -10,6 +10,7 @@ from .auth_routes import register_auth_routes
 from .core_routes import register_core_routes
 from .games import build_game_registry
 from .presence import PresenceTracker
+from .pets import register_pet_routes
 from .presence_routes import register_presence_routes
 from .router import Router
 from .sessions import SessionStore
@@ -35,6 +36,7 @@ class Application:
         register_auth_routes(self.router, self.storage, self.sessions, self.presence)
         register_core_routes(self.router, self.storage, self.sessions, self.games)
         register_skill_routes(self.router, self.storage)
+        register_pet_routes(self.router, self.storage)
         register_presence_routes(self.router, self.storage, self.sessions, self.presence, self.games)
         self.games.register_routes(self.router)
 

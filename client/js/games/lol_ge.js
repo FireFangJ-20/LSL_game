@@ -8,7 +8,7 @@
  * 本模块完全自包含：DOM 模板、画布渲染、音效合成、游戏规则、积分上报都在此文件内。
  * 它只通过以下核心服务与外部交互：
  *   LSL.auth  获取 token / 用户信息 / 登录失效处理
- *   LSL.api   上报积分 POST /api/score
+ *   LSL.api   上报积分 POST /api/score（携带 gameId/success，通关可能掉落囧哥）
  *   LSL.router 注册并切换屏幕，返回大厅调用 LSL.router.go('lobby')
  *   LSL.presence 上报正在玩的游戏（在线状态显示「游戏中 · LOL哥真胆大」）
  */
@@ -27,6 +27,11 @@
   function clamp(v, a, b){ return v < a ? a : (v > b ? b : v); }
   function lerp(a, b, t){ return a + (b - a) * t; }
   function smooth(a, b, x){ const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+  function escHtml(value){
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function(ch){
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+    });
+  }
 
   /* ---------------- 模块级状态 ---------------- */
   let rootEl = null;
@@ -550,6 +555,21 @@
     state.roundScore = state.score;
     sendRoundScore(kind);
   }
+  function clearWinDrop(){
+    if(!ui.winDrop) return;
+    ui.winDrop.classList.add('hidden');
+    ui.winDrop.innerHTML = '';
+  }
+  function showWinDrop(pet){
+    if(!ui.winDrop || !pet) return;
+    const emoji = pet.elementEmoji || '🐣';
+    const name = pet.fullName || '囧哥';
+    const elem = pet.elementLabel || '';
+    ui.winDrop.innerHTML = '<span class="drop-gift">🎁</span>' +
+      '<b>' + escHtml(emoji + ' ' + name) + '</b>' +
+      '<span>已放入 🏭 隆昌厂房（' + escHtml(elem) + '囧哥）</span>';
+    ui.winDrop.classList.remove('hidden');
+  }
   async function sendRoundScore(kind){
     const roundId = state.roundId;
     const points = state.roundScore;
@@ -563,12 +583,23 @@
     state.sync = { status: 'syncing', message: '正在同步累计积分…', retryLabel: '重试', expired: false };
     updateSyncDisplay(kind);
     try {
-      const data = await LSL.api.post('/api/score', { points: points, roundId: roundId }, { token: token });
+      const data = await LSL.api.post('/api/score', {
+        points: points,
+        roundId: roundId,
+        gameId: 'lol_ge',
+        success: kind === 'win',
+      }, { token: token });
       LSL.auth.updateUser(data.user);
       if(state.roundId !== roundId) return;
       const curUser = LSL.auth.getUser();
       const total = data.user ? data.user.totalPoints : (curUser ? curUser.totalPoints : 0);
-      state.sync = { status: 'ok', message: '本局 ' + points + ' 分已计入累计积分 · 当前 ' + total + ' 分', retryLabel: '', expired: false };
+      let message = '本局 ' + points + ' 分已计入累计积分 · 当前 ' + total + ' 分';
+      if(kind === 'win' && data.droppedPet){
+        const dropped = data.droppedPet;
+        message += ' · 掉落【' + (dropped.fullName || '囧哥') + '】已放入隆昌厂房！';
+        showWinDrop(dropped);
+      }
+      state.sync = { status: 'ok', message: message, retryLabel: '', expired: false };
       updateSyncDisplay(kind);
     } catch(err){
       if(state.roundId !== roundId) return;
@@ -919,6 +950,7 @@
     state.shake = 0;
     spawnConfetti();
     const bestInfo = saveBest();
+    clearWinDrop();
     ui.winScore.textContent = state.score;
     ui.winTime.textContent = '60.0s';
     ui.winEvents.textContent = state.eventsHandled;
@@ -2314,6 +2346,8 @@
           <div class="stat"><span>最高连击</span><b id="winCombo">x0</b></div>
         </div>
         <div class="res-best">🏆 历史最高分 <b id="winBest">0</b> <span class="new-best hidden" id="winNewBest">新纪录！</span></div>
+        <div class="res-drop-tip">🎁 成功通关有 20% 概率掉落一只随机系别囧哥，直接进入 🏭 隆昌厂房</div>
+        <div class="res-drop hidden" id="winDrop"></div>
         <div class="res-sync" id="winSync"><span class="sync-ico">🏅</span><span id="winSyncText"></span><button type="button" class="sync-retry hidden" id="winSyncRetry">重试</button></div>
         <div class="res-actions">
           <button id="btnRetryWin" class="btn btn-amber"><span>↻</span> 再来一局</button>
@@ -2339,7 +2373,7 @@
       failCombo: $('#failCombo'), failBest: $('#failBest'), failNewBest: $('#failNewBest'),
       failSync: $('#failSync'), failSyncText: $('#failSyncText'), failSyncRetry: $('#failSyncRetry'),
       winScore: $('#winScore'), winTime: $('#winTime'), winEvents: $('#winEvents'), winCombo: $('#winCombo'),
-      winBest: $('#winBest'), winNewBest: $('#winNewBest'),
+      winBest: $('#winBest'), winNewBest: $('#winNewBest'), winDrop: $('#winDrop'),
       winSync: $('#winSync'), winSyncText: $('#winSyncText'), winSyncRetry: $('#winSyncRetry'),
       keyHints: $('.key-hints'),
     };
