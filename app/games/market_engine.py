@@ -7,6 +7,7 @@
   skills_for(username) -> list[str]              玩家携带技能读取回调（默认回退初始技能）
   record_result(winner, loser)                   对局结果记录回调（用于农贸市场排行榜）
   title_for(username) -> dict | None             玩家当前装配称号读取回调（用于房间/对战展示）
+  reward_guard(winner, loser, now) -> bool       胜利奖励风控回调（返回 False 时本局不结算奖励）
 
 v0.2.3 战斗规则：
   - 六项属性：体力、攻击、防御、特攻、特防、速度
@@ -117,8 +118,9 @@ def _base_stats(skills, max_hp=BASE_HP):
 
 class MarketEngine:
     def __init__(self, award_points=None, rng=None, skills_for=None, record_result=None, pets_for=None,
-                 title_for=None):
+                 title_for=None, reward_guard=None):
         self._award_points = award_points
+        self._reward_guard = reward_guard
         self._rng = rng or random.SystemRandom()
         # skills_for(username) -> 旧版单宠模式的技能列表（未提供 pets_for 时使用）
         self._skills_for = skills_for
@@ -366,22 +368,32 @@ class MarketEngine:
         match["turn"] = None
         match["turnStartedAt"] = None
         match["endedAt"] = now
+        loser = next((name for name in match.get("order", []) if name != winner), None) if winner else None
+        reward_allowed = True
+        if winner and loser and self._reward_guard is not None:
+            try:
+                reward_allowed = bool(self._reward_guard(winner, loser, now))
+            except Exception:
+                traceback.print_exc()
+                reward_allowed = True
         awarded = False
-        if winner and self._award_points is not None:
+        if winner and reward_allowed and self._award_points is not None:
             try:
                 awarded = self._award_points(winner, WIN_POINTS) is not None
             except Exception:
                 traceback.print_exc()
                 awarded = False
         match["awarded"] = awarded
-        if winner and self._record_result is not None:
-            loser = next((name for name in match.get("order", []) if name != winner), None)
+        match["rewardBlocked"] = not reward_allowed
+        if winner and reward_allowed and self._record_result is not None:
             try:
                 self._record_result(winner, loser)
             except Exception:
                 traceback.print_exc()
         if winner and awarded:
             self._log(match, "{} 获胜，获得 {} 积分！（{}）".format(winner, WIN_POINTS, reason), "finish")
+        elif winner and not reward_allowed:
+            self._log(match, "{} 获胜（同一对手短时间内奖励次数已达上限，本局不结算奖励）".format(winner), "finish")
         elif winner:
             self._log(match, "{} 获胜！（{}）".format(winner, reason), "finish")
 
@@ -934,6 +946,7 @@ class MarketEngine:
                 "reason": match["reason"],
                 "reward": WIN_POINTS,
                 "awarded": bool(match.get("awarded")),
+                "rewardBlocked": bool(match.get("rewardBlocked")),
                 "activePet": dict(match.get("activePet", {})),
                 "team": team_view,
                 "stats": stats_view,

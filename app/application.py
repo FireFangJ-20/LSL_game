@@ -6,6 +6,7 @@
 import os
 
 from . import config
+from .小胖熊反作弊 import 小胖熊反作弊
 from .auth_routes import register_auth_routes
 from .core_routes import register_core_routes
 from .games import build_game_registry
@@ -27,14 +28,16 @@ class Application:
         self.storage = AdminStore(self.admin_file)
         self.sessions = SessionStore()
         self.presence = PresenceTracker()
+        self.anti_cheat = 小胖熊反作弊()
         self.router = Router(self.sessions, on_auth=self.presence.touch)
 
         # 子游戏模块（每个模块持有自己的状态与路由）
-        self.games = build_game_registry(self.storage)
+        self.games = build_game_registry(self.storage, anti_cheat=self.anti_cheat)
 
         # 注册接口：核心接口 + 囧哥系统 + 在线状态 + 各子游戏专属接口
         register_auth_routes(self.router, self.storage, self.sessions, self.presence)
-        register_core_routes(self.router, self.storage, self.sessions, self.games)
+        register_core_routes(self.router, self.storage, self.sessions, self.games,
+                             anti_cheat=self.anti_cheat)
         register_pet_routes(self.router, self.storage)
         register_title_routes(self.router, self.storage)
         register_presence_routes(self.router, self.storage, self.sessions, self.presence, self.games)

@@ -16,12 +16,21 @@ from app import create_application, config
 from app.errors import DataFileError
 from app.games.lol_ge import LOLGeGame
 from app.http_server import create_http_server
-from app.pets import WAREHOUSE_CAPACITY, add_pet, default_pets
+from app.pets import (
+    BACKPACK_CAPACITY,
+    WAREHOUSE_CAPACITY,
+    add_pet,
+    default_pets,
+    make_pet,
+    sync_pet_titles,
+)
 from app.storage import AdminStore
 from app.titles import (
     TITLE_JIONG_GE_HE_NI_WAN,
+    TITLE_KE_KE_XI_LI_DE_JIONG,
     TITLE_LIU_SHUI_LA,
     TITLE_ORDER,
+    TITLE_TONG_LING_KUAI_PAO,
     TITLE_ZOU_CHU_CHU_ZU_WU,
     equipped_title_id,
     public_title_for_user,
@@ -45,7 +54,13 @@ class TitleModelStorageTests(unittest.TestCase):
     def test_title_catalog_defines_initial_titles(self):
         self.assertEqual(
             TITLE_ORDER,
-            (TITLE_LIU_SHUI_LA, TITLE_JIONG_GE_HE_NI_WAN, TITLE_ZOU_CHU_CHU_ZU_WU),
+            (
+                TITLE_LIU_SHUI_LA,
+                TITLE_JIONG_GE_HE_NI_WAN,
+                TITLE_ZOU_CHU_CHU_ZU_WU,
+                TITLE_KE_KE_XI_LI_DE_JIONG,
+                TITLE_TONG_LING_KUAI_PAO,
+            ),
         )
         catalog = title_catalog()
         by_id = {item["id"]: item for item in catalog}
@@ -55,6 +70,10 @@ class TitleModelStorageTests(unittest.TestCase):
         self.assertEqual(by_id[TITLE_JIONG_GE_HE_NI_WAN]["description"], "成功获得一只新的囧哥即可获得")
         self.assertEqual(by_id[TITLE_ZOU_CHU_CHU_ZU_WU]["name"], "走出出租屋")
         self.assertEqual(by_id[TITLE_ZOU_CHU_CHU_ZU_WU]["description"], "通关流水之殇第一关「突破出租屋」即可获得")
+        self.assertEqual(by_id[TITLE_KE_KE_XI_LI_DE_JIONG]["name"], "可可吸李的囧")
+        self.assertEqual(by_id[TITLE_KE_KE_XI_LI_DE_JIONG]["description"], "得到一只可可系的囧哥即可获得")
+        self.assertEqual(by_id[TITLE_TONG_LING_KUAI_PAO]["name"], "统领快跑")
+        self.assertEqual(by_id[TITLE_TONG_LING_KUAI_PAO]["description"], "背包里放满六只囧哥即可获得")
         for item in catalog:
             for field in ("id", "name", "emoji", "theme", "description"):
                 self.assertIn(field, item)
@@ -81,6 +100,51 @@ class TitleModelStorageTests(unittest.TestCase):
         # 初始三只囧哥不算新获得称号
         fresh = {"username": "fresh", "password": "p", "totalPoints": 0, "pets": default_pets()}
         self.assertNotIn("unlockedTitles", fresh)
+
+    def test_obtaining_coco_pet_unlocks_coco_title(self):
+        user = {"username": "u", "password": "p", "totalPoints": 0, "pets": default_pets()}
+        self.assertNotIn(TITLE_KE_KE_XI_LI_DE_JIONG, user.get("unlockedTitles", []))
+        add_pet(user, "water", location="warehouse")
+        self.assertNotIn(TITLE_KE_KE_XI_LI_DE_JIONG, user["unlockedTitles"])
+        add_pet(user, "coco", location="warehouse")
+        self.assertIn(TITLE_KE_KE_XI_LI_DE_JIONG, user["unlockedTitles"])
+        self.assertIn(TITLE_JIONG_GE_HE_NI_WAN, user["unlockedTitles"])
+
+    def test_full_backpack_unlocks_tong_ling_kuai_pao(self):
+        user = {"username": "u", "password": "p", "totalPoints": 0, "pets": default_pets()}
+        add_pet(user, "water", location="backpack")
+        add_pet(user, "fire", location="backpack")
+        # 此时背包 5 只，尚未满 6 只
+        self.assertEqual(sum(1 for p in user["pets"] if p["location"] == "backpack"), BACKPACK_CAPACITY - 1)
+        self.assertNotIn(TITLE_TONG_LING_KUAI_PAO, user["unlockedTitles"])
+        add_pet(user, "grass", location="backpack")
+        self.assertEqual(sum(1 for p in user["pets"] if p["location"] == "backpack"), BACKPACK_CAPACITY)
+        self.assertIn(TITLE_TONG_LING_KUAI_PAO, user["unlockedTitles"])
+
+    def test_sync_pet_titles_backfills_existing_conditions(self):
+        user = {
+            "username": "legacy",
+            "password": "p",
+            "totalPoints": 0,
+            "pets": default_pets() + [
+                make_pet("pet_0010", "coco", location="warehouse"),
+            ],
+        }
+        self.assertTrue(sync_pet_titles(user))
+        self.assertEqual(user["unlockedTitles"], [TITLE_KE_KE_XI_LI_DE_JIONG])
+        self.assertFalse(sync_pet_titles(user))
+
+        full_user = {
+            "username": "full",
+            "password": "p",
+            "totalPoints": 0,
+            "pets": default_pets() + [
+                make_pet("pet_{:04d}".format(i), "water", location="backpack")
+                for i in range(4, BACKPACK_CAPACITY + 1)
+            ],
+        }
+        self.assertTrue(sync_pet_titles(full_user))
+        self.assertIn(TITLE_TONG_LING_KUAI_PAO, full_user["unlockedTitles"])
 
     def test_lol_completion_unlocks_title_even_without_drop(self):
         user = {"username": "u", "password": "p", "totalPoints": 0, "pets": default_pets()}
@@ -205,12 +269,18 @@ class TitleApiTests(unittest.TestCase):
         status, data = self.request("GET", "/api/titles", token=token)
         self.assertEqual(status, 200, data)
         self.assertEqual(data["obtainedCount"], 0)
-        self.assertEqual(data["total"], 3)
+        self.assertEqual(data["total"], 5)
         self.assertEqual(data["equippedTitle"], "")
         self.assertIsNone(data["equippedTitleInfo"])
         self.assertEqual(data["unlockedTitles"], [])
         by_id = {item["id"]: item for item in data["titles"]}
-        self.assertEqual(set(by_id), {TITLE_LIU_SHUI_LA, TITLE_JIONG_GE_HE_NI_WAN, TITLE_ZOU_CHU_CHU_ZU_WU})
+        self.assertEqual(set(by_id), {
+            TITLE_LIU_SHUI_LA,
+            TITLE_JIONG_GE_HE_NI_WAN,
+            TITLE_ZOU_CHU_CHU_ZU_WU,
+            TITLE_KE_KE_XI_LI_DE_JIONG,
+            TITLE_TONG_LING_KUAI_PAO,
+        })
         for item in data["titles"]:
             self.assertFalse(item["obtained"])
             self.assertFalse(item["equipped"])
@@ -350,6 +420,64 @@ class TitleApiTests(unittest.TestCase):
         self.assertEqual(match["titles"]["TitleMarketB"]["name"], "囧哥和你玩")
         for name in match["order"]:
             self.assertIn(name, match["titles"])
+
+    def test_coco_drop_unlocks_coco_title_and_full_backpack_unlocks_leader_title(self):
+        token = self.register("TitleCocoDrop")
+        self.set_lol_rng([0.01, 0.95])
+        status, data = self.request("POST", "/api/score", {
+            "points": 40, "roundId": "title-coco-drop", "gameId": "lol_ge", "success": True,
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["droppedPet"]["element"], "coco")
+        self.assertEqual(
+            {item["id"] for item in data["unlockedTitles"]},
+            {TITLE_LIU_SHUI_LA, TITLE_JIONG_GE_HE_NI_WAN, TITLE_KE_KE_XI_LI_DE_JIONG},
+        )
+        status, data = self.request("GET", "/api/titles", token=token)
+        by_id = {item["id"]: item for item in data["titles"]}
+        self.assertTrue(by_id[TITLE_KE_KE_XI_LI_DE_JIONG]["obtained"])
+        self.assertFalse(by_id[TITLE_TONG_LING_KUAI_PAO]["obtained"])
+
+        # 背包放满 6 只囧哥时获得「统领快跑」
+        token_full = self.register("TitleFullPack")
+        status, data = self.request("GET", "/api/pets", token=token_full)
+        self.assertEqual(status, 200, data)
+        with self.application.storage.lock:
+            db = self.application.storage.load()
+            user = self.application.storage.find_user(db, "TitleFullPack")
+            for _ in range(BACKPACK_CAPACITY - len(user["pets"])):
+                add_pet(user, "water", location="warehouse")
+            user["unlockedTitles"] = []
+            user["equippedTitle"] = ""
+            self.application.storage.save(db)
+        status, data = self.request("GET", "/api/pets", token=token_full)
+        warehouse_ids = [pet["id"] for pet in data["warehouse"]]
+        self.assertEqual(len(warehouse_ids), 3)
+        for index, pet_id in enumerate(warehouse_ids):
+            status, data = self.request("POST", "/api/pets/move", {
+                "petId": pet_id, "to": "backpack",
+            }, token=token_full)
+            self.assertEqual(status, 200, data)
+            if index < 2:
+                self.assertEqual(data["backpackCount"], 4 + index)
+        status, data = self.request("GET", "/api/titles", token=token_full)
+        self.assertEqual(status, 200, data)
+        by_id = {item["id"]: item for item in data["titles"]}
+        self.assertTrue(by_id[TITLE_TONG_LING_KUAI_PAO]["obtained"])
+        self.assertFalse(by_id[TITLE_KE_KE_XI_LI_DE_JIONG]["obtained"])
+
+        # 旧账号已拥有可可系囧哥时，打开称号列表会自动补发对应称号
+        token_old = self.register("TitleCocoBackfill")
+        with self.application.storage.lock:
+            db = self.application.storage.load()
+            user = self.application.storage.find_user(db, "TitleCocoBackfill")
+            user["pets"] = default_pets() + [make_pet("pet_0010", "coco", location="warehouse")]
+            user["unlockedTitles"] = []
+            user["equippedTitle"] = ""
+            self.application.storage.save(db)
+        status, data = self.request("GET", "/api/titles", token=token_old)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["unlockedTitles"], [TITLE_KE_KE_XI_LI_DE_JIONG])
 
 
 if __name__ == "__main__":

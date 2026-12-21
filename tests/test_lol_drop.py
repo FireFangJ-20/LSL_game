@@ -8,15 +8,19 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from app import create_application, config
 from app.games.lol_ge import (
+    BOOSTED_DROP_CHANCE,
     COMPLETION_DROP_CHANCE,
     DROP_ELEMENT_TABLE,
     LOLGeGame,
+    current_drop_chance,
+    in_boost_window,
 )
 from app.games.market_engine import WIN_POINTS
 from app.http_server import create_http_server
@@ -35,21 +39,59 @@ class SeqRng:
         return value
 
 
+OFF_PEAK = datetime(2026, 12, 21, 12, 0, 0)
+BOOST_TIME = datetime(2026, 12, 21, 23, 5, 0)
+
+
 class LolDropLogicTests(unittest.TestCase):
     def test_drop_probabilities_and_element_weights(self):
         self.assertEqual(COMPLETION_DROP_CHANCE, 0.20)
+        self.assertEqual(BOOSTED_DROP_CHANCE, 0.80)
         self.assertEqual(
             DROP_ELEMENT_TABLE,
             (("water", 0.30), ("fire", 0.30), ("grass", 0.30), ("coco", 0.10)),
         )
         self.assertAlmostEqual(sum(weight for _, weight in DROP_ELEMENT_TABLE), 1.0)
 
+    def test_boost_window_boundaries(self):
+        cases = [
+            (datetime(2026, 12, 21, 22, 59, 59), False),
+            (datetime(2026, 12, 21, 23, 0, 0), True),
+            (datetime(2026, 12, 21, 23, 15, 0), True),
+            (datetime(2026, 12, 21, 23, 29, 59), True),
+            (datetime(2026, 12, 21, 23, 30, 0), False),
+            (datetime(2026, 12, 21, 23, 31, 0), False),
+            (datetime(2026, 12, 22, 0, 0, 0), False),
+        ]
+        for moment, expected in cases:
+            self.assertEqual(in_boost_window(moment), expected, moment)
+        self.assertEqual(current_drop_chance(datetime(2026, 12, 21, 22, 59)), 0.20)
+        self.assertEqual(current_drop_chance(datetime(2026, 12, 21, 23, 0)), 0.80)
+        self.assertEqual(current_drop_chance(datetime(2026, 12, 21, 23, 30)), 0.20)
+
     def test_twenty_percent_threshold(self):
-        # 第一个随机数 >= 0.20 不掉落，也不再消耗系别随机数
-        game = LOLGeGame(rng=SeqRng([0.20, 0.0]))
+        # 非限时时段：第一个随机数 >= 0.20 不掉落，也不再消耗系别随机数
+        game = LOLGeGame(rng=SeqRng([0.20, 0.0]), now=lambda: OFF_PEAK)
         self.assertIsNone(game.roll_drop_element())
-        game = LOLGeGame(rng=SeqRng([0.1999, 0.0]))
+        game = LOLGeGame(rng=SeqRng([0.1999, 0.0]), now=lambda: OFF_PEAK)
         self.assertEqual(game.roll_drop_element(), "water")
+        # 平时 0.5 命中不到掉落
+        game = LOLGeGame(rng=SeqRng([0.5, 0.0]), now=lambda: OFF_PEAK)
+        self.assertIsNone(game.roll_drop_element())
+
+    def test_eighty_percent_threshold_during_boost_window(self):
+        game = LOLGeGame(rng=SeqRng([0.7999, 0.0]), now=lambda: BOOST_TIME)
+        self.assertEqual(game.roll_drop_element(), "water")
+        game = LOLGeGame(rng=SeqRng([0.80, 0.0]), now=lambda: BOOST_TIME)
+        self.assertIsNone(game.roll_drop_element())
+        # 平时不掉落的 0.5 在限时时段会掉落
+        game = LOLGeGame(rng=SeqRng([0.5, 0.0]), now=lambda: OFF_PEAK)
+        self.assertIsNone(game.roll_drop_element())
+        game = LOLGeGame(rng=SeqRng([0.5, 0.0]), now=lambda: BOOST_TIME)
+        self.assertEqual(game.roll_drop_element(), "water")
+        # 也可以直接给单次调用传入时间
+        game = LOLGeGame(rng=SeqRng([0.5, 0.95]))
+        self.assertEqual(game.roll_drop_element(now=BOOST_TIME), "coco")
 
     def test_element_boundaries_30_30_30_10(self):
         cases = [
@@ -63,12 +105,12 @@ class LolDropLogicTests(unittest.TestCase):
             (0.9999, "coco"),
         ]
         for roll, expected in cases:
-            game = LOLGeGame(rng=SeqRng([0.05, roll]))
+            game = LOLGeGame(rng=SeqRng([0.05, roll]), now=lambda: OFF_PEAK)
             self.assertEqual(game.roll_drop_element(), expected, roll)
 
     def test_on_score_recorded_adds_pet_to_warehouse_with_defaults(self):
         user = {"username": "DropA", "password": "pass1234", "totalPoints": 0, "pets": default_pets()}
-        game = LOLGeGame(rng=SeqRng([0.05, 0.95]))
+        game = LOLGeGame(rng=SeqRng([0.05, 0.95]), now=lambda: OFF_PEAK)
         dropped = game.on_score_recorded(user)
         self.assertIsNotNone(dropped)
         self.assertEqual(dropped["element"], "coco")
@@ -85,13 +127,20 @@ class LolDropLogicTests(unittest.TestCase):
 
         # 不触发掉落时不新增囧哥
         before = len(user["pets"])
-        game2 = LOLGeGame(rng=SeqRng([0.20]))
+        game2 = LOLGeGame(rng=SeqRng([0.20]), now=lambda: OFF_PEAK)
         self.assertIsNone(game2.on_score_recorded(user))
         self.assertEqual(len(user["pets"]), before)
 
+    def test_boost_window_triggers_drop_at_fifty_percent_roll(self):
+        user = {"username": "DropBoost", "password": "pass1234", "totalPoints": 0, "pets": default_pets()}
+        game = LOLGeGame(rng=SeqRng([0.5, 0.0]), now=lambda: BOOST_TIME)
+        dropped = game.on_score_recorded(user)
+        self.assertIsNotNone(dropped)
+        self.assertEqual(dropped["element"], "water")
+
     def test_legacy_user_gets_initial_pets_and_drop(self):
         user = {"username": "DropOld", "password": "pass1234", "totalPoints": 0}
-        game = LOLGeGame(rng=SeqRng([0.01, 0.30]))
+        game = LOLGeGame(rng=SeqRng([0.01, 0.30]), now=lambda: OFF_PEAK)
         dropped = game.on_score_recorded(user)
         self.assertEqual(dropped["element"], "fire")
         self.assertEqual(dropped["location"], "warehouse")
@@ -105,7 +154,7 @@ class LolDropLogicTests(unittest.TestCase):
         for _ in range(WAREHOUSE_CAPACITY):
             add_pet(user, "water", location="warehouse")
         self.assertEqual(len(user["pets"]), 3 + WAREHOUSE_CAPACITY)
-        game = LOLGeGame(rng=SeqRng([0.01, 0.0]))
+        game = LOLGeGame(rng=SeqRng([0.01, 0.0]), now=lambda: OFF_PEAK)
         self.assertIsNone(game.on_score_recorded(user))
         self.assertEqual(len(user["pets"]), 3 + WAREHOUSE_CAPACITY)
 
@@ -133,6 +182,9 @@ class LolDropApiTests(unittest.TestCase):
         cls.thread.join(timeout=3)
         cls.tmpdir.cleanup()
 
+    def setUp(self):
+        self.set_time(OFF_PEAK)
+
     def request(self, method, path, body=None, token=None):
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(self.base + path, data=data, method=method)
@@ -157,6 +209,9 @@ class LolDropApiTests(unittest.TestCase):
 
     def set_rng(self, values):
         self.application.games.get("lol_ge")._rng = SeqRng(values)
+
+    def set_time(self, moment):
+        self.application.games.get("lol_ge")._now = lambda: moment
 
     def test_successful_completion_drop_persists_and_deduplicates(self):
         token = self.register("DropApiA")
@@ -233,6 +288,26 @@ class LolDropApiTests(unittest.TestCase):
         user = next(u for u in saved["users"] if u["username"] == "DropApiA")
         self.assertEqual(sum(1 for p in user["pets"] if p["location"] == "warehouse"), 2)
         self.assertEqual(len(user["pets"]), 5)
+
+    def test_boost_window_completion_drop_via_api(self):
+        token = self.register("DropApiBoost")
+        # 23:05 处于限时提升时段，0.5 的随机数也能触发掉落
+        self.set_time(BOOST_TIME)
+        self.set_rng([0.5, 0.0])
+        status, data = self.request("POST", "/api/score", {
+            "points": 60, "roundId": "lol-boost-1", "gameId": "lol_ge", "success": True,
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertIsNotNone(data["droppedPet"])
+        self.assertEqual(data["droppedPet"]["element"], "water")
+        self.assertEqual(data["droppedPet"]["location"], "warehouse")
+
+        # 大厅卡片元数据同步说明限时提升规则
+        status, data = self.request("GET", "/api/games", token=token)
+        self.assertEqual(status, 200, data)
+        lol_meta = next(item for item in data["games"] if item["id"] == "lol_ge")
+        self.assertIn("23:00-23:30", lol_meta["description"])
+        self.assertIn("80%", lol_meta["description"])
 
 
 if __name__ == "__main__":

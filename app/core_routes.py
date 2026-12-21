@@ -6,17 +6,20 @@
 import re
 import time
 
+from .小胖熊反作弊 import 小胖熊反作弊
 from .config import SERVICE_NAME, VERSION
 from .errors import ApiError
 from .responses import ok
 from .titles import owned_title_ids, public_title
 
 ROUND_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
-MAX_SCORE_PER_ROUND = 1_000_000
+MAX_SCORE_PAYLOAD = 1_000_000
 
 
-def register_core_routes(router, storage, sessions, games):
+def register_core_routes(router, storage, sessions, games, anti_cheat=None):
     """注册核心接口。games 为 GameRegistry，用于输出大厅游戏列表。"""
+    if anti_cheat is None:
+        anti_cheat = 小胖熊反作弊()
 
     def handle_health(_ctx):
         return ok(service=SERVICE_NAME, version=VERSION, time=int(time.time()))
@@ -28,7 +31,7 @@ def register_core_routes(router, storage, sessions, games):
         """单机子游戏（如 LOL哥真胆大）上报单局积分，同一 roundId 只计一次。"""
         body = ctx.json()
         points = body.get("points")
-        if isinstance(points, bool) or not isinstance(points, int) or points < 0 or points > MAX_SCORE_PER_ROUND:
+        if isinstance(points, bool) or not isinstance(points, int) or points < 0 or points > MAX_SCORE_PAYLOAD:
             raise ApiError(400, "INVALID_POINTS", "积分数据不合法")
 
         round_id = body.get("roundId", "")
@@ -59,6 +62,9 @@ def register_core_routes(router, storage, sessions, games):
             if round_id and sessions.round_counted(ctx.username, round_id):
                 duplicate = True
             else:
+                anti_cheat.check_score(
+                    ctx.username, points, client_ip=getattr(ctx, "client_ip", "")
+                )
                 before_titles = set(owned_title_ids(user))
                 user["totalPoints"] += points
                 if drop_hook is not None:
