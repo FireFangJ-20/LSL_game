@@ -1,7 +1,7 @@
 """在线状态相关接口：所有用户列表、心跳/游戏活动上报、离线、退出登录。
 
 接口列表（全部需要登录 + 版本校验）：
-  GET  /api/users                列出所有用户的昵称与状态（在线/离线/游戏中）
+  GET  /api/users                列出所有用户的昵称、状态（在线/离线/游戏中）与已装配称号
   POST /api/presence/heartbeat   {"gameId": "lol_ge"|"market"|""} 心跳并上报当前游戏
   POST /api/presence/offline     {} 主动标记离线（页面关闭时调用）
   POST /api/logout               {} 退出登录并使当前 token 失效
@@ -11,6 +11,7 @@ import time
 
 from .errors import ApiError
 from .responses import ok
+from .titles import public_title_for_user
 
 STATUS_INGAME = "ingame"
 STATUS_ONLINE = "online"
@@ -29,11 +30,11 @@ def register_presence_routes(router, storage, sessions, presence, games):
         now = time.time()
         with storage.lock:
             db = storage.load()
-            usernames = [user["username"] for user in db["users"]]
+            users = [(user["username"], public_title_for_user(user)) for user in db["users"]]
 
         rows = []
         counts = {STATUS_INGAME: 0, STATUS_ONLINE: 0, STATUS_OFFLINE: 0}
-        for username in usernames:
+        for username, title in users:
             if sessions.has_active(username):
                 state = presence.status(username, now)
             else:
@@ -46,6 +47,7 @@ def register_presence_routes(router, storage, sessions, presence, games):
                 "status": status,
                 "gameId": game_id,
                 "gameName": game_name,
+                "title": title,
             })
             counts[status] = counts.get(status, 0) + 1
 

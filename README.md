@@ -179,7 +179,7 @@ python3 -m unittest discover -s tests -v
 
 ## 所有用户与在线状态
 
-- 大厅账号栏新增「👥 所有用户」按钮，打开后展示所有玩家的昵称与在线状态：
+- 大厅账号栏新增「👥 所有用户」按钮，打开后展示所有玩家的昵称、已装配称号与在线状态：
   - **在线**：已登录且最近 60 秒内有活跃请求或心跳；
   - **离线**：未登录、已退出登录、页面关闭主动标记离线，或超过 60 秒无心跳；
   - **游戏中**：正在玩某个子游戏，并显示具体游戏名称（例如「游戏中 · LOL哥真胆大」「游戏中 · 八圣农贸市场大战」）。
@@ -206,7 +206,7 @@ python3 -m unittest discover -s tests -v
 
 - **积分排行榜**：展示所有玩家的名次与昵称，**不显示具体积分**；同分玩家并列同一名次。接口返回的每条记录也仅包含 `rank` 与 `username`。
 - **农贸市场排行榜**：展示所有玩家的名次、昵称、获胜场数与胜率，初始所有账号均为 0。
-- **所有用户**：查看全部玩家昵称及在线 / 离线 / 游戏中状态（含具体游戏名称）。
+- **所有用户**：查看全部玩家昵称、已装配称号及在线 / 离线 / 游戏中状态（含具体游戏名称）。
 - **技能管理**：旧版大厅技能库已移除，每只囧哥的独立技能统一在「统领C16」中管理。
 - **统领C16 / 隆昌厂房**：管理囧哥背包（6 只）与仓库（40 只），装配首发、学习技能、带进背包或放生。
 - **称号**：查看已获得 / 未获得称号并装配或卸下。
@@ -303,7 +303,7 @@ python3 -m unittest discover -s tests -v
 | POST | `/api/change-password` | 否 | `username`, `oldPassword`, `newPassword`, `confirmPassword`：修改密码 |
 | GET | `/api/me` | 是 | 获取当前登录用户 |
 | POST | `/api/logout` | 是 | `{}`：退出登录，使当前 token 失效并清除在线状态 |
-| GET | `/api/users` | 是 | 所有用户：`users: [{username, status, gameId, gameName}]`，`status` 为 `online` / `offline` / `ingame` |
+| GET | `/api/users` | 是 | 所有用户：`users: [{username, status, gameId, gameName, title}]`，`status` 为 `online` / `offline` / `ingame`，`title` 为已装配称号或 `null` |
 | POST | `/api/presence/heartbeat` | 是 | `{"gameId": "lol_ge"|"market"|"liushui_zhishang"|""}`：心跳并上报当前正在玩的游戏 |
 | POST | `/api/presence/offline` | 是 | `{}`：主动标记离线（页面关闭时调用） |
 | GET | `/api/pets` | 是 | 囧哥总览：`backpack`, `warehouse`, `pets`, `backpackCount`/`backpackCapacity(6)`, `warehouseCount`/`warehouseCapacity(40)`, `assembledPetId`, `elements`, `user` |
