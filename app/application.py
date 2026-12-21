@@ -15,6 +15,7 @@ from .presence_routes import register_presence_routes
 from .router import Router
 from .sessions import SessionStore
 from .storage import AdminStore
+from .titles import register_title_routes
 
 
 class Application:
@@ -35,6 +36,7 @@ class Application:
         register_auth_routes(self.router, self.storage, self.sessions, self.presence)
         register_core_routes(self.router, self.storage, self.sessions, self.games)
         register_pet_routes(self.router, self.storage)
+        register_title_routes(self.router, self.storage)
         register_presence_routes(self.router, self.storage, self.sessions, self.presence, self.games)
         self.games.register_routes(self.router)
 

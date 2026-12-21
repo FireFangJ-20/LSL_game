@@ -19,15 +19,25 @@ from app.http_server import create_http_server
 from app.pets import (
     BACKPACK_CAPACITY,
     DEFAULT_PET_ELEMENTS,
+    PET_LEVEL_HP,
+    PET_LEVEL_MAX,
+    PET_LEVEL_MIN,
+    PET_LEVEL_UP_COST,
     WAREHOUSE_CAPACITY,
     add_pet,
+    backpack_battle_pets,
     default_pets,
     effective_assembled_id,
+    effective_level,
     element_counters,
     element_multiplier,
     ensure_pets,
     find_pet,
     normalize_assembly,
+    normalize_pet,
+    pet_level_hp,
+    public_level_meta,
+    public_pet,
 )
 from app.skills import DEFAULT_EQUIPPED_SKILLS
 from app.storage import AdminStore
@@ -55,6 +65,7 @@ class PetModelStorageTests(unittest.TestCase):
         self.assertEqual(len({pet["id"] for pet in pets}), 3)
         for pet in pets:
             self.assertEqual(pet["location"], "backpack")
+            self.assertEqual(pet["level"], 1)
             self.assertEqual(pet["learnedSkills"], list(DEFAULT_EQUIPPED_SKILLS))
             self.assertEqual(pet["equippedSkills"], list(DEFAULT_EQUIPPED_SKILLS))
         self.assertTrue(pets[0]["assembled"])
@@ -72,6 +83,55 @@ class PetModelStorageTests(unittest.TestCase):
         self.assertFalse(element_counters("coco", "coco"))
         self.assertEqual(element_multiplier("water", "fire"), 1.4)
         self.assertEqual(element_multiplier("fire", "water"), 1.0)
+
+    def test_pet_level_hp_table_and_public_fields(self):
+        self.assertEqual(PET_LEVEL_HP, {1: 150, 2: 200, 3: 300, 4: 500})
+        self.assertEqual(PET_LEVEL_MIN, 1)
+        self.assertEqual(PET_LEVEL_MAX, 4)
+        self.assertEqual(PET_LEVEL_UP_COST, 50000)
+        for level in (1, 2, 3, 4):
+            self.assertEqual(pet_level_hp(level), {1: 150, 2: 200, 3: 300, 4: 500}[level])
+        self.assertEqual(public_level_meta(), {
+            "minLevel": 1,
+            "maxLevel": 4,
+            "levelUpCost": 50000,
+            "levels": [
+                {"level": 1, "hp": 150},
+                {"level": 2, "hp": 200},
+                {"level": 3, "hp": 300},
+                {"level": 4, "hp": 500},
+            ],
+        })
+
+        pet = default_pets()[0]
+        shown = public_pet(pet)
+        self.assertEqual(shown["level"], 1)
+        self.assertEqual(shown["levelLabel"], "1级")
+        self.assertEqual(shown["maxHp"], 150)
+        self.assertEqual(shown["nextLevel"], 2)
+        self.assertEqual(shown["nextLevelHp"], 200)
+        self.assertEqual(shown["levelUpCost"], 50000)
+        self.assertTrue(shown["canLevelUp"])
+
+        maxed = dict(pet, level=4)
+        shown_max = public_pet(maxed)
+        self.assertEqual(shown_max["level"], 4)
+        self.assertEqual(shown_max["maxHp"], 500)
+        self.assertIsNone(shown_max["nextLevel"])
+        self.assertIsNone(shown_max["nextLevelHp"])
+        self.assertEqual(shown_max["levelUpCost"], 0)
+        self.assertFalse(shown_max["canLevelUp"])
+
+        # 旧数据缺少 level 时按 1 级处理，normalize 后补齐
+        legacy = {"id": "pet_old", "element": "water", "location": "backpack", "assembled": False}
+        self.assertEqual(effective_level(legacy), 1)
+        self.assertEqual(public_pet(legacy)["maxHp"], 150)
+        normalize_pet(legacy)
+        self.assertEqual(legacy["level"], 1)
+
+        user = {"username": "u", "password": "p", "totalPoints": 0, "pets": default_pets()}
+        battle_pets = backpack_battle_pets(user)
+        self.assertEqual([p["level"] for p in battle_pets], [1, 1, 1])
 
     def test_many_same_element_pets_keep_unique_ids_and_capacity(self):
         user = {"username": "u", "password": "p", "totalPoints": 0, "pets": default_pets()}
@@ -126,6 +186,10 @@ class PetModelStorageTests(unittest.TestCase):
                 [dict(pets[0], element="electric")],
                 [dict(pets[0], location="pc")],
                 [dict(pets[0], assembled="yes")],
+                [dict(pets[0], level=0)],
+                [dict(pets[0], level=5)],
+                [dict(pets[0], level="2")],
+                [dict(pets[0], level=True)],
             ]
             for bad in bad_cases:
                 with open(path, "w", encoding="utf-8") as f:
@@ -170,14 +234,46 @@ class PetBattleEngineTests(unittest.TestCase):
         return engine, awards, snap["market"]["match"]
 
     @staticmethod
-    def pet(pet_id, element, skills=None, assembled=False):
+    def pet(pet_id, element, skills=None, assembled=False, level=4):
         return {
             "id": pet_id,
             "name": "{}囧哥".format(element),
             "element": element,
+            "level": level,
             "skills": skills or list(DEFAULT_EQUIPPED_SKILLS),
             "assembled": assembled,
         }
+
+    def test_pet_level_changes_only_hp_in_battle(self):
+        teams = {
+            "Alice": [
+                self.pet("a1", "water", ["ai_dui_le"], True, level=1),
+                self.pet("a2", "fire", ["ai_dui_le"], False, level=2),
+                self.pet("a3", "grass", ["ai_dui_le"], False, level=3),
+                self.pet("a4", "coco", ["ai_dui_le"], False, level=4),
+            ],
+            "Bob": [self.pet("b1", "fire", ["ai_dui_le"], True, level=2)],
+        }
+        engine, _, match = self.start(teams)
+        alice = match["stats"]["Alice"]
+        bob = match["stats"]["Bob"]
+        self.assertEqual((alice["hp"], alice["maxHp"], alice["level"]), (150, 150, 1))
+        self.assertEqual((bob["hp"], bob["maxHp"], bob["level"]), (200, 200, 2))
+        # 等级只改变体力，其余五项属性保持不变
+        for stat in (alice, bob):
+            self.assertEqual((stat["atk"], stat["def"], stat["spa"], stat["spd"], stat["spe"]),
+                             (80, 80, 100, 90, 100))
+        team_rows = match["team"]["Alice"]
+        self.assertEqual([(p["level"], p["maxHp"]) for p in team_rows],
+                         [(1, 150), (2, 200), (3, 300), (4, 500)])
+        self.assertEqual(match["team"]["Bob"][0]["level"], 2)
+        self.assertEqual(match["team"]["Bob"][0]["maxHp"], 200)
+        self.assertTrue(any("1级，体力 150" in item["text"] for item in match["log"]))
+        # 切换到 4 级囧哥后体力上限为 500，其他属性仍不变
+        snap = engine.switch_pet("Alice", "a4", 1001.0)
+        active = snap["market"]["match"]["stats"]["Alice"]
+        self.assertEqual((active["hp"], active["maxHp"], active["level"]), (500, 500, 4))
+        self.assertEqual(active["atk"], 80)
 
     def test_element_counter_multiplies_damage_by_1_4(self):
         teams = {
@@ -476,6 +572,78 @@ class PetApiTests(unittest.TestCase):
         status, data = self.request("GET", "/api/pets", token=token)
         self.assertEqual(data["assembledPetId"], grass)
 
+    def test_pet_level_up_independent_and_costs_50000(self):
+        token = self.register("PetLevelA")
+        status, data = self.request("GET", "/api/pets", token=token)
+        self.assertEqual(status, 200, data)
+        water, fire, _ = [p["id"] for p in data["backpack"]]
+        for pet in data["backpack"]:
+            self.assertEqual(pet["level"], 1)
+            self.assertEqual(pet["levelLabel"], "1级")
+            self.assertEqual(pet["maxHp"], 150)
+            self.assertEqual(pet["nextLevel"], 2)
+            self.assertEqual(pet["nextLevelHp"], 200)
+            self.assertEqual(pet["levelUpCost"], 50000)
+            self.assertTrue(pet["canLevelUp"])
+        self.assertEqual(data["levelMeta"]["levelUpCost"], 50000)
+        self.assertEqual(data["levelMeta"]["maxLevel"], 4)
+        self.assertEqual([item["hp"] for item in data["levelMeta"]["levels"]], [150, 200, 300, 500])
+
+        # 积分不足
+        status, data = self.request("POST", "/api/pets/level-up", {"petId": water}, token=token)
+        self.assertEqual(status, 400)
+        self.assertEqual(data["code"], "INSUFFICIENT_POINTS")
+
+        # 150000 积分可把水系囧哥从 1 级升到 4 级（每次 50000），其他囧哥等级不变
+        status, data = self.request("POST", "/api/score", {
+            "points": 150000, "roundId": "pet-level-up-1",
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        expected = [(2, 200, 3, 300, 100000), (3, 300, 4, 500, 50000), (4, 500, None, None, 0)]
+        for index, (level, hp, next_level, next_hp, points_left) in enumerate(expected):
+            status, data = self.request("POST", "/api/pets/level-up", {"petId": water}, token=token)
+            self.assertEqual(status, 200, data)
+            pet = data["pet"]
+            self.assertEqual(pet["id"], water)
+            self.assertEqual(pet["level"], level)
+            self.assertEqual(pet["maxHp"], hp)
+            self.assertEqual(pet["nextLevel"], next_level)
+            self.assertEqual(pet["nextLevelHp"], next_hp)
+            self.assertEqual(data["user"]["totalPoints"], points_left)
+            self.assertIn("升级成功", data["message"])
+            fire_pet = next(p for p in data["pets"] if p["id"] == fire)
+            self.assertEqual(fire_pet["level"], 1)
+            self.assertEqual(fire_pet["maxHp"], 150)
+        self.assertFalse(data["pet"]["canLevelUp"])
+        self.assertEqual(data["pet"]["levelUpCost"], 0)
+
+        # 已满级
+        status, data = self.request("POST", "/api/pets/level-up", {"petId": water}, token=token)
+        self.assertEqual(status, 409)
+        self.assertEqual(data["code"], "PET_MAX_LEVEL")
+
+        # 仓库中的囧哥也可以单独升级，且不与其他囧哥共享等级
+        self.request("POST", "/api/pets/move", {"petId": fire, "to": "warehouse"}, token=token)
+        status, data = self.request("POST", "/api/score", {
+            "points": 50000, "roundId": "pet-level-up-2",
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        status, data = self.request("POST", "/api/pets/level-up", {"petId": fire}, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["pet"]["level"], 2)
+        self.assertEqual(data["pet"]["maxHp"], 200)
+        self.assertEqual(data["pet"]["location"], "warehouse")
+        self.assertEqual(data["user"]["totalPoints"], 0)
+
+        # 持久化到 admin.json
+        with open(self.admin_file, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        user = next(u for u in saved["users"] if u["username"] == "PetLevelA")
+        saved_water = next(p for p in user["pets"] if p["id"] == water)
+        saved_fire = next(p for p in user["pets"] if p["id"] == fire)
+        self.assertEqual(saved_water["level"], 4)
+        self.assertEqual(saved_fire["level"], 2)
+
     def test_per_pet_independent_learning_and_equip(self):
         token = self.register("PetSkillA")
         status, data = self.request("POST", "/api/score", {
@@ -558,13 +726,17 @@ class PetApiTests(unittest.TestCase):
         self.assertEqual(match["activePet"], {"PetBattleA": a_water, "PetBattleB": b_water})
         self.assertEqual([p["element"] for p in match["team"]["PetBattleA"]], ["water", "fire", "grass"])
         self.assertEqual(match["stats"]["PetBattleA"]["element"], "water")
+        self.assertEqual(match["stats"]["PetBattleA"]["level"], 1)
+        self.assertEqual((match["stats"]["PetBattleA"]["hp"], match["stats"]["PetBattleA"]["maxHp"]), (150, 150))
+        self.assertEqual([(p["level"], p["maxHp"]) for p in match["team"]["PetBattleA"]],
+                         [(1, 150), (1, 150), (1, 150)])
 
         # 第一回合 A 先手：水打水不克制，48 伤害
         status, data = self.request("POST", "/api/market/action", {"skill": "ai_dui_le"}, token=tok_a)
         self.assertEqual(status, 200, data)
         match = data["market"]["match"]
         # 水打水不克制：普通 48，致命一击 ×1.8 为 86，两者都接受
-        self.assertIn(500 - match["stats"]["PetBattleB"]["hp"], (48, 86))
+        self.assertIn(150 - match["stats"]["PetBattleB"]["hp"], (48, 86))
         self.assertEqual(match["turn"], "PetBattleB")
 
         # B 主动切换到火系囧哥：消耗本回合行动，直接进入下一回合 A 先手
@@ -575,7 +747,8 @@ class PetApiTests(unittest.TestCase):
         match = data["market"]["match"]
         self.assertEqual(match["activePet"]["PetBattleB"], b_fire)
         self.assertEqual(match["stats"]["PetBattleB"]["element"], "fire")
-        self.assertEqual(match["stats"]["PetBattleB"]["hp"], 500)
+        self.assertEqual(match["stats"]["PetBattleB"]["hp"], 150)
+        self.assertEqual(match["stats"]["PetBattleB"]["level"], 1)
         self.assertEqual(match["round"], 2)
         self.assertEqual(match["turn"], "PetBattleA")
         self.assertIn("主动切换", match["log"][-1]["text"])
@@ -585,7 +758,7 @@ class PetApiTests(unittest.TestCase):
         self.assertEqual(status, 200, data)
         match = data["market"]["match"]
         # 水克火：普通 48×1.4→67，致命一击 67×1.8→121
-        self.assertIn(500 - match["stats"]["PetBattleB"]["hp"], (67, 121))
+        self.assertIn(150 - match["stats"]["PetBattleB"]["hp"], (67, 121))
         self.assertIn("系别克制 ×1.4", match["log"][-1]["text"])
         self.assertEqual(match["turn"], "PetBattleB")
 
@@ -606,7 +779,7 @@ class PetApiTests(unittest.TestCase):
         self.assertEqual(match["activePet"]["PetBattleB"], b_water)
         # 首发水系囧哥之前受到的 48 点伤害在切换后保留
         # 首发水系囧哥之前受伤（普通 48 或致命 86）在切换后保留
-        self.assertIn(match["stats"]["PetBattleB"]["hp"], (500 - 48, 500 - 86))
+        self.assertIn(match["stats"]["PetBattleB"]["hp"], (150 - 48, 150 - 86))
         self.assertEqual(match["stats"]["PetBattleB"]["element"], "water")
         self.assertEqual(match["turn"], "PetBattleB")  # 同回合仍可行动
         self.assertTrue(any("被动切换" in item["text"] for item in match["log"]))

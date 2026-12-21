@@ -1,0 +1,41 @@
+/* 全局基础样式：变量 / 重置 / 舞台 / 通用按钮 / 通用动画 */
+:root{
+  --ink:#f4f7ff; --muted:#9aa8ce; --dim:#6f7ca6;
+  --cyan:#6fe3ff; --blue:#4a9dff; --deep:#0b1028;
+  --pink:#ff6b8b; --amber:#ffc46b; --green:#7df0a8; --violet:#a796ff;
+  --font:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC","WenQuanYi Micro Hei",system-ui,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{margin:0;height:100%;overflow:hidden;background:#04060f;color:var(--ink);font-family:var(--font);user-select:none;-webkit-user-select:none;}
+button{font-family:var(--font);}
+#viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 35%,#121a3d 0%,#070a18 62%,#02030a 100%);}
+#stage{position:relative;flex:none;width:1280px;height:720px;transform-origin:center center;border-radius:20px;overflow:hidden;background:#10142c;box-shadow:0 34px 90px rgba(0,0,0,.7),0 0 0 1px rgba(160,190,255,.12);}
+.layer{position:absolute;inset:0;pointer-events:none;}
+.hidden{opacity:0 !important;pointer-events:none !important;visibility:hidden !important;}
+.screen{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;opacity:1;visibility:visible;transition:opacity .35s ease;}
+
+/* 通用按钮 */
+.btn{border:none;cursor:pointer;font-weight:900;letter-spacing:1px;border-radius:999px;transition:transform .12s ease,box-shadow .12s ease,filter .15s ease,background .2s ease;position:relative;overflow:hidden;}
+.btn:active{transform:translateY(4px) scale(.99);}
+.btn-primary{font-size:27px;color:#051730;padding:18px 50px 18px 42px;background:linear-gradient(135deg,#9df0ff 0%,#5cc4ff 48%,#4a93ff 100%);box-shadow:0 9px 0 #1a5da5,0 20px 40px rgba(60,160,255,.42),inset 0 2px 0 rgba(255,255,255,.55);display:inline-flex;align-items:center;gap:12px;}
+.btn-primary::after{content:'';position:absolute;top:-30%;left:-70%;width:44%;height:160%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent);transform:skewX(-22deg);animation:shine 3s ease-in-out infinite;}
+.btn-primary:hover{filter:brightness(1.07);transform:translateY(-2px);}
+.btn-primary:active{box-shadow:0 4px 0 #1a5da5,0 8px 18px rgba(60,160,255,.35);}
+.btn-primary .btn-ico{font-size:22px;display:inline-block;transform:translateY(-1px);}
+.btn-ghost{font-size:22px;color:#dbe5ff;padding:16px 40px;background:rgba(255,255,255,.055);border:1.5px solid rgba(170,195,255,.28);backdrop-filter:blur(8px);}
+.btn-ghost:hover{background:rgba(255,255,255,.12);border-color:rgba(190,215,255,.55);transform:translateY(-2px);}
+.btn-amber{background:linear-gradient(135deg,#ffe08c,#ffb35c 60%,#ff9848);color:#3a1e05;box-shadow:0 9px 0 #a45a1a,0 20px 40px rgba(255,170,80,.36),inset 0 2px 0 rgba(255,255,255,.55);font-size:25px;padding:16px 44px;display:inline-flex;align-items:center;gap:10px;}
+.btn-amber:active{box-shadow:0 4px 0 #a45a1a,0 8px 18px rgba(255,170,80,.3);}
+.btn-sm{font-size:20px;padding:13px 32px;}
+
+/* 通用动画 */
+@keyframes shine{0%,55%{left:-70%;}85%,100%{left:130%;}}
+@keyframes pulseDot{0%,100%{transform:scale(1);opacity:1;}50%{transform:scale(.65);opacity:.55;}}
+@keyframes dropFloat{0%,100%{transform:translateY(0) rotate(-4deg);}50%{transform:translateY(-11px) rotate(5deg);}}
+@keyframes cardFloat{0%,100%{transform:rotate(1.4deg) translateY(0);}50%{transform:rotate(1deg) translateY(-8px);}}
+@keyframes dripDown{0%{transform:translateY(-30px) rotate(45deg);opacity:0;}15%{opacity:.55;}80%{opacity:.45;}100%{transform:translateY(260px) rotate(45deg);opacity:0;}}
+@keyframes cardIn{0%{opacity:0;transform:translateY(26px) scale(.94);}100%{opacity:1;transform:translateY(0) scale(1);}}
+@keyframes newBestPulse{from{transform:scale(1);}to{transform:scale(1.08);}}
+@media (orientation: portrait) and (max-width: 760px){
+  #viewport::after{content:'📱 横屏游玩体验更佳';position:absolute;left:0;right:0;bottom:9%;text-align:center;font-size:14px;font-weight:700;letter-spacing:1px;color:#8ea3d2;pointer-events:none;}
+}

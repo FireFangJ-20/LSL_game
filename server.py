@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""流水啦！LSL_V0.2.5 服务端启动入口。
+"""流水啦！LSL_V0.3.0 服务端启动入口。
 
 真正的代码在 app/ 包中：
   app/application.py   组装存储、会话、路由与子游戏
   app/http_server.py   HTTP 传输与静态文件
   app/core_routes.py   版本/积分/排行榜/游戏列表等核心接口
   app/auth_routes.py   用户系统接口
-  app/skills.py        技能库（已学习/未学习/学习/携带）
+  app/pets.py          囧哥系统（隆昌厂房/统领C16）
+  app/titles.py        称号系统（获得/未获得/装配）
   app/presence_routes.py 所有用户与在线状态/心跳接口
   app/games/           各子游戏模块（LOL哥真胆大、八圣农贸市场大战、两个预留席位）
 

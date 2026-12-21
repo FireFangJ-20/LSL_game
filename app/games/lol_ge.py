@@ -13,6 +13,7 @@ import random
 
 from ..errors import ApiError
 from ..pets import add_pet, public_pet
+from ..titles import TITLE_LIU_SHUI_LA, unlock_title
 from .base import BaseGame
 
 COMPLETION_DROP_CHANCE = 0.20
@@ -60,7 +61,11 @@ class LOLGeGame(BaseGame):
         return DROP_ELEMENT_TABLE[-1][0]
 
     def on_score_recorded(self, user, db=None):
-        """通关成功时概率将一只随机系别囧哥放入隆昌厂房；返回公开囧哥信息或 None。"""
+        """通关成功时发放称号，并概率将一只随机系别囧哥放入隆昌厂房。
+
+        返回公开囧哥信息或 None；称号发放记录在 user["unlockedTitles"] 中。
+        """
+        unlock_title(user, TITLE_LIU_SHUI_LA)
         element = self.roll_drop_element()
         if element is None:
             return None

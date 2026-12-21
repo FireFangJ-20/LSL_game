@@ -4,26 +4,17 @@
       "username": "test01",
       "password": "test1234",
       "totalPoints": 0,
-      "learnedSkills": [
-        "ai_dui_le",
-        "po_jie",
-        "pao_bu",
-        "bu_shui_la"
-      ],
-      "equippedSkills": [
-        "ai_dui_le",
-        "po_jie",
-        "pao_bu",
-        "bu_shui_la"
-      ],
       "marketWins": 0,
       "marketGames": 0,
+      "unlockedTitles": [],
+      "equippedTitle": "",
       "pets": [
         {
           "id": "pet_0001",
           "element": "water",
           "location": "backpack",
           "assembled": true,
+          "level": 1,
           "learnedSkills": [
             "ai_dui_le",
             "po_jie",
@@ -42,6 +33,7 @@
           "element": "fire",
           "location": "backpack",
           "assembled": false,
+          "level": 1,
           "learnedSkills": [
             "ai_dui_le",
             "po_jie",
@@ -60,6 +52,7 @@
           "element": "grass",
           "location": "backpack",
           "assembled": false,
+          "level": 1,
           "learnedSkills": [
             "ai_dui_le",
             "po_jie",
@@ -79,26 +72,17 @@
       "username": "test02",
       "password": "test1234",
       "totalPoints": 1200,
-      "learnedSkills": [
-        "ai_dui_le",
-        "po_jie",
-        "pao_bu",
-        "bu_shui_la"
-      ],
-      "equippedSkills": [
-        "ai_dui_le",
-        "po_jie",
-        "pao_bu",
-        "bu_shui_la"
-      ],
       "marketWins": 0,
       "marketGames": 0,
+      "unlockedTitles": [],
+      "equippedTitle": "",
       "pets": [
         {
           "id": "pet_0001",
           "element": "water",
           "location": "backpack",
           "assembled": true,
+          "level": 1,
           "learnedSkills": [
             "ai_dui_le",
             "po_jie",
@@ -117,6 +101,7 @@
           "element": "fire",
           "location": "backpack",
           "assembled": false,
+          "level": 1,
           "learnedSkills": [
             "ai_dui_le",
             "po_jie",
@@ -135,6 +120,7 @@
           "element": "grass",
           "location": "backpack",
           "assembled": false,
+          "level": 1,
           "learnedSkills": [
             "ai_dui_le",
             "po_jie",
@@ -154,26 +140,17 @@
       "username": "test03",
       "password": "test1234",
       "totalPoints": 3400,
-      "learnedSkills": [
-        "ai_dui_le",
-        "po_jie",
-        "pao_bu",
-        "bu_shui_la"
-      ],
-      "equippedSkills": [
-        "ai_dui_le",
-        "po_jie",
-        "pao_bu",
-        "bu_shui_la"
-      ],
       "marketWins": 0,
       "marketGames": 0,
+      "unlockedTitles": [],
+      "equippedTitle": "",
       "pets": [
         {
           "id": "pet_0001",
           "element": "water",
           "location": "backpack",
           "assembled": true,
+          "level": 1,
           "learnedSkills": [
             "ai_dui_le",
             "po_jie",
@@ -192,6 +169,7 @@
           "element": "fire",
           "location": "backpack",
           "assembled": false,
+          "level": 1,
           "learnedSkills": [
             "ai_dui_le",
             "po_jie",
@@ -210,6 +188,7 @@
           "element": "grass",
           "location": "backpack",
           "assembled": false,
+          "level": 1,
           "learnedSkills": [
             "ai_dui_le",
             "po_jie",

@@ -1,12 +1,14 @@
-"""流水啦！LSL_V0.2.5 服务端应用包。
+"""流水啦！LSL_V0.3.0 服务端应用包。
 
 模块划分：
   config.py       核心配置与版本校验码
   errors.py       统一业务异常
   responses.py    统一成功响应格式
-  storage.py      admin.json 持久化（用户数据与技能库字段）
+  storage.py      admin.json 持久化（用户数据、称号与囧哥字段）
   sessions.py     登录会话与对局去重
-  skills.py       技能目录、技能库接口（学习/携带）
+  skills.py       技能目录与每只囧哥技能判断辅助函数
+  pets.py         囧哥系统（隆昌厂房 / 统领C16）
+  titles.py       称号系统（称号目录、获得与装配）
   presence.py     在线状态与当前游戏追踪
   presence_routes.py  所有用户列表、心跳/离线/退出登录接口
   router.py       HTTP 路由、版本校验与登录鉴权

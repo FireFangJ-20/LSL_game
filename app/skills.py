@@ -220,13 +220,13 @@ DEFAULT_EQUIPPED_SKILLS = DEFAULT_LEARNED_SKILLS
 MAX_EQUIPPED_SKILLS = 4
 
 
-def effective_learned_skills(user):
-    """返回用户已学习的技能 id（按目录顺序），只保留连续的解锁前缀。
+def effective_learned_skills(pet):
+    """返回一只囧哥已学习的技能 id（按目录顺序），只保留连续的解锁前缀。
 
     兼容没有 learnedSkills 或保存了旧版本技能 id 的数据：始终包含默认前 4 个技能；
     新技能必须按目录顺序依次学习，出现断层时忽略断层之后的技能。
     """
-    raw = user.get("learnedSkills")
+    raw = pet.get("learnedSkills")
     known = set(DEFAULT_LEARNED_SKILLS)
     if isinstance(raw, list):
         for skill_id in raw:
@@ -242,11 +242,11 @@ def effective_learned_skills(user):
     return learned
 
 
-def effective_equipped_skills(user):
-    """返回用户当前携带的技能 id（最多 4 个），保证至少携带 1 个可用技能。"""
-    learned = effective_learned_skills(user)
+def effective_equipped_skills(pet):
+    """返回一只囧哥当前携带的技能 id（最多 4 个），保证至少携带 1 个可用技能。"""
+    learned = effective_learned_skills(pet)
     learned_set = set(learned)
-    raw = user.get("equippedSkills")
+    raw = pet.get("equippedSkills")
     equipped = []
     if isinstance(raw, list):
         for skill_id in raw:

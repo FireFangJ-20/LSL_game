@@ -1,0 +1,52 @@
+/* 称号系统：称号徽章（排行榜 / 对战房间 / 大厅）与称号弹窗 */
+.title-badge{display:inline-flex;align-items:center;gap:2px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:900;line-height:1.35;letter-spacing:.2px;white-space:nowrap;flex:none;color:#c7f4ff;background:linear-gradient(135deg,rgba(111,227,255,.18),rgba(74,140,255,.12));border:1px solid rgba(111,227,255,.46);box-shadow:0 0 12px rgba(80,190,255,.14);}
+.title-badge.title-theme-water{color:#c7f4ff;background:linear-gradient(135deg,rgba(111,227,255,.2),rgba(74,140,255,.13));border-color:rgba(111,227,255,.48);}
+.title-badge.title-theme-pet{color:#ffe7b8;background:linear-gradient(135deg,rgba(255,214,120,.2),rgba(255,150,90,.12));border-color:rgba(255,214,120,.5);box-shadow:0 0 12px rgba(255,180,90,.15);}
+
+.account-title{flex:none;display:inline-flex;align-items:center;}
+.account-title.hidden{display:none !important;}
+.account-title .title-badge{font-size:10.5px;padding:1px 7px;}
+.account-btn-title{background:linear-gradient(135deg,rgba(255,224,140,.16),rgba(185,168,255,.14));border-color:rgba(255,214,140,.42);color:#ffe8b8;}
+.account-btn-title:hover{background:linear-gradient(135deg,rgba(255,224,140,.28),rgba(185,168,255,.22));border-color:rgba(255,224,160,.72);color:#fff5d8;}
+
+#titleModal.hidden{display:none !important;}
+.title-card{position:relative;width:760px;max-height:630px;display:flex;flex-direction:column;background:linear-gradient(180deg,rgba(24,24,60,.985),rgba(10,12,32,.99));border:1px solid rgba(255,214,140,.4);border-radius:28px;padding:22px 26px 18px;box-shadow:0 34px 90px rgba(0,0,0,.66),0 0 60px rgba(255,180,90,.12),inset 0 1px 0 rgba(255,255,255,.09);animation:cardIn .36s cubic-bezier(.18,1.25,.3,1) both;}
+.title-head{display:flex;align-items:center;gap:13px;padding-right:38px;flex:none;}
+.title-head-emoji{font-size:38px;line-height:1;filter:drop-shadow(0 4px 10px rgba(0,0,0,.4));}
+.title-head > div:nth-child(2){flex:1;min-width:0;}
+.title-head h2{margin:0;font-size:25px;font-weight:900;letter-spacing:1.4px;color:#fff2d4;}
+.title-head p{margin:4px 0 0;font-size:12px;font-weight:700;color:#9fb0d8;letter-spacing:.3px;}
+.title-equipped-pill{flex:none;align-self:center;padding:7px 13px;border-radius:999px;font-size:12.5px;font-weight:800;color:#c4d3f5;background:rgba(255,196,107,.1);border:1px solid rgba(255,196,107,.3);white-space:nowrap;max-width:230px;overflow:hidden;text-overflow:ellipsis;}
+.title-equipped-pill b{color:#ffe08c;margin-left:3px;}
+.title-tabs{display:flex;gap:9px;margin-top:12px;flex:none;}
+.title-tab{border:1px solid rgba(160,190,255,.2);background:rgba(255,255,255,.045);color:#b7c5e6;font-size:13px;font-weight:900;padding:7px 15px;border-radius:999px;cursor:pointer;transition:background .16s,border-color .16s,color .16s;letter-spacing:.3px;font-family:var(--font);}
+.title-tab:hover{background:rgba(255,255,255,.1);color:#fff;}
+.title-tab.active{background:linear-gradient(135deg,rgba(255,224,140,.24),rgba(255,179,92,.16));border-color:rgba(255,208,130,.58);color:#fff0c8;}
+.title-tab span{display:inline-block;margin-left:4px;font-size:11.5px;color:#9fb0d8;}
+.title-tab.active span{color:#ffe6aa;}
+.title-msg{min-height:19px;margin-top:6px;font-size:12.5px;font-weight:800;color:#9fb0d8;flex:none;}
+.title-msg.success{color:#8df3b1;}
+.title-msg.error{color:#ffb3c2;}
+.title-list{flex:1;min-height:180px;max-height:420px;margin-top:4px;overflow-y:auto;display:flex;flex-direction:column;gap:9px;padding-right:4px;}
+.title-list::-webkit-scrollbar{width:6px;}
+.title-list::-webkit-scrollbar-thumb{background:rgba(160,190,255,.25);border-radius:999px;}
+.title-item{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:linear-gradient(90deg,rgba(255,224,140,.08),rgba(255,255,255,.035));border:1px solid rgba(255,214,140,.24);flex:none;transition:border-color .16s,background .16s;}
+.title-item.equipped{border-color:rgba(255,214,120,.62);box-shadow:0 0 0 2px rgba(255,214,120,.1) inset;}
+.title-item.locked{background:rgba(255,255,255,.028);border-style:dashed;border-color:rgba(160,190,255,.2);}
+.title-item-emoji{width:46px;height:46px;flex:none;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:23px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);}
+.title-item.locked .title-item-emoji{filter:grayscale(.65);opacity:.65;}
+.title-item-main{flex:1;min-width:0;}
+.title-item-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+.title-item-head b{font-size:17px;font-weight:900;color:#f4f8ff;letter-spacing:.4px;}
+.title-item.locked .title-item-head b{color:#b6c3e2;}
+.title-state{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:900;white-space:nowrap;}
+.title-state.owned{color:#8df3b1;background:rgba(125,240,168,.14);border:1px solid rgba(125,240,168,.38);}
+.title-state.equipped{color:#3a2504;background:linear-gradient(135deg,#ffe08c,#ffb35c);border:1px solid rgba(255,214,110,.5);}
+.title-state.locked{color:#9aa8ce;background:rgba(255,255,255,.05);border:1px solid rgba(160,190,255,.18);}
+.title-item-desc{margin-top:3px;font-size:12px;line-height:1.45;font-weight:700;color:#9fb0d8;}
+.title-action-btn{flex:none;min-width:72px;border-radius:999px;font-size:12px;font-weight:900;padding:7px 14px;cursor:pointer;letter-spacing:.3px;white-space:nowrap;font-family:var(--font);color:#c4d3f5;background:rgba(255,255,255,.055);border:1px solid rgba(160,190,255,.24);transition:background .15s,border-color .15s,filter .15s,transform .1s;}
+.title-action-btn.equip{color:#3a1e05;background:linear-gradient(135deg,#ffe08c,#ffb35c 60%,#ff9848);border:none;box-shadow:0 3px 0 #a45a1a;}
+.title-action-btn:not(:disabled):hover{filter:brightness(1.07);transform:translateY(-1px);}
+.title-action-btn:disabled{opacity:.48;cursor:not-allowed;filter:saturate(.6);transform:none;box-shadow:none;}
+.title-empty{padding:42px 12px;text-align:center;font-size:13.5px;font-weight:700;color:#8ea3d2;}
+.title-foot{margin-top:11px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;font-weight:700;color:#7f90bc;padding-top:10px;border-top:1px dashed rgba(150,180,255,.18);}

@@ -1,4 +1,4 @@
-"""admin.json 存储兼容性单元测试（技能字段可选、旧数据可读）。"""
+"""admin.json 存储兼容性单元测试（旧版账号级技能字段已移除）。"""
 
 import json
 import os
@@ -12,7 +12,7 @@ from app.errors import DataFileError
 from app.storage import AdminStore
 
 
-class StorageSkillFieldTests(unittest.TestCase):
+class StorageLegacySkillFieldTests(unittest.TestCase):
     def write_db(self, directory, data):
         path = os.path.join(directory, "admin.json")
         with open(path, "w", encoding="utf-8") as f:
@@ -29,10 +29,10 @@ class StorageSkillFieldTests(unittest.TestCase):
                 {"username": "old", "password": "pass1234", "totalPoints": 10},
             ])
 
-    def test_skill_fields_roundtrip(self):
+    def test_legacy_account_skill_fields_are_dropped(self):
         with tempfile.TemporaryDirectory() as d:
             path = self.write_db(d, {"users": [{
-                "username": "new",
+                "username": "legacy",
                 "password": "pass1234",
                 "totalPoints": 0,
                 "learnedSkills": ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la", "tu_ran_hao_qi"],
@@ -41,22 +41,25 @@ class StorageSkillFieldTests(unittest.TestCase):
             store = AdminStore(path)
             db = store.load()
             user = db["users"][0]
-            self.assertEqual(user["learnedSkills"], ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la", "tu_ran_hao_qi"])
-            self.assertEqual(user["equippedSkills"], ["ai_dui_le", "tu_ran_hao_qi"])
+            self.assertNotIn("learnedSkills", user)
+            self.assertNotIn("equippedSkills", user)
             store.save(db)
             self.assertEqual(store.load(), db)
 
-    def test_invalid_skill_fields_rejected(self):
+    def test_legacy_invalid_account_skill_fields_are_ignored(self):
         with tempfile.TemporaryDirectory() as d:
             for bad in ("not-a-list", [1, 2], [""]):
                 path = self.write_db(d, {"users": [{
-                    "username": "bad",
+                    "username": "legacy",
                     "password": "pass1234",
                     "totalPoints": 0,
                     "learnedSkills": bad,
+                    "equippedSkills": bad,
                 }]})
-                with self.assertRaises(DataFileError):
-                    AdminStore(path).load()
+                db = AdminStore(path).load()
+                self.assertEqual(db["users"][0], {
+                    "username": "legacy", "password": "pass1234", "totalPoints": 0,
+                })
 
 
 class MarketStatsStorageTests(unittest.TestCase):
@@ -78,7 +81,7 @@ class MarketStatsStorageTests(unittest.TestCase):
             for row in board:
                 self.assertEqual((row["wins"], row["games"], row["winRate"]), (0, 0, 0.0))
                 self.assertEqual(row["rank"], 1)
-                self.assertEqual(set(row.keys()), {"rank", "username", "wins", "games", "winRate"})
+                self.assertEqual(set(row.keys()), {"rank", "username", "wins", "games", "winRate", "title"})
 
     def test_record_market_result_and_ranking(self):
         with tempfile.TemporaryDirectory() as d:

@@ -570,6 +570,15 @@
       '<span>已放入 🏭 隆昌厂房（' + escHtml(elem) + '囧哥）</span>';
     ui.winDrop.classList.remove('hidden');
   }
+  function showWinTitles(titles){
+    if(!ui.winDrop || !titles || !titles.length) return;
+    const items = titles.map(function(title){
+      return '<span class="drop-title">🏷️ 获得称号 <b>' + escHtml(title.name || '') + '</b></span>';
+    }).join('');
+    if(!ui.winDrop.innerHTML) ui.winDrop.innerHTML = '';
+    ui.winDrop.innerHTML += items;
+    ui.winDrop.classList.remove('hidden');
+  }
   async function sendRoundScore(kind){
     const roundId = state.roundId;
     const points = state.roundScore;
@@ -598,6 +607,13 @@
         const dropped = data.droppedPet;
         message += ' · 掉落【' + (dropped.fullName || '囧哥') + '】已放入隆昌厂房！';
         showWinDrop(dropped);
+      }
+      if(kind === 'win' && Array.isArray(data.unlockedTitles) && data.unlockedTitles.length){
+        const names = data.unlockedTitles.map(function(t){ return t && t.name ? t.name : ''; }).filter(Boolean);
+        if(names.length){
+          message += ' · 获得称号【' + names.join('】、【') + '】';
+          showWinTitles(data.unlockedTitles);
+        }
       }
       state.sync = { status: 'ok', message: message, retryLabel: '', expired: false };
       updateSyncDisplay(kind);

@@ -9,6 +9,7 @@ import time
 from .config import SERVICE_NAME, VERSION
 from .errors import ApiError
 from .responses import ok
+from .titles import owned_title_ids, public_title
 
 ROUND_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 MAX_SCORE_PER_ROUND = 1_000_000
@@ -49,6 +50,7 @@ def register_core_routes(router, storage, sessions, games):
 
         duplicate = False
         extra_reward = None
+        unlocked_titles = []
         with storage.lock:
             db = storage.load()
             user = storage.find_user(db, ctx.username)
@@ -57,9 +59,15 @@ def register_core_routes(router, storage, sessions, games):
             if round_id and sessions.round_counted(ctx.username, round_id):
                 duplicate = True
             else:
+                before_titles = set(owned_title_ids(user))
                 user["totalPoints"] += points
                 if drop_hook is not None:
                     extra_reward = drop_hook(user, db)
+                unlocked_titles = [
+                    public_title(title_id)
+                    for title_id in owned_title_ids(user)
+                    if title_id not in before_titles
+                ]
                 storage.save(db)
                 if round_id:
                     sessions.mark_round(ctx.username, round_id)
@@ -70,6 +78,7 @@ def register_core_routes(router, storage, sessions, games):
             added=0 if duplicate else points,
             user=user_data,
             droppedPet=extra_reward if not duplicate else None,
+            unlockedTitles=unlocked_titles if not duplicate else [],
         )
 
     def handle_leaderboard(_ctx):
