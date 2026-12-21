@@ -2362,7 +2362,7 @@
           <div class="stat"><span>最高连击</span><b id="winCombo">x0</b></div>
         </div>
         <div class="res-best">🏆 历史最高分 <b id="winBest">0</b> <span class="new-best hidden" id="winNewBest">新纪录！</span></div>
-        <div class="res-drop-tip">🎁 成功通关有 20% 概率掉落一只随机系别囧哥，直接进入 🏭 隆昌厂房</div>
+        <div class="res-drop-tip">🎁 成功通关有 20% 概率掉落一只随机系别囧哥，直接进入 🏭 隆昌厂房；每天 23:00-23:30 限时提升至 80%</div>
         <div class="res-drop hidden" id="winDrop"></div>
         <div class="res-sync" id="winSync"><span class="sync-ico">🏅</span><span id="winSyncText"></span><button type="button" class="sync-retry hidden" id="winSyncRetry">重试</button></div>
         <div class="res-actions">

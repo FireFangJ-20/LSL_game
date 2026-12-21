@@ -163,7 +163,8 @@ class GameRequestHandler(BaseHTTPRequestHandler):
     def _handle_api(self, method, path, query, raw_body):
         try:
             status, payload = self.server.application.router.dispatch(
-                method, path, query=query, headers=self.headers, raw_body=raw_body
+                method, path, query=query, headers=self.headers, raw_body=raw_body,
+                client_ip=self.client_address[0] if self.client_address else "",
             )
         except ApiError as exc:
             payload = {"ok": False, "code": exc.code, "message": exc.message}

@@ -24,7 +24,12 @@
 
 from .errors import ApiError
 from .responses import ok
-from .titles import TITLE_JIONG_GE_HE_NI_WAN, unlock_title
+from .titles import (
+    TITLE_JIONG_GE_HE_NI_WAN,
+    TITLE_KE_KE_XI_LI_DE_JIONG,
+    TITLE_TONG_LING_KUAI_PAO,
+    unlock_title,
+)
 from .skills import (
     DEFAULT_EQUIPPED_SKILLS,
     DEFAULT_LEARNED_SKILLS,
@@ -278,6 +283,20 @@ def count_location(user, location):
     return sum(1 for pet in (user.get("pets") or []) if pet.get("location") == location)
 
 
+def sync_pet_titles(user):
+    """按当前囧哥状态补发条件型称号；返回 True 表示有新称号发放。"""
+    if not isinstance(user, dict) or not isinstance(user.get("pets"), list):
+        return False
+    changed = False
+    if any(isinstance(pet, dict) and pet.get("element") == "coco" for pet in user["pets"]):
+        if unlock_title(user, TITLE_KE_KE_XI_LI_DE_JIONG):
+            changed = True
+    if count_location(user, BACKPACK_LOCATION) >= BACKPACK_CAPACITY:
+        if unlock_title(user, TITLE_TONG_LING_KUAI_PAO):
+            changed = True
+    return changed
+
+
 def add_pet(user, element, location=WAREHOUSE_LOCATION, level=PET_LEVEL_MIN):
     """服务端内部/测试用：为用户新增一只囧哥并返回它（校验系别、容量与等级）。"""
     if element not in ELEMENT_INFO:
@@ -292,6 +311,7 @@ def add_pet(user, element, location=WAREHOUSE_LOCATION, level=PET_LEVEL_MIN):
     pet = make_pet(_allocate_pet_id(user), element, location=location, level=level)
     user["pets"].append(pet)
     unlock_title(user, TITLE_JIONG_GE_HE_NI_WAN)
+    sync_pet_titles(user)
     normalize_assembly(user)
     return pet
 
@@ -417,11 +437,12 @@ def register_pet_routes(router, storage):
             with storage.lock:
                 db = storage.load()
                 user = _require_user(db, ctx.username)
-                if ensure_pets(user):
-                    normalize_assembly(user)
+                changed = ensure_pets(user)
+                normalize_assembly(user)
+                if sync_pet_titles(user):
+                    changed = True
+                if changed:
                     storage.save(db)
-                else:
-                    normalize_assembly(user)
                 fields = overview_fields(storage, user)
             if message:
                 fields["message"] = message
@@ -447,8 +468,11 @@ def register_pet_routes(router, storage):
         with storage.lock:
             db = storage.load()
             user = _require_user(db, ctx.username)
-            if ensure_pets(user):
-                normalize_assembly(user)
+            changed = ensure_pets(user)
+            normalize_assembly(user)
+            if sync_pet_titles(user):
+                changed = True
+            if changed:
                 storage.save(db)
             pet = find_pet(user, pet_id)
             if pet is None:
@@ -494,6 +518,7 @@ def register_pet_routes(router, storage):
                 pet["assembled"] = False
             normalize_pet(pet)
             normalize_assembly(user)
+            sync_pet_titles(user)
             storage.save(db)
             message = "已带进统领C16" if target == BACKPACK_LOCATION else "已放回隆昌厂房"
             payload = detail_payload(storage, user, pet, message=message)
@@ -513,6 +538,7 @@ def register_pet_routes(router, storage):
                 other["assembled"] = other is pet
             normalize_pet(pet)
             normalize_assembly(user)
+            sync_pet_titles(user)
             storage.save(db)
             payload = detail_payload(storage, user, pet, message="已装配为当前首发囧哥")
         return ok(**payload)
@@ -529,6 +555,7 @@ def register_pet_routes(router, storage):
             released_id = pet["id"]
             user["pets"].remove(pet)
             normalize_assembly(user)
+            sync_pet_titles(user)
             storage.save(db)
             fields = overview_fields(storage, user)
             fields["releasedPetId"] = released_id
@@ -576,6 +603,7 @@ def register_pet_routes(router, storage):
             pet["learnedSkills"] = [sid for sid in SKILL_ORDER if sid in learned_set]
             pet["equippedSkills"] = effective_equipped_skills(pet)
             normalize_pet(pet)
+            sync_pet_titles(user)
             assembled_id = effective_assembled_id(user)
             if pet.get("id") == assembled_id:
                 storage.save(db)
@@ -620,6 +648,7 @@ def register_pet_routes(router, storage):
             pet["learnedSkills"] = learned
             pet["equippedSkills"] = normalized
             normalize_pet(pet)
+            sync_pet_titles(user)
             assembled_id = effective_assembled_id(user)
             if pet.get("id") == assembled_id:
                 storage.save(db)
@@ -647,6 +676,7 @@ def register_pet_routes(router, storage):
             user["totalPoints"] -= cost
             pet["level"] = level + 1
             normalize_pet(pet)
+            sync_pet_titles(user)
             storage.save(db)
             payload = detail_payload(
                 storage, user, pet,
@@ -660,11 +690,12 @@ def register_pet_routes(router, storage):
         with storage.lock:
             db = storage.load()
             user = _require_user(db, ctx.username)
-            if ensure_pets(user):
-                normalize_assembly(user)
+            changed = ensure_pets(user)
+            normalize_assembly(user)
+            if sync_pet_titles(user):
+                changed = True
+            if changed:
                 storage.save(db)
-            else:
-                normalize_assembly(user)
             fields = overview_fields(storage, user)
         return ok(
             backpack=fields["backpack"],
@@ -680,11 +711,12 @@ def register_pet_routes(router, storage):
         with storage.lock:
             db = storage.load()
             user = _require_user(db, ctx.username)
-            if ensure_pets(user):
-                normalize_assembly(user)
+            changed = ensure_pets(user)
+            normalize_assembly(user)
+            if sync_pet_titles(user):
+                changed = True
+            if changed:
                 storage.save(db)
-            else:
-                normalize_assembly(user)
             fields = overview_fields(storage, user)
         return ok(
             warehouse=fields["warehouse"],

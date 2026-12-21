@@ -43,7 +43,7 @@ class MarketGame(BaseGame):
         "theme": "warm",
     }
 
-    def __init__(self, storage, rng=None):
+    def __init__(self, storage, rng=None, anti_cheat=None):
         # 通过构造函数显式注入依赖：积分入账 + 随机源 + 技能库读取 + 对局结果记录
         self.storage = storage
 
@@ -69,6 +69,7 @@ class MarketGame(BaseGame):
             pets_for=pets_for,
             record_result=storage.record_market_result,
             title_for=title_for,
+            reward_guard=anti_cheat.allow_market_reward if anti_cheat is not None else None,
         )
 
     def register_routes(self, router):
