@@ -9,6 +9,7 @@ admin.json 结构：
     "marketGames": int,             # 可选；农贸市场总对局场数（含胜/负）
     "unlockedTitles": [str],        # 可选；已获得的称号 id 列表
     "equippedTitle": str,           # 可选；当前装配的称号 id，空字符串表示未装配
+    "liushuiClearedStages": [str],  # 可选；流水之殇已通关的关卡 id 列表
     "pets": [                       # 可选；旧数据缺失时按默认水火草三只初始化
       {"id": str, "element": "water|fire|grass|coco", "location": "backpack|warehouse",
        "assembled": bool, "level": int, "learnedSkills": [str], "equippedSkills": [str]}
@@ -104,6 +105,20 @@ class AdminStore:
                     if equipped not in normalized.get("unlockedTitles", []):
                         raise DataFileError("用户 {} 装配了尚未获得的称号 {}".format(username, equipped))
                 normalized["equippedTitle"] = equipped
+            if "liushuiClearedStages" in item:
+                stages = item.get("liushuiClearedStages")
+                if not isinstance(stages, list):
+                    raise DataFileError("用户 {} 的 liushuiClearedStages 应为数组".format(username))
+                normalized_stages = []
+                seen_stages = set()
+                for stage_id in stages:
+                    if not isinstance(stage_id, str) or not stage_id:
+                        raise DataFileError("用户 {} 存在不合法的流水之殇关卡 id".format(username))
+                    if stage_id in seen_stages:
+                        raise DataFileError("用户 {} 存在重复的流水之殇关卡 id {}".format(username, stage_id))
+                    seen_stages.add(stage_id)
+                    normalized_stages.append(stage_id)
+                normalized["liushuiClearedStages"] = normalized_stages
             if "pets" in item:
                 pets = item.get("pets")
                 if not isinstance(pets, list):

@@ -13,6 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from app import create_application, config
+from app.errors import DataFileError
 from app.games.liushui_zhishang import (
     BOSS_STAT_KEYS,
     STAGES,
@@ -35,6 +36,9 @@ from app.games.liushui_zhishang_battle import (
 )
 from app.skills import DEFAULT_EQUIPPED_SKILLS
 from app.http_server import create_http_server
+from app.pets import default_pets, make_pet
+from app.storage import AdminStore
+from app.titles import TITLE_ZOU_CHU_CHU_ZU_WU
 
 EXPECTED_STAGE_NAMES = [
     "突破出租屋",
@@ -46,6 +50,14 @@ EXPECTED_STAGE_NAMES = [
     "冷战之剑",
     "哈工谜团",
 ]
+
+
+class FixedRng:
+    def __init__(self, value=0.99):
+        self.value = value
+
+    def random(self):
+        return self.value
 
 
 class LiuShuiZhiShangStageDataTests(unittest.TestCase):
@@ -71,7 +83,12 @@ class LiuShuiZhiShangStageDataTests(unittest.TestCase):
             summary["dialogueCount"],
             len(background_lines(STAGES[0])) + len(STAGES[0]["dialogues"]),
         )
-        self.assertTrue(summary["battleReserved"])
+        self.assertFalse(summary["battleReserved"])
+        self.assertTrue(summary["implemented"])
+        self.assertEqual(summary["status"], "available")
+        self.assertTrue(public_stage_summary(STAGES[1])["battleReserved"])
+        self.assertFalse(public_stage_summary(STAGES[1])["implemented"])
+        self.assertEqual(public_stage_summary(STAGES[1])["status"], "coming_soon")
         detail = public_stage_detail(STAGES[4])
         self.assertEqual(detail["name"], "再战水流音")
         self.assertEqual(len(detail["dialogues"]), len(STAGES[4]["dialogues"]))
@@ -315,6 +332,32 @@ class BossBattleLogicTests(unittest.TestCase):
         self.assertEqual(snap["boss"]["maxHp"], 1800)
 
 
+class LiuShuiProgressStorageTests(unittest.TestCase):
+    def test_cleared_stages_storage_roundtrip_and_validation(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "admin.json")
+            data = {"users": [{
+                "username": "keeper", "password": "pass1234", "totalPoints": 0,
+                "liushuiClearedStages": ["stage_01"],
+            }]}
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+            store = AdminStore(path)
+            loaded = store.load()
+            self.assertEqual(loaded["users"][0]["liushuiClearedStages"], ["stage_01"])
+            store.save(loaded)
+            self.assertEqual(store.load(), loaded)
+
+            for bad in ("not-a-list", [1], [""], ["stage_01", "stage_01"]):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({"users": [{
+                        "username": "bad", "password": "pass1234", "totalPoints": 0,
+                        "liushuiClearedStages": bad,
+                    }]}, f, ensure_ascii=False)
+                with self.assertRaises(DataFileError):
+                    AdminStore(path).load()
+
+
 class LiuShuiZhiShangApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -361,6 +404,20 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         self.assertEqual(status, 201, data)
         return data["token"]
 
+    def set_cleared(self, username, stages):
+        with self.application.storage.lock:
+            db = self.application.storage.load()
+            user = self.application.storage.find_user(db, username)
+            user["liushuiClearedStages"] = list(stages)
+            self.application.storage.save(db)
+
+    def set_team(self, username, pets):
+        with self.application.storage.lock:
+            db = self.application.storage.load()
+            user = self.application.storage.find_user(db, username)
+            user["pets"] = pets
+            self.application.storage.save(db)
+
     def test_stages_endpoint_requires_login_and_returns_ordered_stages(self):
         status, data = self.request("GET", "/api/liushui_zhishang/stages")
         self.assertEqual(status, 401)
@@ -378,32 +435,45 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         for stage in data["stages"]:
             self.assertNotIn("dialogues", stage)
             self.assertGreater(stage["dialogueCount"], 0)
-            self.assertTrue(stage["battleReserved"])
         first = data["stages"][0]
+        self.assertTrue(first["unlocked"])
+        self.assertFalse(first["cleared"])
+        self.assertEqual(first["status"], "available")
+        self.assertFalse(first["battleReserved"])
         self.assertEqual(first["bossCount"], 1)
         self.assertEqual(first["bossNames"], ["乐山哥"])
+        # 未通关第一关时，后续关卡全部锁定
+        for stage in data["stages"][1:]:
+            self.assertFalse(stage["unlocked"])
+            self.assertFalse(stage["cleared"])
+            self.assertEqual(stage["status"], "coming_soon")
+            self.assertTrue(stage["battleReserved"])
+        self.assertEqual(data["progress"], {
+            "clearedStages": [],
+            "unlockedStages": ["stage_01"],
+        })
         self.assertEqual(public_stage_summary(STAGES[1])["bossCount"], 0)
 
-    def test_stage_detail_includes_background_dialogues(self):
+    def test_stage_detail_locked_and_first_stage_script(self):
         token = self.register("LiushuiB")
+        # 未通关第一关时不能查看后续关卡
         status, data = self.request("GET", "/api/liushui_zhishang/stage?stageId=stage_05", token=token)
-        self.assertEqual(status, 200, data)
-        stage = data["stage"]
-        self.assertEqual(stage["id"], "stage_05")
-        self.assertEqual(stage["name"], "再战水流音")
-        self.assertEqual(
-            len(background_lines(STAGES[4])) + len(stage["dialogues"]),
-            stage["dialogueCount"],
-        )
-        for line in stage["dialogues"]:
-            self.assertTrue(line["speaker"])
-            self.assertTrue(line["text"])
-            self.assertIn(line["role"], ("narrator", "ally", "boss"))
+        self.assertEqual(status, 403, data)
+        self.assertEqual(data["code"], "STAGE_LOCKED")
+        self.assertIn("仙贝的试炼", data["message"])
+        status, data = self.request("GET", "/api/liushui_zhishang/stage?stageId=stage_02", token=token)
+        self.assertEqual(status, 403, data)
+        self.assertEqual(data["code"], "STAGE_LOCKED")
+        self.assertIn("突破出租屋", data["message"])
 
         # 第一关详情返回完整脚本：关卡背景 + 对话 + A/B 分支对话 + 战后对话
         status, data = self.request("GET", "/api/liushui_zhishang/stage?stageId=stage_01", token=token)
         self.assertEqual(status, 200, data)
         first = data["stage"]
+        self.assertTrue(first["unlocked"])
+        self.assertFalse(first["cleared"])
+        self.assertEqual(first["status"], "available")
+        self.assertTrue(first["implemented"])
         self.assertEqual(first["name"], "突破出租屋")
         self.assertIn("火锅集已经多年没回消息了", first["background"])
         self.assertEqual(len(first["dialogues"]), 8)
@@ -434,23 +504,41 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertEqual(data["code"], "STAGE_NOT_FOUND")
 
-    def test_battle_start_endpoint_is_reserved_placeholder(self):
+    def test_locked_and_coming_soon_stage_guards(self):
         token = self.register("LiushuiC")
+        # 初始只有第一关解锁，后续关卡锁定
         status, data = self.request("POST", "/api/liushui_zhishang/battle/start", {
             "stageId": "stage_08",
         }, token=token)
+        self.assertEqual(status, 403, data)
+        self.assertEqual(data["code"], "STAGE_LOCKED")
+        self.assertIn("冷战之剑", data["message"])
+
+        # 模拟已通关第一关：第二关解锁但尚未开发，只提示敬请期待
+        self.set_cleared("LiushuiC", ["stage_01"])
+        status, data = self.request("GET", "/api/liushui_zhishang/stages", token=token)
         self.assertEqual(status, 200, data)
-        self.assertEqual(data["stage"]["name"], "哈工谜团")
-        battle = data["battle"]
-        self.assertEqual(battle["stageId"], "stage_08")
-        self.assertEqual(battle["status"], "reserved")
-        self.assertFalse(battle["ready"])
-        self.assertIsNone(battle["battleId"])
-        self.assertIsNone(battle["turn"])
-        self.assertEqual(battle["bossCount"], 0)
-        self.assertEqual(battle["bossNames"], [])
-        self.assertIn("哈工谜团", battle["message"])
-        self.assertEqual(data["message"], battle["message"])
+        stages = {item["id"]: item for item in data["stages"]}
+        self.assertTrue(stages["stage_01"]["cleared"])
+        self.assertTrue(stages["stage_02"]["unlocked"])
+        self.assertFalse(stages["stage_02"]["cleared"])
+        self.assertEqual(stages["stage_02"]["status"], "coming_soon")
+        self.assertFalse(stages["stage_03"]["unlocked"])
+        self.assertEqual(data["progress"]["clearedStages"], ["stage_01"])
+        self.assertEqual(data["progress"]["unlockedStages"], ["stage_01", "stage_02"])
+
+        status, data = self.request("GET", "/api/liushui_zhishang/stage?stageId=stage_02", token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["stage"]["status"], "coming_soon")
+        self.assertFalse(data["stage"]["implemented"])
+        self.assertTrue(data["stage"]["unlocked"])
+
+        status, data = self.request("POST", "/api/liushui_zhishang/battle/start", {
+            "stageId": "stage_02",
+        }, token=token)
+        self.assertEqual(status, 409, data)
+        self.assertEqual(data["code"], "STAGE_COMING_SOON")
+        self.assertIn("敬请期待", data["message"])
 
         status, data = self.request("POST", "/api/liushui_zhishang/battle/start", {}, token=token)
         self.assertEqual(status, 400)
@@ -460,6 +548,145 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         }, token=token)
         self.assertEqual(status, 404)
         self.assertEqual(data["code"], "STAGE_NOT_FOUND")
+
+    def test_clear_stage_one_unlocks_next_stage_and_awards_title(self):
+        token = self.register("LiushuiClear")
+        # 使用 4 只 1 级水系初始技能囧哥作为基准队伍
+        team = [
+            make_pet("pet_0001", "water", location="backpack", assembled=True),
+            make_pet("pet_0002", "water", location="backpack"),
+            make_pet("pet_0003", "water", location="backpack"),
+            make_pet("pet_0004", "water", location="backpack"),
+        ]
+        self.set_team("LiushuiClear", team)
+        game = self.application.games.get("liushui_zhishang")
+        game._rng = FixedRng(0.99)  # 不触发致命一击，保证推演结果可复现
+
+        status, data = self.request("POST", "/api/liushui_zhishang/battle/start", {
+            "stageId": "stage_01",
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["stage"]["name"], "突破出租屋")
+        self.assertIn("skillCatalog", data)
+        self.assertEqual([pet["id"] for pet in data["battle"]["team"]],
+                         ["pet_0001", "pet_0002", "pet_0003", "pet_0004"])
+        self.assertEqual(data["battle"]["boss"]["hp"], 1800)
+        self.assertFalse(data["battle"]["finished"])
+
+        final = None
+        for _ in range(120):
+            snap = final["battle"] if final else data["battle"]
+            if snap["finished"]:
+                break
+            active_id = snap["activePetId"]
+            active = next(pet for pet in snap["team"] if pet["id"] == active_id)
+            if snap["boss"]["stages"]["def"] > -5 and active_id == "pet_0001" and active["pp"].get("po_jie", 0) > 0:
+                body = {"skill": "po_jie"}
+            elif active["pp"].get("pao_bu", 0) > 0:
+                body = {"skill": "pao_bu"}
+            else:
+                body = {"skill": "ai_dui_le"}
+            status, final = self.request("POST", "/api/liushui_zhishang/battle/action", body, token=token)
+            self.assertEqual(status, 200, final)
+        self.assertIsNotNone(final)
+        self.assertTrue(final["battle"]["finished"])
+        self.assertEqual(final["battle"]["winner"], "player")
+        self.assertTrue(final["stageCleared"])
+        self.assertEqual([title["id"] for title in final["unlockedTitles"]], [TITLE_ZOU_CHU_CHU_ZU_WU])
+        self.assertEqual(final["unlockedTitles"][0]["name"], "走出出租屋")
+        self.assertEqual(final["progress"], {
+            "clearedStages": ["stage_01"],
+            "unlockedStages": ["stage_01", "stage_02"],
+        })
+        self.assertIn("走出出租屋", final["message"])
+
+        # 战斗结束后同一会话不能继续行动
+        status, data = self.request("POST", "/api/liushui_zhishang/battle/action", {
+            "skill": "pao_bu",
+        }, token=token)
+        self.assertEqual(status, 409)
+        self.assertEqual(data["code"], "NO_BATTLE")
+
+        # 第二关已解锁但仍未开发；第三关仍锁定
+        status, data = self.request("GET", "/api/liushui_zhishang/stages", token=token)
+        stages = {item["id"]: item for item in data["stages"]}
+        self.assertTrue(stages["stage_01"]["cleared"])
+        self.assertTrue(stages["stage_02"]["unlocked"])
+        self.assertEqual(stages["stage_02"]["status"], "coming_soon")
+        self.assertFalse(stages["stage_03"]["unlocked"])
+
+        # 称号已写入用户数据，可在称号接口查看并装配
+        status, data = self.request("GET", "/api/titles", token=token)
+        self.assertEqual(status, 200, data)
+        titles = {item["id"]: item for item in data["titles"]}
+        self.assertTrue(titles[TITLE_ZOU_CHU_CHU_ZU_WU]["obtained"])
+        self.assertEqual(titles[TITLE_ZOU_CHU_CHU_ZU_WU]["name"], "走出出租屋")
+        status, data = self.request("POST", "/api/titles/equip", {
+            "titleId": TITLE_ZOU_CHU_CHU_ZU_WU,
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["equippedTitle"], TITLE_ZOU_CHU_CHU_ZU_WU)
+
+        with open(self.admin_file, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        user = next(u for u in saved["users"] if u["username"] == "LiushuiClear")
+        self.assertEqual(user["liushuiClearedStages"], ["stage_01"])
+        self.assertIn(TITLE_ZOU_CHU_CHU_ZU_WU, user["unlockedTitles"])
+
+        # 重复通关第一关不再重复发放称号
+        status, data = self.request("POST", "/api/liushui_zhishang/battle/start", {
+            "stageId": "stage_01",
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        replay = data
+        for _ in range(120):
+            snap = replay["battle"]
+            if snap["finished"]:
+                break
+            active_id = snap["activePetId"]
+            active = next(pet for pet in snap["team"] if pet["id"] == active_id)
+            if snap["boss"]["stages"]["def"] > -5 and active_id == "pet_0001" and active["pp"].get("po_jie", 0) > 0:
+                body = {"skill": "po_jie"}
+            elif active["pp"].get("pao_bu", 0) > 0:
+                body = {"skill": "pao_bu"}
+            else:
+                body = {"skill": "ai_dui_le"}
+            status, replay = self.request("POST", "/api/liushui_zhishang/battle/action", body, token=token)
+            self.assertEqual(status, 200, replay)
+        self.assertTrue(replay["stageCleared"])
+        self.assertEqual(replay["unlockedTitles"], [])
+        self.assertEqual(replay["progress"]["clearedStages"], ["stage_01"])
+
+    def test_losing_stage_one_does_not_unlock_or_award_title(self):
+        token = self.register("LiushuiLose")
+        self.set_team("LiushuiLose", [make_pet("pet_0001", "water", assembled=True)])
+        game = self.application.games.get("liushui_zhishang")
+        game._rng = FixedRng(0.99)
+        status, data = self.request("POST", "/api/liushui_zhishang/battle/start", {
+            "stageId": "stage_01",
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        final = None
+        for _ in range(120):
+            snap = final["battle"] if final else data["battle"]
+            if snap["finished"]:
+                break
+            status, final = self.request("POST", "/api/liushui_zhishang/battle/action", {
+                "skill": "pao_bu",
+            }, token=token)
+            self.assertEqual(status, 200, final)
+        self.assertTrue(final["battle"]["finished"])
+        self.assertEqual(final["battle"]["winner"], "boss")
+        self.assertFalse(final["stageCleared"])
+        self.assertEqual(final["unlockedTitles"], [])
+        self.assertEqual(final["progress"]["clearedStages"], [])
+        self.assertEqual(final["progress"]["unlockedStages"], ["stage_01"])
+        status, data = self.request("GET", "/api/liushui_zhishang/stages", token=token)
+        stages = {item["id"]: item for item in data["stages"]}
+        self.assertFalse(stages["stage_01"]["cleared"])
+        self.assertFalse(stages["stage_02"]["unlocked"])
+        status, data = self.request("GET", "/api/titles", token=token)
+        self.assertEqual(data["obtainedCount"], 0)
 
     def test_liushui_routes_require_current_version_and_valid_json(self):
         token = self.register("LiushuiD")

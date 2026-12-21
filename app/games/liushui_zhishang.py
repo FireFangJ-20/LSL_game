@@ -1,27 +1,37 @@
 """子游戏：流水之殇（类似赛尔号 SPT BOSS 挑战的关卡制玩法）。
 
-当前版本实现完整的关卡选择与背景对话流程：
-  1. 进入游戏后展示按顺序排列的 8 个关卡；
-  2. 选择关卡后先播放背景对话；
-  3. 对话结束后由玩家交互选择「进入战斗」或「暂不挑战」；
-  4. 选择进入战斗时调用预留的战斗入口接口，当前返回 reserved 占位描述，
-     实际 BOSS 战规则请继续在 app/games/liushui_zhishang_battle.py 中开发。
+当前版本流程：
+  1. 进入游戏后展示 8 个按顺序排列的关卡；关卡依次解锁（通关上一关才能查看下一关）；
+  2. 目前仅第一关「突破出租屋」已开发战斗，后续关卡点开只显示「敬请期待」；
+  3. 第一关：选择关卡播放背景对话 → 交互选择是否进入战斗 → BOSS 战（乐山哥）→
+     胜利后记录通关进度并解锁下一关，同时获得称号「走出出租屋」；
+  4. 通关进度保存在用户数据的 ``liushuiClearedStages`` 字段中。
 
 关卡与背景对话集中在 STAGES 中维护；后续调整关卡名、剧情或新增关卡只需修改这里。
 接口列表（全部需要登录 + 版本校验）：
-  GET  /api/liushui_zhishang/stages            按顺序返回全部关卡摘要
-  GET  /api/liushui_zhishang/stage?stageId=... 返回单个关卡详情（含背景对话）
-  POST /api/liushui_zhishang/battle/start      {"stageId": "..."} 预留的战斗入口（当前为占位响应）
+  GET  /api/liushui_zhishang/stages             按顺序返回全部关卡摘要与解锁/通关进度
+  GET  /api/liushui_zhishang/stage?stageId=...  返回单个关卡详情（需已解锁）
+  POST /api/liushui_zhishang/battle/start       {"stageId": "..."} 开始已开放关卡的第一场战斗
+  POST /api/liushui_zhishang/battle/action      玩家释放技能或切换囧哥，推进一回合
 """
 
+import random
+import threading
 import time
 
 from ..config import VERSION
 from ..errors import ApiError
-from ..pets import element_emoji, element_label
+from ..pets import (
+    backpack_battle_pets,
+    element_emoji,
+    element_label,
+    ensure_pets,
+)
 from ..responses import ok
+from ..skills import public_skill_catalog
+from ..titles import TITLE_ZOU_CHU_CHU_ZU_WU, public_title, unlock_title
 from .base import BaseGame
-from .liushui_zhishang_battle import build_battle_reservation
+from .liushui_zhishang_battle import LiuShuiZhiShangBattle
 
 GAME_ID = "liushui_zhishang"
 
@@ -33,6 +43,7 @@ STAGES = (
         "subtitle": "去找失联的火锅集",
         "emoji": "🏠",
         "difficulty": 1,
+        "implemented": True,
         "description": "火锅集失联多年，囧哥决定去找他，却被合租室友乐山哥堵在出租屋门口。",
         "bosses": (
             {
@@ -393,9 +404,15 @@ def public_bosses(stage):
     return [public_boss(boss) for boss in raw if isinstance(boss, dict)]
 
 
+def stage_implemented(stage):
+    """该关卡是否已开放可玩内容（当前仅第一关）。"""
+    return bool(stage.get("implemented", False))
+
+
 def public_stage_summary(stage):
     """关卡摘要（供关卡选择页面按顺序展示）。"""
     bosses = public_bosses(stage)
+    implemented = stage_implemented(stage)
     return {
         "id": stage["id"],
         "order": stage["order"],
@@ -407,7 +424,9 @@ def public_stage_summary(stage):
         "dialogueCount": len(background_lines(stage)) + len(stage["dialogues"]),
         "bossCount": len(bosses),
         "bossNames": [boss["name"] for boss in bosses if boss.get("name")],
-        "battleReserved": True,
+        "implemented": implemented,
+        "status": "available" if implemented else "coming_soon",
+        "battleReserved": not implemented,
     }
 
 
@@ -436,6 +455,52 @@ def require_stage_id(raw):
     return stage
 
 
+def cleared_stage_ids(user):
+    """返回用户已通关的关卡 id（按关卡顺序，忽略无效/未知 id）。"""
+    raw = user.get("liushuiClearedStages") if isinstance(user, dict) else None
+    if not isinstance(raw, list):
+        return []
+    cleared = {stage_id for stage_id in raw if isinstance(stage_id, str)}
+    return [stage["id"] for stage in STAGES if stage["id"] in cleared]
+
+
+def unlocked_stage_ids(cleared):
+    """按顺序解锁：第一关始终解锁，后续关卡需要之前全部关卡均已通关。"""
+    cleared_set = set(cleared or ())
+    unlocked = []
+    for index, stage in enumerate(STAGES):
+        if index == 0 or all(item["id"] in cleared_set for item in STAGES[:index]):
+            unlocked.append(stage["id"])
+        else:
+            break
+    return unlocked
+
+
+def previous_stage(stage):
+    order_ids = [item["id"] for item in STAGES]
+    try:
+        index = order_ids.index(stage["id"])
+    except ValueError:
+        return None
+    return STAGES[index - 1] if index > 0 else None
+
+
+def mark_stage_cleared(user, stage_id):
+    """记录关卡通关进度并保存为有序列表。"""
+    cleared = set(cleared_stage_ids(user))
+    cleared.add(stage_id)
+    user["liushuiClearedStages"] = [stage["id"] for stage in STAGES if stage["id"] in cleared]
+    return user["liushuiClearedStages"]
+
+
+def progress_payload(cleared):
+    cleared = list(cleared or [])
+    return {
+        "clearedStages": cleared,
+        "unlockedStages": unlocked_stage_ids(cleared),
+    }
+
+
 class LiuShuiZhiShangGame(BaseGame):
     id = GAME_ID
     meta = {
@@ -445,21 +510,24 @@ class LiuShuiZhiShangGame(BaseGame):
         "emoji": "🌊",
         "description": "踏入流水之殇的 8 个关卡：先看背景剧情，再决定是否迎战守关 BOSS！",
         "chips": ["🗺️ 8 大关卡", "💬 背景对话", "👹 BOSS 挑战"],
-        "footer_note": "🎬 关卡剧情推进 · 战斗系统预留开发中",
+        "footer_note": "🎬 第一关已开放 · 后续关卡敬请期待",
         "action_label": "进入流水之殇",
         "action_icon": "🌊",
         "status": "available",
         "theme": "violet",
     }
 
-    def __init__(self, storage=None):
-        # 预留注入：后续战斗奖励/进度等需要读写用户数据时复用该 storage
+    def __init__(self, storage=None, rng=None):
         self.storage = storage
+        self._rng = rng or random.SystemRandom()
+        self._lock = threading.RLock()
+        self._battles = {}
 
     def register_routes(self, router):
         router.add("GET", "/api/liushui_zhishang/stages", self._handle_stages, auth=True)
         router.add("GET", "/api/liushui_zhishang/stage", self._handle_stage, auth=True)
         router.add("POST", "/api/liushui_zhishang/battle/start", self._handle_battle_start, auth=True)
+        router.add("POST", "/api/liushui_zhishang/battle/action", self._handle_battle_action, auth=True)
 
     @staticmethod
     def _response(ctx, now, **data):
@@ -473,28 +541,177 @@ class LiuShuiZhiShangGame(BaseGame):
         payload.update(data)
         return 200, payload
 
+    def _require_user(self, db, username):
+        if self.storage is None:
+            raise ApiError(500, "DATA_ERROR", "用户数据存储未初始化")
+        user = self.storage.find_user(db, username)
+        if not user:
+            raise ApiError(401, "UNAUTHORIZED", "登录已过期，请重新登录")
+        return user
+
     def _handle_stages(self, ctx):
+        with self.storage.lock:
+            db = self.storage.load()
+            user = self._require_user(db, ctx.username)
+            cleared = cleared_stage_ids(user)
+        unlocked = unlocked_stage_ids(cleared)
+        stages = []
+        for stage in STAGES:
+            item = public_stage_summary(stage)
+            item["unlocked"] = stage["id"] in unlocked
+            item["cleared"] = stage["id"] in cleared
+            stages.append(item)
         now = time.time()
-        stages = [public_stage_summary(stage) for stage in STAGES]
-        return self._response(ctx, now, stages=stages, total=len(stages), stageCount=len(stages))
+        progress = progress_payload(cleared)
+        return self._response(
+            ctx, now,
+            stages=stages,
+            total=len(stages),
+            stageCount=len(stages),
+            progress=progress,
+            clearedStages=progress["clearedStages"],
+            unlockedStages=progress["unlockedStages"],
+        )
 
     def _handle_stage(self, ctx):
         raw = ctx.query.get("stageId")
         if isinstance(raw, list):
             raw = raw[0] if raw else ""
         stage = require_stage_id(raw)
+        with self.storage.lock:
+            db = self.storage.load()
+            user = self._require_user(db, ctx.username)
+            cleared = cleared_stage_ids(user)
+        unlocked = unlocked_stage_ids(cleared)
+        if stage["id"] not in unlocked:
+            prev = previous_stage(stage)
+            if prev is not None:
+                message = "请先通关上一关「{}」解锁本关".format(prev["name"])
+            else:
+                message = "该关卡尚未解锁"
+            raise ApiError(403, "STAGE_LOCKED", message)
+        detail = public_stage_detail(stage)
+        detail["unlocked"] = True
+        detail["cleared"] = stage["id"] in cleared
         now = time.time()
-        return self._response(ctx, now, stage=public_stage_detail(stage))
+        return self._response(ctx, now, stage=detail)
 
     def _handle_battle_start(self, ctx):
         body = ctx.json()
         stage = require_stage_id(body.get("stageId"))
+        with self.storage.lock:
+            db = self.storage.load()
+            user = self._require_user(db, ctx.username)
+            cleared = cleared_stage_ids(user)
+            unlocked = unlocked_stage_ids(cleared)
+            if stage["id"] not in unlocked:
+                prev = previous_stage(stage)
+                if prev is not None:
+                    message = "请先通关上一关「{}」解锁本关".format(prev["name"])
+                else:
+                    message = "该关卡尚未解锁"
+                raise ApiError(403, "STAGE_LOCKED", message)
+            if not stage_implemented(stage):
+                raise ApiError(409, "STAGE_COMING_SOON", "「{}」尚未开放，敬请期待".format(stage["name"]))
+            if ensure_pets(user):
+                self.storage.save(db)
+            team = backpack_battle_pets(user)
+            if not team:
+                raise ApiError(409, "NO_PETS", "统领C16里没有可出战的囧哥，请先从隆昌厂房带进背包")
+            bosses = stage.get("bosses") or ()
+            if not bosses:
+                raise ApiError(409, "STAGE_NOT_READY", "该关卡暂无可挑战的 BOSS")
+            boss = bosses[0]
+            try:
+                battle = LiuShuiZhiShangBattle(boss, team, rng=self._rng)
+            except ValueError as exc:
+                raise ApiError(500, "DATA_ERROR", "BOSS 数据异常：{}".format(exc))
+            with self._lock:
+                self._battles[ctx.username] = {"stageId": stage["id"], "battle": battle}
+        detail = public_stage_detail(stage)
+        detail["unlocked"] = True
+        detail["cleared"] = stage["id"] in cleared
         now = time.time()
-        battle = build_battle_reservation(stage)
         return self._response(
-            ctx,
-            now,
-            stage=public_stage_detail(stage),
-            battle=battle,
-            message=battle["message"],
+            ctx, now,
+            stage=detail,
+            battle=battle.snapshot(),
+            skillCatalog=public_skill_catalog(),
+            stageCleared=False,
+            clearedStages=cleared_stage_ids(user),
+            unlockedTitles=[],
+            progress=progress_payload(cleared_stage_ids(user)),
+            message="战斗开始！",
+        )
+
+    def _handle_battle_action(self, ctx):
+        body = ctx.json()
+        skill_id = body.get("skill")
+        action = body.get("action") or body.get("type")
+        pet_id = body.get("petId") or body.get("switchPetId")
+        is_switch = action in ("switch", "switch_pet") or (
+            not isinstance(skill_id, str) and isinstance(pet_id, str) and bool(pet_id.strip())
+        )
+        with self._lock:
+            session = self._battles.get(ctx.username)
+            if session is None:
+                raise ApiError(409, "NO_BATTLE", "当前没有进行中的战斗，请重新开始挑战")
+            battle = session["battle"]
+            stage_id = session["stageId"]
+            if is_switch:
+                if not isinstance(pet_id, str) or not pet_id.strip():
+                    raise ApiError(400, "INVALID_PET", "请选择要切换的囧哥")
+                snapshot = battle.player_switch(pet_id.strip())
+            else:
+                if not isinstance(skill_id, str) or not skill_id.strip():
+                    raise ApiError(400, "INVALID_SKILL", "请选择要使用的技能")
+                snapshot = battle.player_use_skill(skill_id.strip())
+            finished = battle.finished
+            winner = battle.winner
+            if finished:
+                self._battles.pop(ctx.username, None)
+
+        stage = find_stage(stage_id)
+        stage_cleared = False
+        unlocked_titles = []
+        cleared = []
+        if finished:
+            if self.storage is not None:
+                with self.storage.lock:
+                    db = self.storage.load()
+                    user = self._require_user(db, ctx.username)
+                    if winner == "player":
+                        mark_stage_cleared(user, stage_id)
+                        if stage_id == "stage_01" and unlock_title(user, TITLE_ZOU_CHU_CHU_ZU_WU):
+                            unlocked_titles.append(public_title(TITLE_ZOU_CHU_CHU_ZU_WU))
+                        self.storage.save(db)
+                        stage_cleared = True
+                    cleared = cleared_stage_ids(user)
+            else:
+                cleared = []
+        else:
+            if self.storage is not None:
+                with self.storage.lock:
+                    db = self.storage.load()
+                    user = self._require_user(db, ctx.username)
+                    cleared = cleared_stage_ids(user)
+
+        now = time.time()
+        message = ""
+        if finished:
+            if winner == "player":
+                message = "挑战成功！已通关「{}」".format(stage["name"] if stage else stage_id)
+                if unlocked_titles:
+                    message += "，获得称号【{}】".format(unlocked_titles[0]["name"])
+            else:
+                message = "挑战失败，再接再厉！"
+        return self._response(
+            ctx, now,
+            battle=snapshot,
+            skillCatalog=public_skill_catalog(),
+            stageCleared=stage_cleared,
+            clearedStages=cleared,
+            unlockedTitles=unlocked_titles,
+            progress=progress_payload(cleared),
+            message=message,
         )

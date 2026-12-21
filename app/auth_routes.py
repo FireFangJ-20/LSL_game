@@ -71,6 +71,7 @@ def register_auth_routes(router, storage, sessions, presence=None):
                 "marketGames": 0,
                 "unlockedTitles": [],
                 "equippedTitle": "",
+                "liushuiClearedStages": [],
                 "pets": default_pets(),
             })
             storage.save(db)

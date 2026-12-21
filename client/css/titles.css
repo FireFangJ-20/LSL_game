@@ -2,6 +2,7 @@
 .title-badge{display:inline-flex;align-items:center;gap:2px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:900;line-height:1.35;letter-spacing:.2px;white-space:nowrap;flex:none;color:#c7f4ff;background:linear-gradient(135deg,rgba(111,227,255,.18),rgba(74,140,255,.12));border:1px solid rgba(111,227,255,.46);box-shadow:0 0 12px rgba(80,190,255,.14);}
 .title-badge.title-theme-water{color:#c7f4ff;background:linear-gradient(135deg,rgba(111,227,255,.2),rgba(74,140,255,.13));border-color:rgba(111,227,255,.48);}
 .title-badge.title-theme-pet{color:#ffe7b8;background:linear-gradient(135deg,rgba(255,214,120,.2),rgba(255,150,90,.12));border-color:rgba(255,214,120,.5);box-shadow:0 0 12px rgba(255,180,90,.15);}
+.title-badge.title-theme-story{color:#e8ffe0;background:linear-gradient(135deg,rgba(141,243,177,.2),rgba(255,224,140,.14));border-color:rgba(160,245,190,.52);box-shadow:0 0 12px rgba(110,230,160,.16);}
 
 .account-title{flex:none;display:inline-flex;align-items:center;}
 .account-title.hidden{display:none !important;}

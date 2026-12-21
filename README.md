@@ -225,11 +225,13 @@ python3 -m unittest discover -s tests -v
   6. 科大双雄
   7. 冷战之剑
   8. 哈工谜团
-- 点击任意关卡后会先进入**背景对话**界面，先展示关卡背景，再逐句播放对话；支持「继续 / 跳过对话」。
+- **关卡依次解锁**：第一关默认解锁，通关上一关后才解锁并查看下一关；未解锁关卡点击会提示先通关上一关。
+- 当前仅第一关「突破出租屋」已开发战斗；第二关及之后的关卡即使解锁，点开也只显示「敬请期待」。
+- 点击已解锁且已开放的关卡后会先进入**背景对话**界面，先展示关卡背景，再逐句播放对话；支持「继续 / 跳过对话」。
 - 第一关「突破出租屋」已实装完整剧情脚本：关卡背景（火锅集失联，囧哥决定去找他，却被合租室友乐山哥堵在出租屋门口）、乐山哥与囧哥的对话，以及对话结束后的 A/B 分支选择：
   - **A.「那对不起了。」（进入战斗）**：播放分支对话（「那对不起了。」「哟？想动手？……你真上啊？！」）后进入战斗预留界面；
   - **B.「行，我听你的，不走了。」（不进入战斗）**：播放分支对话（「……行，我听你的，不走了。」「（愣了一下）这就对了嘛。」）后返回关卡选择。
-  - 战斗胜利/失败后的对话（「囧哥...好厉害...」「少废话，让开！」「垃圾，你只能看着！」）已保存在关卡的 `battleDialogues` 中，供后续真实战斗结算时调用。
+  - 战斗胜利/失败后会在结算面板播放对话（「囧哥...好厉害...」「少废话，让开！」「垃圾，你只能看着！」）。
 - 第一关 BOSS：**乐山哥**（水系，关卡数据 `bosses` 数组支持单关配置多个 BOSS，当前配置 1 个）：
   - 六项基本数值：**体力 1800 · 攻击 90 · 防御 90 · 特攻 90 · 特防 90 · 速度 90**；
   - **侦听吉他音**（属性，PP 无限）：减少对方防御等级 -1；
@@ -237,8 +239,12 @@ python3 -m unittest discover -s tests -v
   - **休假**（属性，PP 无限）：使对方接下来 2 次攻击技能伤害减半。
   - 出招逻辑（`app/games/liushui_zhishang_battle.py` 的 `choose_boss_skill`）：1）对方没有休假减伤且休假冷却结束时优先使用【休假】（冷却 3 回合）；2）对方防御等级 > -2 且上一次不是【侦听吉他音】时使用【侦听吉他音】；3）否则使用【调整流水线】。
   - 平衡基准：按 4 只 1 级、仅携带初始四技能的水系囧哥（同系无克制关系）推演，采用「破解」降低 BOSS 防御/特防后以「跑步」输出可勉强通关（前三只倒下，最后一只剩余约 70 体力）；3 只同配置囧哥无法通关。火系因被水系克制会更吃力，草系/可可系克制水系则更轻松。
+- **第一关战斗与通关进度**：
+  - 选择「进入战斗」后进入回合制 BOSS 战：玩家使用当前囧哥携带的技能（显示剩余 PP）或切换囧哥（消耗回合），BOSS 按出招逻辑行动；对战中显示双方等级、体力、能力等级变化与战斗日志。
+  - 胜利后记录通关进度到 `admin.json` 的 `liushuiClearedStages` 字段，解锁下一关，并自动发放称号 **「走出出租屋」**；失败不会记录进度、不会解锁下一关，可点击「再次挑战」重试。
+  - 每次通关第一关都会重新可挑战；重复通关不会重复发放称号。
 - 其余关卡使用默认选择项（**进入战斗** / **暂不挑战，返回关卡选择**），后续可按第一关的结构继续补充脚本与 BOSS。
-- 当前版本选择「进入战斗」会调用预留接口 `POST /api/liushui_zhishang/battle/start`，返回 `reserved` 占位状态并展示「战斗系统开发中」的预留界面；后续 BOSS 战规则可在 `app/games/liushui_zhishang_battle.py` 与 `app/games/liushui_zhishang.py` 中继续扩展，客户端在 `client/js/games/liushui_zhishang.js` 中替换战斗界面即可。
+- 选择「进入战斗」会调用 `POST /api/liushui_zhishang/battle/start` 创建真实 BOSS 战会话，之后通过 `POST /api/liushui_zhishang/battle/action` 选择技能或切换囧哥推进回合；战斗规则位于 `app/games/liushui_zhishang_battle.py`，接口与会话管理位于 `app/games/liushui_zhishang.py`，战斗界面位于 `client/js/games/liushui_zhishang.js`。后续关卡可按同一模式在 `STAGES` 中标记 `implemented` 并补充 BOSS 数据。
 - 关卡目录、名称、副标题、描述与背景对话集中在 `app/games/liushui_zhishang.py` 的 `STAGES` 中，后续可直接维护。
 
 ## 八圣农贸市场大战规则
@@ -321,9 +327,10 @@ python3 -m unittest discover -s tests -v
 | POST | `/api/market/ready` | 是 | `{"ready": true/false}`：准备/取消准备；双方准备后开战 |
 | POST | `/api/market/action` | 是 | `{"skill": "ai_dui_le"}`：释放当前囧哥携带且有剩余次数的技能；或 `{"action": "switch", "petId": "..."}`：主动切换囧哥（消耗回合） |
 | POST | `/api/market/switch` | 是 | `{"petId": "..."}`：主动切换囧哥（等价于 `action: switch`，消耗本回合行动） |
-| GET | `/api/liushui_zhishang/stages` | 是 | 按顺序返回流水之殇全部关卡摘要：`stages: [{id, order, name, subtitle, emoji, difficulty, description, dialogueCount, bossCount, bossNames, battleReserved}]`、`total`、`stageCount` |
-| GET | `/api/liushui_zhishang/stage?stageId=...` | 是 | 单个关卡详情 `stage`（含 `background` 关卡背景、`dialogues` 对话数组、`choices.enter/decline` 分支标签与分支对话、`bosses` BOSS 与技能列表、`battleDialogues.win/lose` 战后对话预留）；缺少/不存在返回 400 `INVALID_STAGE` / 404 `STAGE_NOT_FOUND` |
-| POST | `/api/liushui_zhishang/battle/start` | 是 | `{"stageId": "..."}`：预留战斗入口，当前返回 `battle: {stageId, stageName, bossCount, bossNames, status: "reserved", ready: false, battleId: null, turn: null, message}` 与完整 `stage` |
+| GET | `/api/liushui_zhishang/stages` | 是 | 按顺序返回流水之殇全部关卡摘要：`stages: [{id, order, name, subtitle, emoji, difficulty, description, dialogueCount, bossCount, bossNames, implemented, status, battleReserved, unlocked, cleared}]`、`progress: {clearedStages, unlockedStages}`、`total`、`stageCount` |
+| GET | `/api/liushui_zhishang/stage?stageId=...` | 是 | 单个关卡详情 `stage`（含 `background`、`dialogues`、`choices.enter/decline`、`bosses`、`battleDialogues.win/lose`、`unlocked`、`cleared`）；未解锁返回 403 `STAGE_LOCKED`，缺少/不存在返回 400 `INVALID_STAGE` / 404 `STAGE_NOT_FOUND` |
+| POST | `/api/liushui_zhishang/battle/start` | 是 | `{"stageId": "..."}`：开始已开放关卡战斗（当前仅 `stage_01`）；返回 `stage`、`battle`（回合快照）、`skillCatalog`、`progress`；未解锁 403 `STAGE_LOCKED`，未开发关卡 409 `STAGE_COMING_SOON`「敬请期待」 |
+| POST | `/api/liushui_zhishang/battle/action` | 是 | `{"skill": "ai_dui_le"}` 使用当前囧哥携带的技能；或 `{"action": "switch", "petId": "..."}` 切换囧哥（消耗行动）；返回最新 `battle` 快照，战斗结束时附带 `stageCleared`、`clearedStages`、`unlockedTitles`、`progress`、`message` |
 
 静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*` 下的在线资源；`/LSL_V0.3.0.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
 
