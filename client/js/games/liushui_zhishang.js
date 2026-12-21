@@ -1,19 +1,15 @@
 /* 子游戏模块：流水之殇（类似赛尔号 SPT BOSS 挑战的关卡制玩法）
  *
- * 当前流程：
- *   关卡选择页（8 个关卡按顺序排列） → 选择关卡加载详情并播放背景对话 →
- *   对话结束/跳过后交互选择「进入战斗」或「暂不挑战」 → 进入预留战斗界面。
+ * 流程：
+ *   关卡选择页（8 个关卡按顺序排列，依次解锁） → 选择已解锁且已开放关卡加载详情并播放背景对话 →
+ *   对话结束/跳过后交互选择「进入战斗」或「暂不挑战」 → 进入 BOSS 战（当前第一关已开放，
+ *   后续关卡点开显示「敬请期待」）→ 胜利后记录通关进度、解锁下一关并获得称号。
  *
  * 服务端接口（app/games/liushui_zhishang.py）：
  *   GET  /api/liushui_zhishang/stages
  *   GET  /api/liushui_zhishang/stage?stageId=...
- *   POST /api/liushui_zhishang/battle/start  {"stageId": "..."}  预留战斗入口
- *
- * 预留后续开发：
- *   - 战斗规则/接口继续写入 app/games/liushui_zhishang_battle.py 与
- *     app/games/liushui_zhishang.py 的 /api/liushui_zhishang/battle/* 路由；
- *   - 客户端在 enterBattle()/showBattleView() 中把当前占位界面替换为真实 BOSS 战 UI，
- *     其余关卡选择与背景对话流程无需改动。
+ *   POST /api/liushui_zhishang/battle/start   {"stageId": "..."}
+ *   POST /api/liushui_zhishang/battle/action  {"skill": "..."} / {"action": "switch", "petId": "..."}
  */
 (function () {
   'use strict';
@@ -24,10 +20,21 @@
   var toastTimer = null;
   var $ = function (s) { return rootEl.querySelector(s); };
 
+  var ELEMENT_META = {
+    water: { emoji: '💧', label: '水系' },
+    fire: { emoji: '🔥', label: '火系' },
+    grass: { emoji: '🌿', label: '草系' },
+    coco: { emoji: '🍫', label: '可可系' }
+  };
+  var STAGE_LABELS = {
+    atk: '⚔️ 攻击', def: '🛡️ 防御', spa: '✨ 特攻', spd: '🔮 特防', spe: '💨 速度'
+  };
+
   var state = {
     active: false,
     view: 'stages',
     stages: [],
+    progress: null,
     stage: null,
     phase: 'intro',
     lines: [],
@@ -35,7 +42,10 @@
     choiceShown: false,
     busy: false,
     requestSeq: 0,
-    battle: null
+    skillCatalog: null,
+    battle: null,
+    result: null,
+    comingStage: null
   };
 
   var TEMPLATE = `
@@ -47,7 +57,7 @@
             <span class="lszs-head-ico">🌊</span>
             <div>
               <h2>流水之殇</h2>
-              <p>SPT BOSS 挑战 · 8 个关卡 · 先读背景对话，再决定是否进入战斗</p>
+              <p>SPT BOSS 挑战 · 8 个关卡依次解锁 · 通关上一关才能查看下一关</p>
             </div>
           </div>
           <div class="lszs-me">挑战者 <b id="lszsMeName">—</b></div>
@@ -59,7 +69,7 @@
           <div class="lszs-stages-head">
             <div class="lszs-stages-title">
               <b>🗺️ 关卡选择</b>
-              <span>按顺序排列的 8 个关卡，点击关卡查看背景对话</span>
+              <span>按顺序排列的 8 个关卡，依次解锁；当前仅第一关开放战斗</span>
             </div>
             <div class="lszs-total-chip" id="lszsStageTotal">共 8 关</div>
           </div>
@@ -102,18 +112,86 @@
           </div>
         </div>
 
-        <!-- 战斗预留界面 -->
+        <!-- 敬请期待（后续未开发关卡） -->
+        <div id="lszsComingView" class="lszs-view lszs-coming-view hidden">
+          <div class="lszs-coming-card">
+            <div class="lszs-coming-emoji" id="lszsComingEmoji">⏳</div>
+            <div class="lszs-coming-stage" id="lszsComingStage">第 2 关</div>
+            <h3>敬请期待</h3>
+            <p class="lszs-coming-sub" id="lszsComingSub">后续关卡尚未开发完成，敬请期待。</p>
+            <div class="lszs-coming-actions">
+              <button type="button" id="btnLszsComingBack" class="btn btn-primary btn-sm">返回关卡选择</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 战斗界面 -->
         <div id="lszsBattleView" class="lszs-view lszs-battle-view hidden">
-          <div class="lszs-battle-card">
-            <div class="lszs-battle-emoji" id="lszsBattleEmoji">⚔️</div>
-            <div class="lszs-battle-stage" id="lszsBattleStage">第 1 关</div>
-            <h3 id="lszsBattleTitle">—</h3>
-            <p class="lszs-battle-sub" id="lszsBattleSub">正在准备战斗…</p>
-            <div class="lszs-boss-panel hidden" id="lszsBossPanel"></div>
-            <div class="lszs-battle-note" id="lszsBattleNote">战斗系统预留接口已就绪</div>
-            <div class="lszs-battle-actions">
-              <button type="button" id="btnLszsReplayDialogue" class="btn btn-ghost btn-sm">↻ 重看背景对话</button>
-              <button type="button" id="btnLszsBattleBack" class="btn btn-primary btn-sm">返回关卡选择</button>
+          <div class="lszs-battle-shell">
+            <div class="lszs-battle-top">
+              <button type="button" id="btnLszsBattleLeave" class="lszs-ghost-btn">← 放弃挑战</button>
+              <div class="lszs-battle-stage-title">
+                <span id="lszsBattleStageNo">第 1 关</span>
+                <b id="lszsBattleStageName">—</b>
+              </div>
+              <div class="lszs-battle-round" id="lszsBattleRound">第 1 回合</div>
+            </div>
+            <div class="lszs-battle-hud">
+              <div class="lszs-fighter boss">
+                <div class="lszs-fighter-head">
+                  <span class="lszs-fighter-emoji" id="lszsBossBattleEmoji">🛡️</span>
+                  <div class="lszs-fighter-title">
+                    <b id="lszsBossBattleName">乐山哥</b>
+                    <small id="lszsBossBattleElement">💧 水系 · 守关 BOSS</small>
+                  </div>
+                  <div class="lszs-stage-chips" id="lszsBossStages"></div>
+                </div>
+                <div class="lszs-hp-row">
+                  <span>HP</span>
+                  <div class="lszs-hp-track"><div class="lszs-hp-fill boss" id="lszsBossHpFill"></div></div>
+                  <b id="lszsBossHpText">1800 / 1800</b>
+                </div>
+                <div class="lszs-boss-skill-chips" id="lszsBossSkillChips"></div>
+              </div>
+              <div class="lszs-battle-vs">VS</div>
+              <div class="lszs-fighter player">
+                <div class="lszs-fighter-head">
+                  <span class="lszs-fighter-emoji" id="lszsPlayerPetEmoji">💧</span>
+                  <div class="lszs-fighter-title">
+                    <b id="lszsPlayerPetName">—</b>
+                    <small id="lszsPlayerPetSub">—</small>
+                  </div>
+                  <div class="lszs-stage-chips" id="lszsPlayerStages"></div>
+                </div>
+                <div class="lszs-hp-row">
+                  <span>HP</span>
+                  <div class="lszs-hp-track"><div class="lszs-hp-fill player" id="lszsPlayerHpFill"></div></div>
+                  <b id="lszsPlayerHpText">150 / 150</b>
+                </div>
+                <div class="lszs-player-status" id="lszsPlayerStatus"></div>
+              </div>
+            </div>
+            <div class="lszs-battle-main">
+              <div class="lszs-battle-log" id="lszsBattleLog"></div>
+              <div class="lszs-battle-side">
+                <div class="lszs-control-label">⚔️ 选择技能（本回合行动）</div>
+                <div class="lszs-battle-skills" id="lszsBattleSkills"></div>
+                <div class="lszs-control-label">🔄 切换囧哥 <small>消耗本回合行动</small></div>
+                <div class="lszs-battle-team" id="lszsBattleTeam"></div>
+              </div>
+            </div>
+            <div id="lszsBattleResult" class="lszs-battle-result hidden">
+              <div class="lszs-battle-result-card" id="lszsBattleResultCard">
+                <div class="lszs-result-emoji" id="lszsResultEmoji">🏆</div>
+                <h3 id="lszsResultTitle">通关成功</h3>
+                <p class="lszs-result-sub" id="lszsResultSub"></p>
+                <div class="lszs-result-rewards hidden" id="lszsResultRewards"></div>
+                <div class="lszs-result-dialogues" id="lszsResultDialogues"></div>
+                <div class="lszs-result-actions">
+                  <button type="button" id="btnLszsResultRetry" class="btn btn-amber btn-sm hidden">⚔️ 再次挑战</button>
+                  <button type="button" id="btnLszsResultBack" class="btn btn-primary btn-sm">返回关卡选择</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -155,7 +233,12 @@
     state.view = view;
     ui.stagesView.classList.toggle('hidden', view !== 'stages');
     ui.dialogueView.classList.toggle('hidden', view !== 'dialogue');
+    ui.comingView.classList.toggle('hidden', view !== 'coming');
     ui.battleView.classList.toggle('hidden', view !== 'battle');
+  }
+
+  function elementMeta(element) {
+    return ELEMENT_META[element] || { emoji: '❓', label: '' };
   }
 
   function starsText(difficulty) {
@@ -165,9 +248,28 @@
     return out;
   }
 
+  function findStage(stageId) {
+    var list = state.stages || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === stageId) return list[i];
+    }
+    return null;
+  }
+
+  function previousStage(stage) {
+    if (!stage) return null;
+    var list = state.stages || [];
+    var targetOrder = Number(stage.order) - 1;
+    for (var i = 0; i < list.length; i++) {
+      if (Number(list[i].order) === targetOrder) return list[i];
+    }
+    return null;
+  }
+
   function renderStages() {
     var list = state.stages || [];
-    ui.stageTotal.textContent = '共 ' + list.length + ' 关';
+    var clearedCount = list.filter(function (stage) { return !!stage.cleared; }).length;
+    ui.stageTotal.textContent = '已通关 ' + clearedCount + ' / ' + list.length + ' 关';
     if (!list.length) {
       ui.stageList.innerHTML = '<div class="lszs-empty">暂时没有可用关卡</div>';
       return;
@@ -176,18 +278,36 @@
       var order = Number(stage.order) || 0;
       var num = ('0' + order).slice(-2);
       var bossLabel = (stage.bossNames || []).join('、');
-      return '<button type="button" class="lszs-stage-card" data-stage-id="' + escHtml(stage.id) + '">' +
+      var locked = !stage.unlocked;
+      var cleared = !!stage.cleared;
+      var coming = stage.status !== 'available';
+      var cardCls = 'lszs-stage-card' + (locked ? ' locked' : '') + (cleared ? ' cleared' : '') +
+        (coming && !locked ? ' coming' : '');
+      var statusHtml = '';
+      var goLabel = '查看背景 ▶';
+      if (locked) {
+        statusHtml = '<span class="lszs-stage-lock">🔒 未解锁</span>';
+        goLabel = '🔒 未解锁';
+      } else if (cleared) {
+        statusHtml = '<span class="lszs-stage-cleared">✅ 已通关</span>';
+        goLabel = coming ? '敬请期待' : '重看剧情 ▶';
+      } else if (coming) {
+        statusHtml = '<span class="lszs-stage-coming">⏳ 敬请期待</span>';
+        goLabel = '敬请期待';
+      }
+      return '<button type="button" class="' + cardCls + '" data-stage-id="' + escHtml(stage.id) + '">' +
         '<span class="lszs-stage-index">' + escHtml(num) + '</span>' +
-        '<span class="lszs-stage-emoji">' + escHtml(stage.emoji || '🌊') + '</span>' +
+        '<span class="lszs-stage-emoji">' + escHtml(locked ? '🔒' : (stage.emoji || '🌊')) + '</span>' +
         '<span class="lszs-stage-info">' +
           '<b>' + escHtml(stage.name || '') + '</b>' +
           '<small>' + escHtml(stage.subtitle || '') + '</small>' +
           '<em>' + escHtml(stage.description || '') + '</em>' +
         '</span>' +
         '<span class="lszs-stage-side">' +
-          (bossLabel ? '<span class="lszs-stage-boss" title="守关 BOSS">👹 ' + escHtml(bossLabel) + '</span>' : '') +
+          statusHtml +
+          (bossLabel && !locked ? '<span class="lszs-stage-boss" title="守关 BOSS">👹 ' + escHtml(bossLabel) + '</span>' : '') +
           '<span class="lszs-stage-stars" title="难度">' + escHtml(starsText(stage.difficulty)) + '</span>' +
-          '<span class="lszs-stage-go">查看背景 ▶</span>' +
+          '<span class="lszs-stage-go">' + escHtml(goLabel) + '</span>' +
         '</span>' +
         '</button>';
     }).join('');
@@ -201,6 +321,7 @@
       var data = await LSL.api.get('/api/liushui_zhishang/stages', { token: LSL.auth.getToken() });
       if (seq !== state.requestSeq || !state.active) return;
       state.stages = data.stages || [];
+      state.progress = data.progress || null;
       renderStages();
     } catch (err) {
       if (seq !== state.requestSeq || !state.active) return;
@@ -211,7 +332,19 @@
   }
 
   async function selectStage(stageId) {
-    if (!stageId || state.busy) return;
+    if (!stageId) return;
+    var stage = findStage(stageId);
+    if (!stage) return;
+    if (!stage.unlocked) {
+      var prev = previousStage(stage);
+      showToast(prev ? ('请先通关上一关「' + prev.name + '」解锁本关') : '该关卡尚未解锁', true);
+      return;
+    }
+    if (stage.status !== 'available') {
+      openComingSoon(stage);
+      return;
+    }
+    if (state.busy) return;
     state.busy = true;
     var seq = ++state.requestSeq;
     try {
@@ -226,7 +359,17 @@
       state.busy = false;
       if (handleAuthError(err)) return;
       showToast(err.message || '关卡详情加载失败', true);
+      if (err.code === 'STAGE_LOCKED') loadStages();
     }
+  }
+
+  function openComingSoon(stage) {
+    state.comingStage = stage || {};
+    ui.comingEmoji.textContent = state.comingStage.emoji || '⏳';
+    ui.comingStage.textContent = '第 ' + (state.comingStage.order || '?') + ' 关 · ' + (state.comingStage.name || '');
+    ui.comingSub.textContent = '「' + (state.comingStage.name || '') + '」尚未开发完成，敬请期待后续关卡开放。';
+    hideToast();
+    setView('coming');
   }
 
   function buildIntroLines(stage) {
@@ -275,6 +418,7 @@
     state.lines = buildIntroLines(stage);
     state.lineIndex = 0;
     state.battle = null;
+    state.result = null;
     state.busy = false;
     state.choiceShown = !state.lines.length;
     ui.dialogueNo.textContent = '第 ' + (stage.order || '?') + ' 关';
@@ -285,6 +429,7 @@
       '<div class="lszs-banner-main"><b>' + escHtml(stage.name || '') + '</b>' +
         '<small>' + escHtml(stage.subtitle || '') + '</small></div>' +
       (bannerBosses ? '<span class="lszs-banner-boss" title="守关 BOSS">👹 ' + escHtml(bannerBosses) + '</span>' : '') +
+      (stage.cleared ? '<span class="lszs-banner-cleared">✅ 已通关</span>' : '') +
       '<span class="lszs-banner-tip">📖 背景对话</span>';
     hideToast();
     setView('dialogue');
@@ -382,81 +527,239 @@
   function backToStages() {
     state.stage = null;
     state.battle = null;
+    state.result = null;
     state.phase = 'intro';
     state.lines = [];
     state.lineIndex = 0;
     state.choiceShown = false;
     state.busy = false;
     hideToast();
+    if (ui.battleResult) ui.battleResult.classList.add('hidden');
     setView('stages');
+    if (state.active) loadStages();
   }
 
-  function renderBossPanel(stage) {
-    var bosses = (stage && stage.bosses) || [];
-    if (!bosses.length) {
-      ui.bossPanel.classList.add('hidden');
-      ui.bossPanel.innerHTML = '';
+  /* ============================================================
+     战斗界面
+     ============================================================ */
+  function formatStages(stages) {
+    if (!stages) return '';
+    var out = '';
+    Object.keys(STAGE_LABELS).forEach(function (key) {
+      var value = Number(stages[key]) || 0;
+      if (!value) return;
+      out += '<span class="lszs-stage-chip ' + (value > 0 ? 'up' : 'down') + '">' +
+        escHtml(STAGE_LABELS[key] + ' ' + (value > 0 ? '+' : '') + value) + '</span>';
+    });
+    return out;
+  }
+
+  function activePetOf(battle) {
+    var team = (battle && battle.team) || [];
+    for (var i = 0; i < team.length; i++) {
+      if (team[i].id === battle.activePetId) return team[i];
+    }
+    for (var j = 0; j < team.length; j++) {
+      if (team[j].active) return team[j];
+    }
+    return null;
+  }
+
+  function renderBattleLog(battle) {
+    var log = (battle && battle.log) || [];
+    if (!log.length) {
+      ui.battleLog.innerHTML = '<div class="lszs-log-empty">等待战斗开始…</div>';
       return;
     }
-    var statKeys = [
-      ['hp', '❤️ 血量'], ['atk', '⚔️ 攻击'], ['def', '🛡️ 防御'],
-      ['spa', '✨ 特攻'], ['spd', '🔮 特防'], ['spe', '💨 速度']
-    ];
-    ui.bossPanel.innerHTML = bosses.map(function (boss) {
-      var stats = boss.stats || {};
-      var statHtml = statKeys.map(function (item) {
-        var value = stats[item[0]];
-        return '<span class="lszs-boss-stat"><small>' + escHtml(item[1]) + '</small>' +
-          '<b>' + escHtml(value == null ? '待定' : String(value)) + '</b></span>';
-      }).join('');
-      var skills = boss.skills || [];
-      var skillHtml = skills.map(function (skill) {
-        var powerText = skill.power == null ? (skill.type === 'status' ? '—' : '待定') : String(skill.power);
-        var ppText = skill.ppInfinite ? '无限' : (skill.pp == null ? '待定' : String(skill.pp));
-        return '<div class="lszs-boss-skill">' +
-          '<div class="lszs-boss-skill-head"><span>' + escHtml(skill.emoji || '✨') + '</span>' +
-            '<b>' + escHtml(skill.name || '') + '</b>' +
-            '<em class="lszs-skill-type">' + escHtml(skill.typeLabel || '') + '</em></div>' +
-          '<div class="lszs-boss-skill-desc">' + escHtml(skill.description || '') + '</div>' +
-          '<div class="lszs-boss-skill-meta">威力 ' + escHtml(powerText) + ' · PP ' + escHtml(ppText) + '</div>' +
-          '</div>';
-      }).join('');
-      var elementText = boss.elementLabel
-        ? ('<span class="lszs-boss-element">' + escHtml((boss.elementEmoji || '') + ' ' + boss.elementLabel) + '</span>')
-        : '';
-      return '<div class="lszs-boss-item">' +
-        '<div class="lszs-boss-head">' +
-          '<span class="lszs-boss-emoji">' + escHtml(boss.emoji || '👹') + '</span>' +
-          '<div class="lszs-boss-title"><b>' + escHtml(boss.name || '守关 BOSS') + '</b>' +
-            (boss.subtitle ? '<small>' + escHtml(boss.subtitle) + '</small>' : '') + '</div>' +
-          elementText +
-          '<span class="lszs-boss-tag">守关 BOSS</span>' +
-        '</div>' +
-        (boss.description ? '<div class="lszs-boss-desc">' + escHtml(boss.description) + '</div>' : '') +
-        '<div class="lszs-boss-stats">' + statHtml + '</div>' +
-        '<div class="lszs-boss-skills-label">技能（' + skills.length + '）</div>' +
-        '<div class="lszs-boss-skills">' + skillHtml + '</div>' +
-        '</div>';
+    ui.battleLog.innerHTML = log.map(function (item) {
+      var actor = item.actor === 'boss' ? 'boss' : (item.actor === 'player' ? 'player' : 'system');
+      var kind = String(item.kind || 'system').replace(/[^a-z]/g, '');
+      return '<div class="lszs-log-line actor-' + actor + ' kind-' + kind + '">' + escHtml(item.text || '') + '</div>';
     }).join('');
-    ui.bossPanel.classList.remove('hidden');
+    ui.battleLog.scrollTop = ui.battleLog.scrollHeight;
   }
 
-  function showBattleView(data) {
-    // 预留：真实战斗结束后可按 stage.battleDialogues.win / lose 播放战后对话
-    var stage = (data && data.stage) || state.stage || {};
-    var battle = (data && data.battle) || {};
-    state.battle = battle;
-    ui.battleEmoji.textContent = stage.emoji || '⚔️';
-    ui.battleStage.textContent = '第 ' + (stage.order || '?') + ' 关 · ' + (stage.name || '');
-    ui.battleTitle.textContent = battle.status === 'reserved'
-      ? '战斗系统开发中'
-      : (stage.name || '战斗准备');
-    ui.battleSub.textContent = battle.message || (data && data.message) || '正在准备战斗…';
-    ui.battleNote.textContent = battle.status === 'reserved'
-      ? '预留接口：POST /api/liushui_zhishang/battle/start · 后续可在此接入 BOSS 战与奖励结算'
-      : ('战斗状态：' + (battle.status || 'unknown'));
-    renderBossPanel(stage);
-    setView('battle');
+  function renderBattle() {
+    var battle = state.battle;
+    if (!battle) return;
+    var stage = state.stage || {};
+    var bossMeta = (stage.bosses && stage.bosses[0]) || {};
+    var boss = battle.boss || {};
+    var team = battle.team || [];
+    var activePet = activePetOf(battle);
+    var finished = !!battle.finished;
+
+    ui.battleStageNo.textContent = '第 ' + (stage.order || '?') + ' 关';
+    ui.battleStageName.textContent = stage.name || '';
+    ui.battleRound.textContent = finished ? '对局结束' : ('第 ' + (battle.round || 1) + ' 回合');
+
+    var bossElement = elementMeta(bossMeta.element || boss.element);
+    ui.bossBattleEmoji.textContent = bossMeta.emoji || '🛡️';
+    ui.bossBattleName.textContent = boss.name || bossMeta.name || '守关 BOSS';
+    ui.bossBattleElement.textContent = (bossElement.emoji ? bossElement.emoji + ' ' : '') +
+      (bossElement.label || '') + ' · 守关 BOSS';
+    var bossMax = Number(boss.maxHp) || 1;
+    var bossHp = Math.max(0, Number(boss.hp) || 0);
+    var bossPct = Math.max(0, Math.min(100, bossHp / bossMax * 100));
+    ui.bossHpFill.style.width = bossPct.toFixed(1) + '%';
+    ui.bossHpFill.classList.toggle('low', bossPct <= 30);
+    ui.bossHpText.textContent = bossHp + ' / ' + bossMax;
+    ui.bossStages.innerHTML = formatStages(boss.stages);
+    ui.bossSkillChips.innerHTML = ((bossMeta.skills) || []).map(function (skill) {
+      return '<span class="lszs-boss-skill-chip" title="' + escHtml(skill.description || '') + '">' +
+        escHtml((skill.emoji ? skill.emoji + ' ' : '') + (skill.name || '')) + ' · PP∞</span>';
+    }).join('');
+
+    if (activePet) {
+      var petElement = elementMeta(activePet.element);
+      ui.playerPetEmoji.textContent = petElement.emoji || '🐣';
+      ui.playerPetName.textContent = activePet.name || '囧哥';
+      ui.playerPetSub.textContent = (Number(activePet.level) || 1) + '级 · ' +
+        (petElement.label || '') + (activePet.hp > 0 ? '' : ' · 已倒下');
+      var petMax = Number(activePet.maxHp) || 1;
+      var petHp = Math.max(0, Number(activePet.hp) || 0);
+      var petPct = Math.max(0, Math.min(100, petHp / petMax * 100));
+      ui.playerHpFill.style.width = petPct.toFixed(1) + '%';
+      ui.playerHpFill.classList.toggle('low', petPct <= 35);
+      ui.playerHpText.textContent = petHp + ' / ' + petMax;
+      ui.playerStages.innerHTML = formatStages(activePet.stages);
+      var statusParts = [];
+      if (Number(activePet.attackHalveUses) > 0) {
+        statusParts.push('<span class="lszs-status-chip halve">🏖️ 休假减伤剩余 ' + activePet.attackHalveUses + ' 次</span>');
+      }
+      if (petHp <= 0) statusParts.push('<span class="lszs-status-chip dead">💀 已倒下</span>');
+      ui.playerStatus.innerHTML = statusParts.join('');
+    } else {
+      ui.playerPetName.textContent = '—';
+      ui.playerPetSub.textContent = '—';
+      ui.playerStages.innerHTML = '';
+      ui.playerStatus.innerHTML = '';
+      ui.playerHpText.textContent = '0 / 0';
+      ui.playerHpFill.style.width = '0%';
+    }
+
+    // 技能按钮
+    var catalog = state.skillCatalog || {};
+    var skills = activePet ? (activePet.skills || []) : [];
+    if (!skills.length) {
+      ui.battleSkills.innerHTML = '<div class="lszs-control-empty">没有可用技能</div>';
+    } else {
+      ui.battleSkills.innerHTML = skills.map(function (skillId) {
+        var meta = catalog[skillId] || { name: skillId, emoji: '✨', type: 'status', typeLabel: '' };
+        var maxPp = Number(meta.pp) || 0;
+        var pp = activePet.pp && activePet.pp[skillId] != null ? Number(activePet.pp[skillId]) : 0;
+        var disabled = state.busy || finished || pp <= 0;
+        return '<button type="button" class="lszs-battle-skill ' + escHtml(meta.type || 'status') + '"' +
+          ' data-battle-skill="' + escHtml(skillId) + '" title="' + escHtml(meta.description || '') + '"' +
+          (disabled ? ' disabled' : '') + '>' +
+          '<span class="lszs-skill-emoji">' + escHtml(meta.emoji || '✨') + '</span>' +
+          '<span class="lszs-skill-info"><b>' + escHtml(meta.name || skillId) + '</b>' +
+          '<small>' + escHtml(meta.typeLabel || '') + ' · PP ' + pp + (maxPp ? '/' + maxPp : '') + '</small></span>' +
+          '</button>';
+      }).join('');
+    }
+
+    // 队伍切换按钮
+    ui.battleTeam.innerHTML = team.map(function (pet) {
+      var petElement = elementMeta(pet.element);
+      var active = pet.id === battle.activePetId;
+      var alive = pet.hp > 0;
+      var disabled = state.busy || finished || active || !alive;
+      return '<button type="button" class="lszs-team-btn' + (active ? ' active' : '') + (alive ? '' : ' dead') + '"' +
+        ' data-battle-switch="' + escHtml(pet.id) + '"' + (disabled ? ' disabled' : '') + '>' +
+        '<span>' + escHtml(petElement.emoji || '🐣') + '</span>' +
+        '<span class="lszs-team-name">' + escHtml(pet.name || '囧哥') + '</span>' +
+        '<small>' + (Number(pet.level) || 1) + '级 · HP ' + Number(pet.hp) + '/' + Number(pet.maxHp) +
+        (active ? ' · 当前出战' : '') + '</small>' +
+        '</button>';
+    }).join('');
+
+    renderBattleLog(battle);
+    if (!state.result) {
+      ui.battleResult.classList.add('hidden');
+    }
+  }
+
+  async function battleAction(payload) {
+    if (state.busy || !state.battle || state.battle.finished) return;
+    state.busy = true;
+    renderBattle();
+    try {
+      var data = await LSL.api.post('/api/liushui_zhishang/battle/action', payload, {
+        token: LSL.auth.getToken()
+      });
+      state.busy = false;
+      if (!state.active) return;
+      applyBattleResponse(data);
+    } catch (err) {
+      state.busy = false;
+      if (!state.active) return;
+      if (handleAuthError(err)) return;
+      showToast(err.message || '行动失败，请稍后重试', true);
+      renderBattle();
+    }
+  }
+
+  function applyBattleResponse(data) {
+    if (data && data.battle) state.battle = data.battle;
+    if (data && data.skillCatalog) state.skillCatalog = data.skillCatalog;
+    if (data && data.progress) state.progress = data.progress;
+    if (state.battle && state.battle.finished) {
+      showBattleResult(data || {});
+    } else {
+      state.result = null;
+      if (ui.battleResult) ui.battleResult.classList.add('hidden');
+      renderBattle();
+    }
+  }
+
+  function showBattleResult(data) {
+    var battle = state.battle || {};
+    var stage = state.stage || {};
+    var won = battle.winner === 'player';
+    var lines = stage.battleDialogues
+      ? (won ? (stage.battleDialogues.win || []) : (stage.battleDialogues.lose || []))
+      : [];
+    state.result = { won: won, lines: lines, data: data };
+
+    ui.battleResultCard.classList.toggle('lose', !won);
+    ui.resultEmoji.textContent = won ? '🏆' : '💔';
+    ui.resultTitle.textContent = won ? '通关成功！' : '挑战失败…';
+    ui.resultSub.textContent = won
+      ? ('你击败了「' + ((battle.boss && battle.boss.name) || '守关 BOSS') + '」，成功通关「' + (stage.name || '') + '」！')
+      : ('「' + (stage.name || '') + '」挑战失败，调整状态后再来挑战吧。');
+
+    var rewards = [];
+    if (won && data.stageCleared) {
+      rewards.push('<span class="lszs-result-chip cleared">✅ 已通关「' + escHtml(stage.name || '') + '」</span>');
+    }
+    (data.unlockedTitles || []).forEach(function (title) {
+      rewards.push('<span class="lszs-result-chip title">🏷️ 获得新称号「' + escHtml(title.name || '') + '」</span>');
+    });
+    var progress = data.progress || state.progress;
+    if (won && progress) {
+      var nextStage = null;
+      var nextOrder = (Number(stage.order) || 0) + 1;
+      (state.stages || []).forEach(function (item) {
+        if (Number(item.order) === nextOrder) nextStage = item;
+      });
+      if (nextStage && (progress.unlockedStages || []).indexOf(nextStage.id) >= 0) {
+        rewards.push('<span class="lszs-result-chip unlock">🔓 下一关「' + escHtml(nextStage.name || '') +
+          '」已解锁' + (nextStage.status !== 'available' ? '（敬请期待）' : '') + '</span>');
+      }
+    }
+    ui.resultRewards.innerHTML = rewards.join('');
+    ui.resultRewards.classList.toggle('hidden', !rewards.length);
+
+    ui.resultDialogues.innerHTML = (lines || []).map(function (line) {
+      return '<div class="lszs-result-line role-' + roleClass(line.role) + '">' +
+        '<b>' + escHtml((line.emoji ? line.emoji + ' ' : '') + (line.speaker || '')) + '</b>' +
+        '<span>' + escHtml(line.text || '') + '</span></div>';
+    }).join('');
+    ui.resultRetry.classList.toggle('hidden', won);
+    renderBattle();
+    ui.battleResult.classList.remove('hidden');
+    if (won && LSL.titles) LSL.titles.sync();
   }
 
   async function enterBattle() {
@@ -472,7 +775,14 @@
       ui.enterBattleBtn.disabled = false;
       ui.nextBtn.disabled = false;
       if (!state.active) return;
-      showBattleView(data);
+      state.skillCatalog = data.skillCatalog || state.skillCatalog;
+      if (data.stage) state.stage = data.stage;
+      state.battle = data.battle || null;
+      state.result = null;
+      if (data.progress) state.progress = data.progress;
+      if (ui.battleResult) ui.battleResult.classList.add('hidden');
+      setView('battle');
+      renderBattle();
     } catch (err) {
       state.busy = false;
       ui.enterBattleBtn.disabled = false;
@@ -480,7 +790,15 @@
       if (!state.active) return;
       if (handleAuthError(err)) return;
       showToast(err.message || '进入战斗失败，请稍后重试', true);
+      if (err.code === 'STAGE_LOCKED' || err.code === 'STAGE_COMING_SOON') backToStages();
     }
+  }
+
+  function leaveBattle() {
+    if (state.battle && !state.battle.finished) {
+      if (!window.confirm('确定要放弃当前挑战并返回关卡选择吗？')) return;
+    }
+    backToStages();
   }
 
   function start() {
@@ -490,6 +808,8 @@
     state.busy = false;
     state.stage = null;
     state.battle = null;
+    state.result = null;
+    state.comingStage = null;
     state.phase = 'intro';
     state.lines = [];
     state.lineIndex = 0;
@@ -497,6 +817,7 @@
     if (LSL.presence) LSL.presence.setGame('liushui_zhishang');
     ui.meName.textContent = user.username;
     hideToast();
+    if (ui.battleResult) ui.battleResult.classList.add('hidden');
     setView('stages');
     loadStages();
   }
@@ -531,15 +852,40 @@
       choiceSub: $('#lszsChoiceSub'),
       enterBattleBtn: $('#btnLszsEnterBattle'),
       declineBattleBtn: $('#btnLszsDeclineBattle'),
+      comingView: $('#lszsComingView'),
+      comingEmoji: $('#lszsComingEmoji'),
+      comingStage: $('#lszsComingStage'),
+      comingSub: $('#lszsComingSub'),
       battleView: $('#lszsBattleView'),
-      battleEmoji: $('#lszsBattleEmoji'),
-      battleStage: $('#lszsBattleStage'),
-      battleTitle: $('#lszsBattleTitle'),
-      battleSub: $('#lszsBattleSub'),
-      bossPanel: $('#lszsBossPanel'),
-      battleNote: $('#lszsBattleNote'),
-      replayBtn: $('#btnLszsReplayDialogue'),
-      battleBackBtn: $('#btnLszsBattleBack')
+      battleStageNo: $('#lszsBattleStageNo'),
+      battleStageName: $('#lszsBattleStageName'),
+      battleRound: $('#lszsBattleRound'),
+      bossBattleEmoji: $('#lszsBossBattleEmoji'),
+      bossBattleName: $('#lszsBossBattleName'),
+      bossBattleElement: $('#lszsBossBattleElement'),
+      bossStages: $('#lszsBossStages'),
+      bossHpFill: $('#lszsBossHpFill'),
+      bossHpText: $('#lszsBossHpText'),
+      bossSkillChips: $('#lszsBossSkillChips'),
+      playerPetEmoji: $('#lszsPlayerPetEmoji'),
+      playerPetName: $('#lszsPlayerPetName'),
+      playerPetSub: $('#lszsPlayerPetSub'),
+      playerStages: $('#lszsPlayerStages'),
+      playerHpFill: $('#lszsPlayerHpFill'),
+      playerHpText: $('#lszsPlayerHpText'),
+      playerStatus: $('#lszsPlayerStatus'),
+      battleLog: $('#lszsBattleLog'),
+      battleSkills: $('#lszsBattleSkills'),
+      battleTeam: $('#lszsBattleTeam'),
+      battleResult: $('#lszsBattleResult'),
+      battleResultCard: $('#lszsBattleResultCard'),
+      resultEmoji: $('#lszsResultEmoji'),
+      resultTitle: $('#lszsResultTitle'),
+      resultSub: $('#lszsResultSub'),
+      resultRewards: $('#lszsResultRewards'),
+      resultDialogues: $('#lszsResultDialogues'),
+      resultRetry: $('#btnLszsResultRetry'),
+      resultBack: $('#btnLszsResultBack')
     };
   }
 
@@ -574,11 +920,33 @@
       playClick();
       startBranch('decline');
     });
-    ui.replayBtn.addEventListener('click', function () {
+    $('#btnLszsComingBack').addEventListener('click', function () {
       playClick();
-      if (state.stage) openDialogue(state.stage);
+      backToStages();
     });
-    ui.battleBackBtn.addEventListener('click', function () {
+    $('#btnLszsBattleLeave').addEventListener('click', function () {
+      playClick();
+      leaveBattle();
+    });
+    ui.battleSkills.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-battle-skill]') : null;
+      if (!btn || btn.disabled) return;
+      playClick();
+      battleAction({ skill: btn.getAttribute('data-battle-skill') });
+    });
+    ui.battleTeam.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-battle-switch]') : null;
+      if (!btn || btn.disabled) return;
+      playClick();
+      battleAction({ action: 'switch', petId: btn.getAttribute('data-battle-switch') });
+    });
+    ui.resultRetry.addEventListener('click', function () {
+      playClick();
+      state.result = null;
+      if (ui.battleResult) ui.battleResult.classList.add('hidden');
+      enterBattle();
+    });
+    ui.resultBack.addEventListener('click', function () {
       playClick();
       backToStages();
     });
@@ -587,6 +955,7 @@
       var k = (e.key || '').toLowerCase();
       if (k === 'escape') {
         if (state.view === 'stages') LSL.router.go('lobby');
+        else if (state.view === 'battle') leaveBattle();
         else backToStages();
         return;
       }

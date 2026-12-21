@@ -20,10 +20,12 @@ from .responses import ok
 
 TITLE_LIU_SHUI_LA = "liu_shui_la"
 TITLE_JIONG_GE_HE_NI_WAN = "jiong_ge_he_ni_wan"
+TITLE_ZOU_CHU_CHU_ZU_WU = "zou_chu_chu_zu_wu"
 
 TITLE_ORDER = (
     TITLE_LIU_SHUI_LA,
     TITLE_JIONG_GE_HE_NI_WAN,
+    TITLE_ZOU_CHU_CHU_ZU_WU,
 )
 
 TITLE_CATALOG = {
@@ -40,6 +42,13 @@ TITLE_CATALOG = {
         "emoji": "🐣",
         "theme": "pet",
         "description": "成功获得一只新的囧哥即可获得",
+    },
+    TITLE_ZOU_CHU_CHU_ZU_WU: {
+        "id": TITLE_ZOU_CHU_CHU_ZU_WU,
+        "name": "走出出租屋",
+        "emoji": "🚪",
+        "theme": "story",
+        "description": "通关流水之殇第一关「突破出租屋」即可获得",
     },
 }
 

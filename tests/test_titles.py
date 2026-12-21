@@ -22,6 +22,7 @@ from app.titles import (
     TITLE_JIONG_GE_HE_NI_WAN,
     TITLE_LIU_SHUI_LA,
     TITLE_ORDER,
+    TITLE_ZOU_CHU_CHU_ZU_WU,
     equipped_title_id,
     public_title_for_user,
     title_catalog,
@@ -41,14 +42,19 @@ class SeqRng:
 
 
 class TitleModelStorageTests(unittest.TestCase):
-    def test_title_catalog_defines_two_initial_titles(self):
-        self.assertEqual(TITLE_ORDER, (TITLE_LIU_SHUI_LA, TITLE_JIONG_GE_HE_NI_WAN))
+    def test_title_catalog_defines_initial_titles(self):
+        self.assertEqual(
+            TITLE_ORDER,
+            (TITLE_LIU_SHUI_LA, TITLE_JIONG_GE_HE_NI_WAN, TITLE_ZOU_CHU_CHU_ZU_WU),
+        )
         catalog = title_catalog()
         by_id = {item["id"]: item for item in catalog}
         self.assertEqual(by_id[TITLE_LIU_SHUI_LA]["name"], "流水啦！")
         self.assertEqual(by_id[TITLE_LIU_SHUI_LA]["description"], "成功进行一次 LOL哥真胆大游戏即可获得")
         self.assertEqual(by_id[TITLE_JIONG_GE_HE_NI_WAN]["name"], "囧哥和你玩")
         self.assertEqual(by_id[TITLE_JIONG_GE_HE_NI_WAN]["description"], "成功获得一只新的囧哥即可获得")
+        self.assertEqual(by_id[TITLE_ZOU_CHU_CHU_ZU_WU]["name"], "走出出租屋")
+        self.assertEqual(by_id[TITLE_ZOU_CHU_CHU_ZU_WU]["description"], "通关流水之殇第一关「突破出租屋」即可获得")
         for item in catalog:
             for field in ("id", "name", "emoji", "theme", "description"):
                 self.assertIn(field, item)
@@ -199,12 +205,12 @@ class TitleApiTests(unittest.TestCase):
         status, data = self.request("GET", "/api/titles", token=token)
         self.assertEqual(status, 200, data)
         self.assertEqual(data["obtainedCount"], 0)
-        self.assertEqual(data["total"], 2)
+        self.assertEqual(data["total"], 3)
         self.assertEqual(data["equippedTitle"], "")
         self.assertIsNone(data["equippedTitleInfo"])
         self.assertEqual(data["unlockedTitles"], [])
         by_id = {item["id"]: item for item in data["titles"]}
-        self.assertEqual(set(by_id), {TITLE_LIU_SHUI_LA, TITLE_JIONG_GE_HE_NI_WAN})
+        self.assertEqual(set(by_id), {TITLE_LIU_SHUI_LA, TITLE_JIONG_GE_HE_NI_WAN, TITLE_ZOU_CHU_CHU_ZU_WU})
         for item in data["titles"]:
             self.assertFalse(item["obtained"])
             self.assertFalse(item["equipped"])

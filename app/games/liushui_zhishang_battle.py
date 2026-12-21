@@ -27,6 +27,9 @@ from ..errors import ApiError
 from ..pets import effective_level, element_counters, pet_level_hp
 from ..skills import SKILL_BY_ID
 
+REGEN_HEAL = 30
+DOT_DAMAGE = 50
+
 BATTLE_STATUS_RESERVED = "reserved"
 
 PLAYER_BASE_STATS = {
@@ -63,6 +66,17 @@ def _stage_value(base, stage):
 
 def _clamp_stage(stage, delta):
     return max(-MAX_STAGE, min(MAX_STAGE, stage + delta))
+
+
+def _fresh_effects():
+    return {
+        "critFromRound": None,
+        "critUntilRound": None,
+        "specialHalfTurns": 0,
+        "physicalHalfTurns": 0,
+        "regenTurns": 0,
+        "dotTurns": 0,
+    }
 
 
 def choose_boss_skill(player_def_stage, attack_halve_uses, vacation_cooldown, last_boss_skill):
@@ -180,6 +194,7 @@ class LiuShuiZhiShangBattle:
                 "skills": skills,
                 "pp": {sid: int(SKILL_BY_ID[sid]["pp"]) for sid in skills},
                 "stages": {"atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+                "effects": _fresh_effects(),
                 "attackHalveUses": 0,
             })
         if not self.pets:
@@ -240,6 +255,7 @@ class LiuShuiZhiShangBattle:
                     "skills": list(pet["skills"]),
                     "pp": dict(pet["pp"]),
                     "stages": dict(pet["stages"]),
+                    "effects": dict(pet["effects"]),
                     "attackHalveUses": pet["attackHalveUses"],
                 }
                 for pet in self.pets
@@ -330,13 +346,48 @@ class LiuShuiZhiShangBattle:
         })
 
     def _end_round(self):
+        pet = self.active_pet
+        if not self.finished and pet["hp"] > 0:
+            effects = pet["effects"]
+            if effects.get("dotTurns", 0) > 0 and self.boss_state["hp"] > 0:
+                self.boss_state["hp"] = max(0, self.boss_state["hp"] - DOT_DAMAGE)
+                self._log(
+                    "player",
+                    "【逆风尿】效果使 {} 额外减少 {} 点体力（剩余 {}/{}）".format(
+                        self.boss_state["name"], DOT_DAMAGE,
+                        self.boss_state["hp"], self.boss_state["maxHp"]
+                    ),
+                    "effect",
+                )
+                if self.boss_state["hp"] <= 0:
+                    self._finish("player")
+            if not self.finished and effects.get("regenTurns", 0) > 0:
+                before = pet["hp"]
+                pet["hp"] = min(pet["maxHp"], pet["hp"] + REGEN_HEAL)
+                healed = pet["hp"] - before
+                if healed > 0:
+                    self._log(
+                        "player",
+                        "{} 的【喘息】效果回复了 {} 点体力（当前 {}/{}）".format(
+                            pet["name"], healed, pet["hp"], pet["maxHp"]
+                        ),
+                        "effect",
+                    )
+            for key in ("specialHalfTurns", "physicalHalfTurns", "regenTurns", "dotTurns"):
+                if effects.get(key, 0) > 0:
+                    effects[key] -= 1
         if self.boss_state["vacationCooldown"] > 0:
             self.boss_state["vacationCooldown"] -= 1
 
+    @staticmethod
+    def _reset_pet_temporary(pet):
+        pet["stages"] = {key: 0 for key in ("atk", "def", "spa", "spd", "spe")}
+        pet["effects"] = _fresh_effects()
+        pet["attackHalveUses"] = 0
+
     def _handle_active_faint(self):
         pet = self.active_pet
-        pet["stages"] = {key: 0 for key in ("atk", "def", "spa", "spd", "spe")}
-        pet["attackHalveUses"] = 0
+        self._reset_pet_temporary(pet)
         self._log("player", "{} 倒下了！".format(pet["name"]), "faint")
         for index, other in enumerate(self.pets):
             if other["hp"] > 0:
@@ -347,12 +398,9 @@ class LiuShuiZhiShangBattle:
 
     def _switch_active(self, target_index, clear_old=True):
         if clear_old:
-            old = self.active_pet
-            old["stages"] = {key: 0 for key in ("atk", "def", "spa", "spd", "spe")}
-            old["attackHalveUses"] = 0
+            self._reset_pet_temporary(self.active_pet)
         new_pet = self.pets[target_index]
-        new_pet["stages"] = {key: 0 for key in ("atk", "def", "spa", "spd", "spe")}
-        new_pet["attackHalveUses"] = 0
+        self._reset_pet_temporary(new_pet)
         self.active_index = target_index
 
     def _crit_roll(self):
@@ -362,6 +410,12 @@ class LiuShuiZhiShangBattle:
 
     def _element_multiplier(self, attacker, defender):
         return 1.4 if element_counters(attacker, defender) else 1.0
+
+    def _is_crit_guaranteed(self, pet):
+        effects = pet["effects"]
+        start = effects.get("critFromRound")
+        until = effects.get("critUntilRound")
+        return start is not None and until is not None and start <= self.round <= until
 
     def _apply_player_action(self, pet, skill_id):
         definition = SKILL_BY_ID[skill_id]
@@ -379,6 +433,32 @@ class LiuShuiZhiShangBattle:
                 pet["name"], definition["name"]
             ), "status")
             return
+        if skill_id == "ji_ta_tan_chang":
+            for key in ("def", "spd", "spe"):
+                pet["stages"][key] = _clamp_stage(pet["stages"][key], 2)
+            self._log("player", "{} 使用【{}】，自身防御、特防、速度等级 +2".format(
+                pet["name"], definition["name"]
+            ), "status")
+            return
+        if skill_id == "ca_han":
+            pet["effects"]["critFromRound"] = self.round + 1
+            pet["effects"]["critUntilRound"] = self.round + 2
+            self._log("player", "{} 使用【{}】，接下来 2 回合直接攻击必定致命一击".format(
+                pet["name"], definition["name"]
+            ), "status")
+            return
+        if skill_id == "tian_yuan_cui_ji_bao":
+            pet["effects"]["specialHalfTurns"] = max(pet["effects"]["specialHalfTurns"], 5)
+            self._log("player", "{} 使用【{}】，5 回合内受到的特殊攻击伤害减半".format(
+                pet["name"], definition["name"]
+            ), "status")
+            return
+        if skill_id == "xiao_niu":
+            pet["effects"]["physicalHalfTurns"] = max(pet["effects"]["physicalHalfTurns"], 5)
+            self._log("player", "{} 使用【{}】，5 回合内受到的物理攻击伤害减半".format(
+                pet["name"], definition["name"]
+            ), "status")
+            return
         if definition["type"] in ("physical", "special"):
             is_physical = definition["type"] == "physical"
             if is_physical:
@@ -392,10 +472,11 @@ class LiuShuiZhiShangBattle:
                     self.boss_state["stats"]["spd"], self.boss_state["stages"]["spd"]
                 )
             damage = max(0, _round_half_up(definition["power"] * attack_value - defense_value))
-            damage = _round_half_up(
-                damage * self._element_multiplier(pet["element"], self.boss_state["element"])
-            )
-            crit = self._crit_roll()
+            type_multiplier = self._element_multiplier(pet["element"], self.boss_state["element"])
+            damage = _round_half_up(damage * type_multiplier)
+            crit = self._is_crit_guaranteed(pet)
+            if not crit and self.crit_enabled and self.rng.random() < CRIT_CHANCE:
+                crit = True
             if crit:
                 damage = _round_half_up(damage * CRIT_MULTIPLIER)
             halved = False
@@ -408,15 +489,51 @@ class LiuShuiZhiShangBattle:
             text = "{} 使用【{}】，对 {} 造成 {} 点伤害".format(
                 pet["name"], definition["name"], self.boss_state["name"], damage
             )
+            if type_multiplier > 1:
+                text += "（系别克制 ×{}）".format(type_multiplier)
             if crit:
                 text += "（致命一击！）"
             if halved:
                 text += "（休假减半）"
             self._log("player", text, "attack")
+
+            if self.boss_state["hp"] <= 0:
+                return
+
+            # 造成伤害后的回复/附加效果
+            if skill_id == "mo_hei":
+                self._heal_player(pet, damage // 2, definition["name"])
+            elif skill_id == "guai_dan_ke_ke_qiu":
+                self._heal_player(pet, damage // 8, definition["name"])
             if skill_id == "pao_bu" and self.rng.random() < 0.15:
                 self.boss_state["stages"]["spa"] = _clamp_stage(self.boss_state["stages"]["spa"], -1)
+                self._log("player", "{} 的特攻等级下降".format(self.boss_state["name"]), "status")
+            elif skill_id == "jian_mao" and self.rng.random() < 0.10:
+                self.boss_state["stages"]["def"] = _clamp_stage(self.boss_state["stages"]["def"], -1)
+                self._log("player", "{} 的防御等级下降".format(self.boss_state["name"]), "status")
+            elif skill_id == "chuan_xi":
+                pet["effects"]["regenTurns"] = max(pet["effects"]["regenTurns"], 3)
+                self._log("player", "{} 进入喘息状态，3 回合内每回合回复 {} 点体力".format(
+                    pet["name"], REGEN_HEAL
+                ), "effect")
+            elif skill_id == "ni_feng_niao":
+                pet["effects"]["dotTurns"] = max(pet["effects"]["dotTurns"], 3)
+                self._log("player", "{} 进入逆风尿状态，3 回合内每回合额外减少 {} 点体力".format(
+                    self.boss_state["name"], DOT_DAMAGE
+                ), "effect")
             return
-        raise ApiError(400, "INVALID_SKILL", "该技能暂未在 BOSS 战中实现")
+        self._log("player", "{} 使用【{}】".format(pet["name"], definition["name"]), "status")
+
+    def _heal_player(self, pet, amount, label):
+        if amount <= 0 or pet["hp"] <= 0:
+            return
+        before = pet["hp"]
+        pet["hp"] = min(pet["maxHp"], pet["hp"] + amount)
+        healed = pet["hp"] - before
+        if healed > 0:
+            self._log("player", "{} 的【{}】回复了 {} 点体力（当前 {}/{}）".format(
+                pet["name"], label, healed, pet["hp"], pet["maxHp"]
+            ), "heal")
 
     def _apply_boss_skill(self, skill_id, pet):
         self.boss_state["lastSkill"] = skill_id
@@ -444,19 +561,26 @@ class LiuShuiZhiShangBattle:
             attack_value = self.boss_state["stats"]["atk"]
             defense_value = _stage_value(PLAYER_BASE_STATS["def"], pet["stages"]["def"])
             damage = max(0, _round_half_up(power * attack_value - defense_value))
-            damage = _round_half_up(
-                damage * self._element_multiplier(self.boss_state["element"], pet["element"])
-            )
+            type_multiplier = self._element_multiplier(self.boss_state["element"], pet["element"])
+            damage = _round_half_up(damage * type_multiplier)
             crit = self._crit_roll()
             if crit:
                 damage = _round_half_up(damage * CRIT_MULTIPLIER)
+            halved = False
+            if pet["effects"].get("physicalHalfTurns", 0) > 0:
+                damage = _round_half_up(damage * 0.5)
+                halved = True
             damage = max(0, damage)
             pet["hp"] = max(0, pet["hp"] - damage)
             text = "{} 使用【{}】，对 {} 造成 {} 点伤害".format(
                 self.boss_state["name"], definition.get("name", "调整流水线"), pet["name"], damage
             )
+            if type_multiplier > 1:
+                text += "（系别克制 ×{}）".format(type_multiplier)
             if crit:
                 text += "（致命一击！）"
+            if halved:
+                text += "（物理伤害减半）"
             self._log("boss", text, "attack")
             return
         raise ValueError("unknown boss skill: {}".format(skill_id))
