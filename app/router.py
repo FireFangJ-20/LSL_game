@@ -16,12 +16,13 @@ from .errors import ApiError
 class RequestContext:
     """传给接口处理函数的请求上下文（与具体 HTTP 服务器实现解耦）。"""
 
-    def __init__(self, method, path, query, headers, raw_body=b""):
+    def __init__(self, method, path, query, headers, raw_body=b"", client_ip=""):
         self.method = method
         self.path = path
         self.query = query or {}
         self.headers = headers or {}       # 已统一转为小写键
         self.raw_body = raw_body
+        self.client_ip = client_ip         # TCP 对端 IP（用于 IP 维度限流，不信任请求头）
         self.username = ""                 # auth=True 时由 Router 注入
         self.token = ""                    # auth=True 时由 Router 注入
         self._json_cache = None
@@ -77,14 +78,14 @@ class Router:
     def routes(self):
         return sorted(self._routes.values(), key=lambda r: (r.path, r.method))
 
-    def dispatch(self, method, path, query=None, headers=None, raw_body=b""):
+    def dispatch(self, method, path, query=None, headers=None, raw_body=b"", client_ip=""):
         method = method.upper()
         route = self._routes.get((method, path))
         if route is None:
             raise ApiError(404, "NOT_FOUND", "接口不存在")
 
         norm_headers = {str(k).lower(): v for k, v in (headers or {}).items()}
-        ctx = RequestContext(method, path, query, norm_headers, raw_body)
+        ctx = RequestContext(method, path, query, norm_headers, raw_body, client_ip=client_ip)
 
         if route.version:
             self._check_version(ctx)

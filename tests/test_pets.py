@@ -463,6 +463,14 @@ class PetApiTests(unittest.TestCase):
         self.assertEqual(status, 201, data)
         return data["token"]
 
+    def set_points(self, username, points):
+        """测试准备：直接写入积分，避免通过 /api/score 提交不符合反外挂上限的分数。"""
+        with self.application.storage.lock:
+            db = self.application.storage.load()
+            user = self.application.storage.find_user(db, username)
+            user["totalPoints"] = points
+            self.application.storage.save(db)
+
     def test_initial_pets_and_warehouse_backpack_operations(self):
         token = self.register("PetFlowA")
         status, data = self.request("GET", "/api/pets", token=token)
@@ -595,10 +603,7 @@ class PetApiTests(unittest.TestCase):
         self.assertEqual(data["code"], "INSUFFICIENT_POINTS")
 
         # 150000 积分可把水系囧哥从 1 级升到 4 级（每次 50000），其他囧哥等级不变
-        status, data = self.request("POST", "/api/score", {
-            "points": 150000, "roundId": "pet-level-up-1",
-        }, token=token)
-        self.assertEqual(status, 200, data)
+        self.set_points("PetLevelA", 150000)
         expected = [(2, 200, 3, 300, 100000), (3, 300, 4, 500, 50000), (4, 500, None, None, 0)]
         for index, (level, hp, next_level, next_hp, points_left) in enumerate(expected):
             status, data = self.request("POST", "/api/pets/level-up", {"petId": water}, token=token)
@@ -624,10 +629,7 @@ class PetApiTests(unittest.TestCase):
 
         # 仓库中的囧哥也可以单独升级，且不与其他囧哥共享等级
         self.request("POST", "/api/pets/move", {"petId": fire, "to": "warehouse"}, token=token)
-        status, data = self.request("POST", "/api/score", {
-            "points": 50000, "roundId": "pet-level-up-2",
-        }, token=token)
-        self.assertEqual(status, 200, data)
+        self.set_points("PetLevelA", 50000)
         status, data = self.request("POST", "/api/pets/level-up", {"petId": fire}, token=token)
         self.assertEqual(status, 200, data)
         self.assertEqual(data["pet"]["level"], 2)
@@ -646,10 +648,7 @@ class PetApiTests(unittest.TestCase):
 
     def test_per_pet_independent_learning_and_equip(self):
         token = self.register("PetSkillA")
-        status, data = self.request("POST", "/api/score", {
-            "points": 20000, "roundId": "pet-skill-a-1",
-        }, token=token)
-        self.assertEqual(status, 200)
+        self.set_points("PetSkillA", 20000)
         status, data = self.request("GET", "/api/pets", token=token)
         water, fire, grass = [p["id"] for p in data["backpack"]]
 
