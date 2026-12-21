@@ -1,4 +1,4 @@
-/* 所有用户弹窗：展示所有玩家昵称与在线状态（在线 / 离线 / 游戏中，含具体游戏）。
+/* 所有用户弹窗：展示所有玩家昵称、已装配称号与在线状态（在线 / 离线 / 游戏中，含具体游戏）。
  * 数据来自 GET /api/users；弹窗打开期间每 5 秒自动刷新。
  */
 (function () {
@@ -100,7 +100,10 @@
       var isMe = item.username === me;
       html += '<div class="users-row ' + cls + (isMe ? ' me' : '') + '">' +
         '<span class="users-avatar">' + esc(LSL.util.firstChar(item.username)) + '</span>' +
-        '<span class="users-name">' + esc(item.username) + (isMe ? '<em>我</em>' : '') + '</span>' +
+        '<span class="users-name-wrap">' +
+          '<span class="users-name">' + esc(item.username) + (isMe ? '<em>我</em>' : '') + '</span>' +
+          LSL.util.titleBadge(item.title) +
+        '</span>' +
         '<span class="users-status ' + cls + '">' + esc(label) + '</span>' +
         '</div>';
     });

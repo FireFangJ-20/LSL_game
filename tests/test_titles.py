@@ -272,6 +272,13 @@ class TitleApiTests(unittest.TestCase):
         by_id = {item["id"]: item for item in data["titles"]}
         self.assertTrue(by_id[TITLE_LIU_SHUI_LA]["equipped"])
 
+        # 所有用户列表也展示已装配称号
+        status, data = self.request("GET", "/api/users", token=token)
+        self.assertEqual(status, 200, data)
+        row = next(item for item in data["users"] if item["username"] == "TitlePlayer")
+        self.assertEqual(row["title"]["id"], TITLE_LIU_SHUI_LA)
+        self.assertEqual(row["title"]["name"], "流水啦！")
+
         # 积分排行榜与农贸市场排行榜都展示已装配称号
         status, data = self.request("GET", "/api/leaderboard", token=token)
         row = next(item for item in data["leaderboard"] if item["username"] == "TitlePlayer")
@@ -289,6 +296,9 @@ class TitleApiTests(unittest.TestCase):
         self.assertIsNone(data["equippedTitleInfo"])
         status, data = self.request("GET", "/api/leaderboard", token=token)
         row = next(item for item in data["leaderboard"] if item["username"] == "TitlePlayer")
+        self.assertIsNone(row["title"])
+        status, data = self.request("GET", "/api/users", token=token)
+        row = next(item for item in data["users"] if item["username"] == "TitlePlayer")
         self.assertIsNone(row["title"])
 
         # 持久化到 admin.json

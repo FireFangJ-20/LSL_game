@@ -265,7 +265,7 @@ class UsersPresenceApiTests(ApiTestBase):
         self.assertEqual((data["online"], data["ingame"], data["offline"]), (2, 0, 0))
         rows = {row["username"]: row for row in data["users"]}
         self.assertEqual(rows["PresenceA"], {
-            "username": "PresenceA", "status": "online", "gameId": None, "gameName": None,
+            "username": "PresenceA", "status": "online", "gameId": None, "gameName": None, "title": None,
         })
         self.assertEqual(rows["PresenceB"]["status"], "online")
 
@@ -277,6 +277,7 @@ class UsersPresenceApiTests(ApiTestBase):
         rows = {row["username"]: row for row in data["users"]}
         self.assertEqual(rows["PresenceA"], {
             "username": "PresenceA", "status": "ingame", "gameId": "lol_ge", "gameName": "LOL哥真胆大",
+            "title": None,
         })
         self.assertEqual(rows["PresenceB"]["status"], "online")
         self.assertEqual((data["online"], data["ingame"], data["offline"]), (1, 1, 0))
