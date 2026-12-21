@@ -5,13 +5,13 @@ admin.json 结构：
     "username": str,
     "password": str,
     "totalPoints": int,
-    "learnedSkills": [str, ...],    # 可选；旧数据缺失时按默认初始技能处理
-    "equippedSkills": [str, ...],   # 可选；最多携带 4 个技能
     "marketWins": int,              # 可选；农贸市场获胜场数
     "marketGames": int,             # 可选；农贸市场总对局场数（含胜/负）
+    "unlockedTitles": [str],        # 可选；已获得的称号 id 列表
+    "equippedTitle": str,           # 可选；当前装配的称号 id，空字符串表示未装配
     "pets": [                       # 可选；旧数据缺失时按默认水火草三只初始化
       {"id": str, "element": "water|fire|grass|coco", "location": "backpack|warehouse",
-       "assembled": bool, "learnedSkills": [str], "equippedSkills": [str]}
+       "assembled": bool, "level": int, "learnedSkills": [str], "equippedSkills": [str]}
     ]
   }]}
 
@@ -25,7 +25,8 @@ import threading
 from fractions import Fraction
 
 from .errors import DataFileError
-from .pets import ELEMENT_INFO, LOCATIONS
+from .pets import ELEMENT_INFO, LOCATIONS, PET_LEVEL_HP
+from .titles import TITLE_CATALOG, public_title_for_user
 
 
 def empty_db():
@@ -47,7 +48,7 @@ class AdminStore:
                 self.load()
 
     def load(self):
-        """读取并规范化 admin.json，保留约定的用户字段与可选技能字段。"""
+        """读取并规范化 admin.json，保留约定的用户字段（旧版账号级技能字段会被忽略丢弃）。"""
         if not os.path.exists(self.path):
             return empty_db()
         try:
@@ -71,14 +72,6 @@ class AdminStore:
             if isinstance(total, bool) or not isinstance(total, int) or total < 0:
                 raise DataFileError("用户 {} 的 totalPoints 应为非负整数".format(username))
             normalized = {"username": username, "password": password, "totalPoints": total}
-            for field in ("learnedSkills", "equippedSkills"):
-                if field in item:
-                    value = item.get(field)
-                    if not isinstance(value, list) or any(
-                        not isinstance(skill, str) or not skill for skill in value
-                    ):
-                        raise DataFileError("用户 {} 的 {} 应为字符串数组".format(username, field))
-                    normalized[field] = list(value)
             for field in ("marketWins", "marketGames"):
                 if field in item:
                     value = item.get(field)
@@ -87,6 +80,30 @@ class AdminStore:
                     normalized[field] = value
             if normalized.get("marketWins", 0) > normalized.get("marketGames", 0):
                 raise DataFileError("用户 {} 的 marketWins 不能大于 marketGames".format(username))
+            if "unlockedTitles" in item:
+                titles = item.get("unlockedTitles")
+                if not isinstance(titles, list):
+                    raise DataFileError("用户 {} 的 unlockedTitles 应为数组".format(username))
+                normalized_titles = []
+                seen_titles = set()
+                for title_id in titles:
+                    if not isinstance(title_id, str) or title_id not in TITLE_CATALOG:
+                        raise DataFileError("用户 {} 存在不合法的称号 id".format(username))
+                    if title_id in seen_titles:
+                        raise DataFileError("用户 {} 存在重复的称号 id {}".format(username, title_id))
+                    seen_titles.add(title_id)
+                    normalized_titles.append(title_id)
+                normalized["unlockedTitles"] = normalized_titles
+            if "equippedTitle" in item:
+                equipped = item.get("equippedTitle")
+                if not isinstance(equipped, str):
+                    raise DataFileError("用户 {} 的 equippedTitle 应为字符串".format(username))
+                if equipped:
+                    if equipped not in TITLE_CATALOG:
+                        raise DataFileError("用户 {} 的 equippedTitle 称号不存在".format(username))
+                    if equipped not in normalized.get("unlockedTitles", []):
+                        raise DataFileError("用户 {} 装配了尚未获得的称号 {}".format(username, equipped))
+                normalized["equippedTitle"] = equipped
             if "pets" in item:
                 pets = item.get("pets")
                 if not isinstance(pets, list):
@@ -117,6 +134,13 @@ class AdminStore:
                         "location": location,
                         "assembled": assembled,
                     }
+                    if "level" in pet:
+                        level = pet.get("level")
+                        if isinstance(level, bool) or not isinstance(level, int) or level not in PET_LEVEL_HP:
+                            raise DataFileError("用户 {} 的囧哥 {} level 应为 1–4 的整数".format(
+                                username, pet_id
+                            ))
+                        normalized_pet["level"] = level
                     for field in ("learnedSkills", "equippedSkills"):
                         if field in pet:
                             value = pet.get(field)
@@ -210,7 +234,7 @@ class AdminStore:
 
     @staticmethod
     def leaderboard(db):
-        """排行榜只返回名次与用户名，不返回任何积分字段；同分并列。"""
+        """排行榜只返回名次、用户名与已装配称号，不返回任何积分字段；同分并列。"""
         users = sorted(db["users"], key=lambda u: (-u["totalPoints"], u["username"].casefold()))
         board = []
         last_points = None
@@ -223,12 +247,16 @@ class AdminStore:
                 rank = index
                 last_points = points
                 last_rank = rank
-            board.append({"rank": rank, "username": user["username"]})
+            board.append({
+                "rank": rank,
+                "username": user["username"],
+                "title": public_title_for_user(user),
+            })
         return board
 
     @staticmethod
     def market_leaderboard(db):
-        """农贸市场排行榜：按胜场降序、胜率降序排名，返回胜场、总场数与胜率。"""
+        """农贸市场排行榜：按胜场降序、胜率降序排名，返回胜场、总场数、胜率与已装配称号。"""
         rows = []
         for user in db["users"]:
             wins, games, rate = AdminStore.market_stats(user)
@@ -252,5 +280,6 @@ class AdminStore:
                 "wins": wins,
                 "games": games,
                 "winRate": rate,
+                "title": public_title_for_user(user),
             })
         return board

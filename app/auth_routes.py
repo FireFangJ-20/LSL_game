@@ -9,7 +9,6 @@ import re
 from .errors import ApiError
 from .responses import ok
 from .pets import default_pets
-from .skills import DEFAULT_EQUIPPED_SKILLS, DEFAULT_LEARNED_SKILLS
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fff-]{2,20}$")
 USERNAME_RULE = "用户名需为 2–20 位中文、字母、数字、下划线或短横线"
@@ -68,10 +67,10 @@ def register_auth_routes(router, storage, sessions, presence=None):
                 "username": username,
                 "password": password,
                 "totalPoints": 0,
-                "learnedSkills": list(DEFAULT_LEARNED_SKILLS),
-                "equippedSkills": list(DEFAULT_EQUIPPED_SKILLS),
                 "marketWins": 0,
                 "marketGames": 0,
+                "unlockedTitles": [],
+                "equippedTitle": "",
                 "pets": default_pets(),
             })
             storage.save(db)

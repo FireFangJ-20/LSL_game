@@ -22,6 +22,7 @@ from ..errors import ApiError
 from ..pets import backpack_battle_pets, ensure_pets, public_element_meta
 from ..responses import ok
 from ..skills import public_skill_catalog
+from ..titles import public_title_for_user
 from .base import BaseGame
 from .market_engine import MarketEngine, SKILL_IDS
 
@@ -34,7 +35,7 @@ class MarketGame(BaseGame):
         "tag": "在线 1V1",
         "emoji": "⚔️",
         "description": "六项属性、能力等级与 16 个技能！15 秒内选择技能，强化自己、预判对手，胜者独享 10000 积分。",
-        "chips": ["❤️ 体力 500", "✨ 特攻 100", "💨 速度 100", "🏆 胜者 +10000"],
+        "chips": ["❤️ 体力 150~500", "✨ 特攻 100", "💨 速度 100", "🏆 胜者 +10000"],
         "footer_note": "🏆 全服同时仅开放一场对局",
         "action_label": "进入农贸市场",
         "action_icon": "⚔️",
@@ -56,11 +57,18 @@ class MarketGame(BaseGame):
                     storage.save(db)
                 return backpack_battle_pets(user)
 
+        def title_for(username):
+            with storage.lock:
+                db = storage.load()
+                user = storage.find_user(db, username)
+            return public_title_for_user(user) if user else None
+
         self.engine = MarketEngine(
             award_points=storage.award_points,
             rng=rng,
             pets_for=pets_for,
             record_result=storage.record_market_result,
+            title_for=title_for,
         )
 
     def register_routes(self, router):

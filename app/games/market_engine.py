@@ -6,16 +6,20 @@
   rng                                            随机源（默认 SystemRandom，测试可传固定 RNG）
   skills_for(username) -> list[str]              玩家携带技能读取回调（默认回退初始技能）
   record_result(winner, loser)                   对局结果记录回调（用于农贸市场排行榜）
+  title_for(username) -> dict | None             玩家当前装配称号读取回调（用于房间/对战展示）
 
 v0.2.3 战斗规则：
   - 六项属性：体力、攻击、防御、特攻、特防、速度
-  - 初始数值：体力 500、攻击 80、防御 80、特攻 100、特防 90、速度 100
+  - 固定属性：攻击 80、防御 80、特攻 100、特防 90、速度 100；
+    体力按囧哥等级 1–4 级分别为 150 / 200 / 300 / 500（等级只改变体力）
   - 物理伤害 = 威力系数 × 攻击 − 对方防御；特殊伤害 = 威力系数 × 特攻 − 对方特防
   - 能力等级每 ±1 级按初始值的 20% 增减，最多 ±6 级
   - 致命一击概率 10%，伤害 ×1.8（擦汗可使接下来 2 回合直接攻击必定致命一击）
   - 速度高者每回合先出手
   - 每个技能有独立使用次数（PP）
   - v0.2.5：每名玩家从统领C16的囧哥队伍中选首发出战，对战中可以主动切换囧哥
+  - v0.3.0：每只囧哥有独立等级（1–4 级），等级只改变体力上限
+    （1级 150、2级 200、3级 300、4级 500），其余五项属性不变
     （消耗本回合行动）；当前囧哥倒下时自动被动切换（不消耗回合）；
     系别克制时伤害 ×1.4（水克火、火克草、草克水，可可系克制其他所有系）
 
@@ -28,7 +32,14 @@ import threading
 import traceback
 
 from ..errors import ApiError
-from ..pets import COUNTER_MULTIPLIER, element_counters
+from ..pets import (
+    COUNTER_MULTIPLIER,
+    PET_LEVEL_HP,
+    PET_LEVEL_MAX,
+    PET_LEVEL_MIN,
+    element_counters,
+    pet_level_hp,
+)
 from ..skills import (
     DEFAULT_EQUIPPED_SKILLS,
     MAX_EQUIPPED_SKILLS,
@@ -94,10 +105,10 @@ def _fresh_effects():
     }
 
 
-def _base_stats(skills):
+def _base_stats(skills, max_hp=BASE_HP):
     return {
-        "hp": BASE_HP,
-        "maxHp": BASE_HP,
+        "hp": max_hp,
+        "maxHp": max_hp,
         "stages": {key: 0 for key in STAT_KEYS},
         "effects": _fresh_effects(),
         "pp": {skill_id: SKILL_BY_ID[skill_id]["pp"] for skill_id in skills},
@@ -105,7 +116,8 @@ def _base_stats(skills):
 
 
 class MarketEngine:
-    def __init__(self, award_points=None, rng=None, skills_for=None, record_result=None, pets_for=None):
+    def __init__(self, award_points=None, rng=None, skills_for=None, record_result=None, pets_for=None,
+                 title_for=None):
         self._award_points = award_points
         self._rng = rng or random.SystemRandom()
         # skills_for(username) -> 旧版单宠模式的技能列表（未提供 pets_for 时使用）
@@ -114,6 +126,8 @@ class MarketEngine:
         self._pets_for = pets_for
         # record_result(winner, loser) -> 记录农贸市场胜负场数
         self._record_result = record_result
+        # title_for(username) -> 玩家当前装配称号公开信息（无称号返回 None）
+        self._title_for = title_for
         self._lock = threading.RLock()
         self._players = []   # [{"username", "ready", "lastSeen"}]
         self._match = None   # 当前对局（battle / finished）或 None
@@ -285,14 +299,16 @@ class MarketEngine:
     def _player_team(self, username):
         """读取玩家的出战队伍。
 
-        未注入 pets_for 时退化为单只无系别囧哥（兼容旧版账号技能与旧测试）；
-        注入 pets_for 时读取统领C16背包中的囧哥队伍，每只囧哥使用自己的携带技能。
+        未注入 pets_for 时退化为单只无系别囧哥（兼容旧版账号技能与旧测试，按 4 级 500 体力）；
+        注入 pets_for 时读取统领C16背包中的囧哥队伍，每只囧哥使用自己的携带技能与等级体力。
         """
         if self._pets_for is None:
             return [{
                 "id": "default",
                 "name": "囧哥",
                 "element": None,
+                "level": PET_LEVEL_MAX,
+                "maxHp": pet_level_hp(PET_LEVEL_MAX),
                 "skills": self._player_skills(username),
                 "assembled": True,
             }]
@@ -318,10 +334,15 @@ class MarketEngine:
                 name = item.get("name")
                 if not isinstance(name, str) or not name:
                     name = "囧哥"
+                level = item.get("level")
+                if isinstance(level, bool) or not isinstance(level, int) or level not in PET_LEVEL_HP:
+                    level = PET_LEVEL_MIN
                 team.append({
                     "id": pet_id,
                     "name": name,
                     "element": element,
+                    "level": level,
+                    "maxHp": pet_level_hp(level),
                     "skills": self._normalize_skills(item.get("skills")),
                     "assembled": bool(item.get("assembled")),
                 })
@@ -403,7 +424,12 @@ class MarketEngine:
 
     @staticmethod
     def _pet_state(pet):
-        return _base_stats(pet["skills"])
+        max_hp = pet.get("maxHp")
+        if isinstance(max_hp, bool) or not isinstance(max_hp, int) or max_hp <= 0:
+            max_hp = pet_level_hp(pet.get("level"))
+        state = _base_stats(pet["skills"], max_hp)
+        state["level"] = pet.get("level", PET_LEVEL_MIN)
+        return state
 
     @staticmethod
     def _clear_battle_effects(state):
@@ -503,11 +529,14 @@ class MarketEngine:
         lead_info = []
         for name in (p1, p2):
             lead_pet = next(pet for pet in teams[name] if pet["id"] == active_pet[name])
-            lead_info.append("{} 首发【{}】".format(name, lead_pet["name"]))
+            lead_info.append("{} 首发【{}】（{}级，体力 {}）".format(
+                name, lead_pet["name"], lead_pet.get("level", PET_LEVEL_MIN),
+                stats[name]["maxHp"],
+            ))
         self._log(
             match,
-            "对战开始！{}，{} 速度更快，先手出手！双方体力 {}、攻击 {}、防御 {}、特攻 {}、特防 {}、速度 {}。".format(
-                "，".join(lead_info), first, BASE_HP, BASE_ATK, BASE_DEF, BASE_SPA, BASE_SPD, BASE_SPE
+            "对战开始！{}，{} 速度更快，先手出手！双方攻击 {}、防御 {}、特攻 {}、特防 {}、速度 {}。".format(
+                "，".join(lead_info), first, BASE_ATK, BASE_DEF, BASE_SPA, BASE_SPD, BASE_SPE
             ),
             "system",
         )
@@ -812,10 +841,32 @@ class MarketEngine:
             else:
                 self._match = None
 
+    def _title_map(self, names):
+        """批量读取玩家当前装配称号；读取失败时退化为无称号，不影响对局。"""
+        result = {}
+        for name in names:
+            result[name] = None
+            if self._title_for is None:
+                continue
+            try:
+                value = self._title_for(name)
+            except Exception:
+                traceback.print_exc()
+                value = None
+            if isinstance(value, dict) and isinstance(value.get("id"), str):
+                result[name] = dict(value)
+        return result
+
     def _snapshot(self, username, now):
         self._housekeeping(now)
         in_market = any(p["username"] == username for p in self._players)
         match = self._match
+        title_names = [p["username"] for p in self._players]
+        if match is not None:
+            for name in match.get("order", []):
+                if name not in title_names:
+                    title_names.append(name)
+        title_map = self._title_map(title_names)
         match_view = None
         phase = "waiting"
         if match is not None:
@@ -830,6 +881,7 @@ class MarketEngine:
                 stats_view[name] = {
                     "hp": state["hp"],
                     "maxHp": state["maxHp"],
+                    "level": state.get("level", PET_LEVEL_MIN),
                     "atk": effective_stat("atk", stages["atk"]),
                     "def": effective_stat("def", stages["def"]),
                     "spa": effective_stat("spa", stages["spa"]),
@@ -860,6 +912,7 @@ class MarketEngine:
                         "id": pet["id"],
                         "name": pet["name"],
                         "element": pet.get("element"),
+                        "level": pet.get("level", PET_LEVEL_MIN),
                         "assembled": bool(pet.get("assembled")),
                         "active": pet["id"] == active_id,
                         "hp": pet_state["hp"],
@@ -872,6 +925,7 @@ class MarketEngine:
             match_view = {
                 "phase": match["phase"],
                 "order": list(match["order"]),
+                "titles": {name: title_map.get(name) for name in match["order"]},
                 "round": match["round"],
                 "turn": match["turn"],
                 "turnSeconds": TURN_SECONDS,
@@ -896,7 +950,10 @@ class MarketEngine:
                 "count": len(self._players),
                 "isFull": len(self._players) >= CAPACITY,
                 "canEnter": (not in_market) and len(self._players) < CAPACITY,
-                "players": [{"username": p["username"], "ready": bool(p["ready"])} for p in self._players],
+                "players": [
+                    {"username": p["username"], "ready": bool(p["ready"]), "title": title_map.get(p["username"])}
+                    for p in self._players
+                ],
                 "phase": phase,
                 "match": match_view,
             },

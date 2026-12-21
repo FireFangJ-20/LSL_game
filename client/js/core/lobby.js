@@ -28,27 +28,26 @@
     ui.btnUsers = $('#btnUsers');
     ui.btnPetsBackpack = $('#btnPetsBackpack');
     ui.btnPetsWarehouse = $('#btnPetsWarehouse');
+    ui.btnTitles = $('#btnTitles');
+    ui.titleBadge = $('#menuTitle');
     ui.btnChangePwd = $('#btnChangePwd');
     ui.btnLogout = $('#btnLogout');
 
     ui.versionTags.forEach(function (el) { el.textContent = cfg.CLIENT_VERSION; });
-    ui.btnLeaderboard.addEventListener('click', function () { LSL.leaderboard.open('points'); });
-    ui.btnMarketLeaderboard.addEventListener('click', function () { LSL.leaderboard.open('market'); });
-    ui.btnUsers.addEventListener('click', function () { LSL.users.open(); });
-    ui.btnPetsBackpack.addEventListener('click', function () { if (LSL.pets) LSL.pets.openBackpack(); });
-    ui.btnPetsWarehouse.addEventListener('click', function () { if (LSL.pets) LSL.pets.openWarehouse(); });
+    ui.btnLeaderboard.addEventListener('click', function () { closeModals(); LSL.leaderboard.open('points'); });
+    ui.btnMarketLeaderboard.addEventListener('click', function () { closeModals(); LSL.leaderboard.open('market'); });
+    ui.btnUsers.addEventListener('click', function () { closeModals(); LSL.users.open(); });
+    ui.btnPetsBackpack.addEventListener('click', function () { closeModals(); if (LSL.pets) LSL.pets.openBackpack(); });
+    ui.btnPetsWarehouse.addEventListener('click', function () { closeModals(); if (LSL.pets) LSL.pets.openWarehouse(); });
+    ui.btnTitles.addEventListener('click', function () { closeModals(); if (LSL.titles) LSL.titles.open(); });
     ui.btnChangePwd.addEventListener('click', function () {
       LSL.sfx.ensureContext(); LSL.sfx.click();
-      LSL.leaderboard.close();
-      LSL.users.close();
-      if (LSL.pets) LSL.pets.close();
+      closeModals();
       var user = LSL.auth.getUser();
       LSL.auth.openChangePassword(user ? user.username : '');
     });
     ui.btnLogout.addEventListener('click', function () {
-      LSL.leaderboard.close();
-      LSL.users.close();
-      if (LSL.pets) LSL.pets.close();
+      closeModals();
       LSL.auth.logout();
     });
 
@@ -69,16 +68,39 @@
       }
     });
 
-    document.addEventListener('lsl:auth-change', updateAccount);
+    document.addEventListener('lsl:auth-change', function (e) {
+      updateAccount();
+      if (!(e.detail && e.detail.loggedIn)) updateTitleBadge(null);
+    });
+    document.addEventListener('lsl:titles-change', function (e) {
+      updateTitleBadge(e.detail ? e.detail.equippedTitleInfo : null);
+    });
     LSL.router.register('lobby', ui.screen, { onShow: onShow });
   }
 
-  function onShow() {
+  function closeModals() {
     LSL.leaderboard.close();
     LSL.users.close();
     if (LSL.pets) LSL.pets.close();
+    if (LSL.titles) LSL.titles.close();
+  }
+
+  function updateTitleBadge(title) {
+    if (!ui.titleBadge) return;
+    if (title && title.name) {
+      ui.titleBadge.innerHTML = LSL.util.titleBadge(title);
+      ui.titleBadge.classList.remove('hidden');
+    } else {
+      ui.titleBadge.innerHTML = '';
+      ui.titleBadge.classList.add('hidden');
+    }
+  }
+
+  function onShow() {
+    closeModals();
     updateAccount();
     loadGames();
+    if (LSL.titles) LSL.titles.sync();
   }
 
   function updateAccount() {

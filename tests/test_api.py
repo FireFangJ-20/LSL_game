@@ -129,8 +129,10 @@ class CoreAndAuthApiTests(ApiTestBase):
         status, data = self.request("GET", "/api/games", token=token)
         self.assertEqual(status, 200)
         games = data["games"]
-        self.assertEqual([g["id"] for g in games], ["lol_ge", "market", "slot_3", "slot_4"])
-        self.assertEqual([g["status"] for g in games], ["available", "available", "coming_soon", "coming_soon"])
+        self.assertEqual([g["id"] for g in games], ["lol_ge", "market", "liushui_zhishang", "slot_4"])
+        self.assertEqual([g["status"] for g in games], ["available", "available", "available", "coming_soon"])
+        self.assertEqual(games[2]["name"], "流水之殇")
+        self.assertEqual(games[2]["order"], 3)
         for game in games:
             for field in ("order", "name", "tag", "emoji", "description", "chips",
                           "footer_note", "action_label", "action_icon", "status", "theme"):
@@ -172,13 +174,13 @@ class ScoreAndLeaderboardApiTests(ApiTestBase):
         status, data = self.request("GET", "/api/leaderboard", token=tok_a)
         self.assertEqual(status, 200)
         self.assertEqual(data["leaderboard"], [
-            {"rank": 1, "username": "ScoreB"},
-            {"rank": 2, "username": "ScoreA"},
-            {"rank": 2, "username": "ScoreC"},
+            {"rank": 1, "username": "ScoreB", "title": None},
+            {"rank": 2, "username": "ScoreA", "title": None},
+            {"rank": 2, "username": "ScoreC", "title": None},
         ])
         self.assertNotIn("totalPoints", json.dumps(data))
         for row in data["leaderboard"]:
-            self.assertEqual(set(row.keys()), {"rank", "username"})
+            self.assertEqual(set(row.keys()), {"rank", "username", "title"})
 
 
 class MarketApiTests(ApiTestBase):
@@ -206,7 +208,9 @@ class MarketApiTests(ApiTestBase):
         self.assertEqual(match["turnSeconds"], 15)
         self.assertIsNotNone(match["turn"])
         stat = match["stats"]["MarketA"]
-        self.assertEqual((stat["hp"], stat["maxHp"]), (500, 500))
+        self.assertEqual((stat["hp"], stat["maxHp"], stat["level"]), (150, 150, 1))
+        self.assertEqual(match["team"]["MarketA"][0]["level"], 1)
+        self.assertEqual(match["team"]["MarketA"][0]["maxHp"], 150)
         self.assertEqual((stat["atk"], stat["def"], stat["spa"], stat["spd"], stat["spe"]),
                          (80, 80, 100, 90, 100))
         self.assertEqual(stat["stages"], {"atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0})
@@ -278,10 +282,19 @@ class UsersPresenceApiTests(ApiTestBase):
         self.assertEqual((data["online"], data["ingame"], data["offline"]), (1, 1, 0))
 
         # 不支持的游戏 / 占位席位不允许上报
-        for bad_id in ("slot_3", "not_a_game"):
+        for bad_id in ("slot_4", "not_a_game"):
             status, data = self.request("POST", "/api/presence/heartbeat", {"gameId": bad_id}, token=tok_a)
             self.assertEqual(status, 400, data)
             self.assertEqual(data["code"], "INVALID_GAME")
+
+        # 流水之殇已上线，允许上报当前游戏
+        status, data = self.request("POST", "/api/presence/heartbeat", {"gameId": "liushui_zhishang"}, token=tok_a)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["gameId"], "liushui_zhishang")
+        status, data = self.request("GET", "/api/users", token=tok_b)
+        rows = {row["username"]: row for row in data["users"]}
+        self.assertEqual(rows["PresenceA"]["gameId"], "liushui_zhishang")
+        self.assertEqual(rows["PresenceA"]["gameName"], "流水之殇")
 
         # 上报空 gameId 回到在线空闲
         status, data = self.request("POST", "/api/presence/heartbeat", {"gameId": ""}, token=tok_a)
@@ -329,7 +342,7 @@ class MarketLeaderboardApiTests(ApiTestBase):
         rows = {row["username"]: row for row in data["leaderboard"]}
         for name in ("BoardA", "BoardB"):
             self.assertEqual(rows[name], {
-                "rank": 1, "username": name, "wins": 0, "games": 0, "winRate": 0.0,
+                "rank": 1, "username": name, "wins": 0, "games": 0, "winRate": 0.0, "title": None,
             })
 
         # 对战中对手离开：留下的玩家获胜，双方各记一场
@@ -345,10 +358,10 @@ class MarketLeaderboardApiTests(ApiTestBase):
         self.assertEqual(status, 200)
         board = data["leaderboard"]
         self.assertEqual(board[0], {
-            "rank": 1, "username": "BoardA", "wins": 1, "games": 1, "winRate": 100.0,
+            "rank": 1, "username": "BoardA", "wins": 1, "games": 1, "winRate": 100.0, "title": None,
         })
         self.assertEqual(board[1], {
-            "rank": 2, "username": "BoardB", "wins": 0, "games": 1, "winRate": 0.0,
+            "rank": 2, "username": "BoardB", "wins": 0, "games": 1, "winRate": 0.0, "title": None,
         })
 
         with open(self.admin_file, "r", encoding="utf-8") as f:

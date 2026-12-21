@@ -7,9 +7,9 @@ GameRegistry 负责：
 """
 
 from .base import BaseGame, PlaceholderGame
+from .liushui_zhishang import LiuShuiZhiShangGame
 from .lol_ge import LOLGeGame
 from .market import MarketGame
-from .slot3 import Slot3Game
 from .slot4 import Slot4Game
 
 REQUIRED_META_FIELDS = (
@@ -58,12 +58,12 @@ def build_game_registry(storage):
     registry = GameRegistry()
     registry.register(LOLGeGame())
     registry.register(MarketGame(storage))
-    registry.register(Slot3Game())
+    registry.register(LiuShuiZhiShangGame(storage))
     registry.register(Slot4Game())
     return registry
 
 
 __all__ = [
     "BaseGame", "PlaceholderGame", "GameRegistry", "build_game_registry",
-    "LOLGeGame", "MarketGame", "Slot3Game", "Slot4Game",
+    "LOLGeGame", "MarketGame", "LiuShuiZhiShangGame", "Slot4Game",
 ]

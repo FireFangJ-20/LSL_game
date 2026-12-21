@@ -146,7 +146,10 @@
       html += '<div class="leader-row' + rd.cls + (isMe ? ' me' : '') + '">' +
         '<span class="leader-rank">' + rd.text + '</span>' +
         '<span class="leader-avatar">' + esc(LSL.util.firstChar(item.username)) + '</span>' +
-        '<span class="leader-name">' + esc(item.username) + (isMe ? '<em>我</em>' : '') + '</span>' +
+        '<span class="leader-name-wrap">' +
+          '<span class="leader-name">' + esc(item.username) + (isMe ? '<em>我</em>' : '') + '</span>' +
+          LSL.util.titleBadge(item.title) +
+        '</span>' +
         extra +
         '</div>';
     });

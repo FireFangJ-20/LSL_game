@@ -1,6 +1,6 @@
 /* 囧哥管理弹窗：隆昌厂房（仓库，最多 40 只）与统领C16（背包，最多 6 只）。
- * 支持查看基本信息、带进背包 / 放回仓库、装配首发、放生、学习技能与携带技能。
- * 数据接口：GET /api/pets、GET /api/pets/detail、POST /api/pets/{move,assemble,release,learn,equip}。
+ * 支持查看等级/体力、升级（1–4 级）、带进背包 / 放回仓库、装配首发、放生、学习技能与携带技能。
+ * 数据接口：GET /api/pets、GET /api/pets/detail、POST /api/pets/{move,assemble,release,learn,equip,level-up}。
  */
 (function () {
   'use strict';
@@ -71,6 +71,14 @@
           state.detailTab = tab;
           renderDetail();
         }
+        return;
+      }
+      var levelBtn = e.target && e.target.closest ? e.target.closest('[data-pet-level-action]') : null;
+      if (levelBtn) {
+        if (levelBtn.disabled) return;
+        LSL.sfx.ensureContext();
+        LSL.sfx.click();
+        if (levelBtn.getAttribute('data-pet-level-action') === 'upgrade') upgradePetLevel();
         return;
       }
       var btn = e.target && e.target.closest ? e.target.closest('[data-pet-skill-action]') : null;
@@ -283,6 +291,29 @@
     );
   }
 
+  function upgradePetLevel() {
+    var detail = state.detail;
+    if (!detail) return;
+    var level = Number(detail.level) || 1;
+    var cost = Number(detail.levelUpCost) || 0;
+    if (!detail.canLevelUp) {
+      setMsg('这只囧哥已经是最高等级', 'error');
+      return;
+    }
+    var points = Number(state.data && state.data.user ? state.data.user.totalPoints : 0) || 0;
+    if (points < cost) {
+      setMsg('积分不足，升级需要 ' + cost + ' 积分', 'error');
+      return;
+    }
+    var nextLevel = Number(detail.nextLevel) || (level + 1);
+    var nextHp = Number(detail.nextLevelHp) || 0;
+    runAction(
+      '/api/pets/level-up',
+      { petId: detail.id },
+      '确定花费 ' + cost + ' 积分把这只囧哥升到 ' + nextLevel + ' 级（体力 ' + nextHp + '）吗？'
+    );
+  }
+
   function findPet(petId) {
     var data = state.data;
     if (!data) return null;
@@ -351,6 +382,8 @@
       var selected = pet.id === state.selectedId;
       var elem = elementMeta(pet.element);
       var elemCls = 'elem-' + (pet.element || 'none');
+      var level = Number(pet.level) || 1;
+      var maxHp = Number(pet.maxHp) || 0;
       var actions = '<button type="button" class="pet-action-btn" data-pet-action="view" data-pet-id="' + esc(pet.id) + '">查看信息</button>';
       if (state.tab === 'backpack') {
         actions += '<button type="button" class="pet-action-btn assemble' + (pet.assembled ? ' active' : '') +
@@ -367,10 +400,11 @@
         '<div class="pet-card-ico">' + esc(pet.elementEmoji || '❓') + '</div>' +
         '<div class="pet-card-main">' +
           '<div class="pet-card-title"><b>' + esc(pet.fullName || '囧哥') + '</b>' +
+            '<span class="pet-level-badge lv-' + level + '">' + level + '级</span>' +
             '<span class="pet-id">#' + esc(pet.id) + '</span>' +
             (pet.assembled ? '<span class="pet-badge assembled">装配首发</span>' : '') +
           '</div>' +
-          '<div class="pet-card-sub">' + esc(pet.elementLabel || '') +
+          '<div class="pet-card-sub">' + esc(pet.elementLabel || '') + ' · 体力 ' + maxHp +
             (elem && elem.counters && elem.counters.length ? ' · 克制 ' + esc((elem.counterLabels || []).join('、')) : '') +
             ' · 已学 ' + Number(pet.learnedCount || 0) + '/16 · 携带 ' + Number(pet.equippedCount || 0) + '/4</div>' +
           '<div class="pet-card-skills">' + renderSkillChips(pet) + '</div>' +
@@ -403,6 +437,15 @@
     var points = Number(state.data && state.data.user ? state.data.user.totalPoints : 0) || 0;
     var busy = state.busy;
     var limit = 4;
+    var level = Number(detail.level) || 1;
+    var maxHp = Number(detail.maxHp) || 0;
+    var canLevelUp = !!detail.canLevelUp && detail.nextLevel != null;
+    var nextLevel = Number(detail.nextLevel) || 0;
+    var nextLevelHp = Number(detail.nextLevelHp) || 0;
+    var levelUpCost = Number(detail.levelUpCost) || 0;
+    var levelBtnLabel = canLevelUp ? ('花费 ' + levelUpCost + ' 积分升级') : '已达最高等级';
+    var levelDisabled = busy || !canLevelUp || points < levelUpCost;
+    if (canLevelUp && points < levelUpCost) levelBtnLabel = '积分不足（需 ' + levelUpCost + '）';
 
     var skillHtml = '';
     if (state.detailTab === 'learned') {
@@ -462,14 +505,28 @@
       '<div class="pet-detail-head ' + esc('elem-' + (detail.element || 'none')) + '">' +
         '<div class="pet-detail-ico">' + esc(detail.elementEmoji || '❓') + '</div>' +
         '<div class="pet-detail-title-wrap">' +
-          '<div class="pet-detail-title"><b>' + esc(detail.fullName || '囧哥') + '</b><span class="pet-id">#' + esc(detail.id) + '</span>' +
+          '<div class="pet-detail-title"><b>' + esc(detail.fullName || '囧哥') + '</b>' +
+            '<span class="pet-level-badge lv-' + level + '">' + level + '级</span>' +
+            '<span class="pet-id">#' + esc(detail.id) + '</span>' +
             (detail.assembled ? '<span class="pet-badge assembled">装配首发</span>' : '') + '</div>' +
-          '<div class="pet-detail-sub">' + esc(detail.locationLabel || '') + ' · 已学 ' + learned.length + '/16 · 携带 ' + equipped.length + '/4</div>' +
+          '<div class="pet-detail-sub">' + esc(detail.locationLabel || '') + ' · 体力 ' + maxHp +
+            ' · 已学 ' + learned.length + '/16 · 携带 ' + equipped.length + '/4</div>' +
           (elem ? '<div class="pet-detail-elem">' + esc(elem.emoji + ' ' + elem.label) + '：' + esc(elem.description || '') +
             '（克制伤害 ×' + esc(elem.multiplier || (state.data && state.data.counterMultiplier) || 1.4) + '）</div>' : '') +
         '</div>' +
       '</div>' +
-      (inBackpack ? '' : '<div class="pet-detail-note">这只囧哥在隆昌厂房中，请先「带进背包」再学习技能或调整携带技能。</div>') +
+      '<div class="pet-level-panel">' +
+        '<div class="pet-level-panel-info">' +
+          '<span class="pet-level-badge lv-' + level + '">' + level + '级</span>' +
+          '<span class="pet-level-hp">❤️ 体力 <b>' + maxHp + '</b></span>' +
+          (canLevelUp
+            ? '<span class="pet-level-next">下一级：' + nextLevel + '级 · 体力 ' + nextLevelHp + '</span>'
+            : '<span class="pet-level-next">已是最高等级</span>') +
+        '</div>' +
+        '<button type="button" class="pet-action-btn level-up" data-pet-level-action="upgrade"' +
+          (levelDisabled ? ' disabled' : '') + '>' + esc(levelBtnLabel) + '</button>' +
+      '</div>' +
+      (inBackpack ? '' : '<div class="pet-detail-note">这只囧哥在隆昌厂房中，请先「带进背包」再学习技能或调整携带技能（等级可随时升级）。</div>') +
       '<div class="pet-detail-tabs">' +
         '<button type="button" class="pet-detail-tab' + (state.detailTab === 'learned' ? ' active' : '') + '" data-pet-detail-tab="learned" role="tab">已学习 <span>' + learned.length + '</span></button>' +
         '<button type="button" class="pet-detail-tab' + (state.detailTab === 'unlearned' ? ' active' : '') + '" data-pet-detail-tab="unlearned" role="tab">未学习 <span>' + unlearned.length + '</span></button>' +

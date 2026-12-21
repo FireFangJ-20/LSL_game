@@ -364,9 +364,11 @@
       const p = players[i];
       if(p){
         const isMe = p.username === me;
+        const slotTitle = LSL.util.titleBadge(p.title);
         slot.className = 'market-slot filled';
         slot.innerHTML = '<div class="slot-avatar">' + escHtml(firstChar(p.username)) + '</div>' +
           '<div class="slot-name">' + escHtml(p.username) + (isMe ? '<em>我</em>' : '') + '</div>' +
+          (slotTitle ? '<div class="slot-title">' + slotTitle + '</div>' : '') +
           '<div class="slot-status' + (p.ready ? ' ready' : '') + '">' + (p.ready ? '✅ 已准备' : '⏳ 未准备') + '</div>';
       } else {
         slot.className = 'market-slot empty';
@@ -433,7 +435,7 @@
     }
     const myTurn = match.turn === me;
     const key = team.map(function(p){
-      return [p.id, p.name, p.element || '', p.hp, p.alive ? 1 : 0,
+      return [p.id, p.name, p.element || '', p.level || 1, p.hp, p.alive ? 1 : 0,
         (match.activePet && match.activePet[me] === p.id) ? 1 : 0].join(':');
     }).join(',') + '|' + (myTurn ? '1' : '0') + '|' + (market.acting ? '1' : '0');
     if(market.renderedTeamKey === key) return;
@@ -444,7 +446,7 @@
       const active = !!(match.activePet && match.activePet[me] === pet.id);
       const alive = pet.alive !== false && Number(pet.hp) > 0;
       const disabled = !myTurn || market.acting || active || !alive;
-      const stateText = active ? '当前出战' : (alive ? ('HP ' + pet.hp + '/' + pet.maxHp) : '已倒下');
+      const stateText = (Number(pet.level) || 1) + '级 · ' + (active ? '当前出战' : (alive ? ('HP ' + pet.hp + '/' + pet.maxHp) : '已倒下'));
       return '<button type="button" class="pet-switch-btn' + (active ? ' active' : '') + (alive ? '' : ' dead') + '"' +
         ' data-pet-switch="' + escHtml(pet.id) + '" data-active="' + (active ? '1' : '0') + '" data-alive="' + (alive ? '1' : '0') + '"' +
         (disabled ? ' disabled' : '') + '>' +
@@ -463,6 +465,7 @@
     const isSpectator = !isParticipant;
     const finished = match.phase === 'finished';
     const order = match.order || [];
+    const matchTitles = match.titles || {};
     const mySkills = (isParticipant && match.skills && match.skills[me]) ? match.skills[me] : [];
     const myState = (isParticipant && match.stats && match.stats[me]) ? match.stats[me] : {};
     const elems = elementMetaMap(data);
@@ -472,7 +475,7 @@
     for(let i = 0; i < 2; i++){
       const name = order[i] || '';
       const stat = (match.stats && match.stats[name]) || {
-        hp: 0, maxHp: 500, atk: 0, def: 0, spa: 0, spd: 0, spe: 0, stages: {}, alive: false
+        hp: 0, maxHp: 150, level: 1, atk: 0, def: 0, spa: 0, spd: 0, spe: 0, stages: {}, alive: false
       };
       const stages = stat.stages || {};
       const f = ui.fighters[i];
@@ -483,9 +486,10 @@
       const aliveCount = teamRows.filter(function(p){ return p.alive !== false && Number(p.hp) > 0; }).length;
       const teamText = teamRows.length > 1 ? (' · 队伍 ' + aliveCount + '/' + teamRows.length) : '';
       f.name.textContent = name || '—';
+      f.title.innerHTML = LSL.util.titleBadge(matchTitles[name]);
       f.avatar.textContent = stat.element ? (el.emoji || '❓') : firstChar(name || '?');
       f.sub.textContent = (name === me ? '你' : (isParticipant ? '对手' : '选手')) + ' · ' +
-        (stat.petName || '囧哥') + teamText;
+        (Number(stat.level) || 1) + '级 · ' + (stat.petName || '囧哥') + teamText;
       f.turn.classList.toggle('hidden', !isTurn);
       f.root.classList.toggle('turn-active', isTurn);
       f.root.classList.toggle('winner', isWinner);
@@ -628,7 +632,7 @@
           <aside class="market-guide">
             <div class="market-guide-title">⚔️ 对战规则</div>
             <ul>
-              <li><span>❤️</span><div><b>六项属性</b><small>体力 500 · 攻击 80 · 防御 80 · 特攻 100 · 特防 90 · 速度 100</small></div></li>
+              <li><span>❤️</span><div><b>六项属性</b><small>体力按囧哥等级 150/200/300/500（1~4 级）· 攻击 80 · 防御 80 · 特攻 100 · 特防 90 · 速度 100</small></div></li>
               <li><span>⚔️</span><div><b>伤害公式</b><small>物攻：威力 × 攻击 − 防御；特攻：威力 × 特攻 − 特防</small></div></li>
               <li><span>💥</span><div><b>致命一击</b><small>10% 概率触发，伤害 ×1.8；擦汗可使接下来 2 回合必定致命</small></div></li>
               <li><span>📈</span><div><b>能力等级</b><small>每 +1 级按初始值 +20%，最高 +6 级（-1 级对应 -20%）</small></div></li>
@@ -648,20 +652,26 @@
               <div class="fighter-card" id="fighter0">
                 <div class="fighter-head">
                   <span class="fighter-avatar" id="fighterAvatar0">囧</span>
-                  <div><div class="fighter-name" id="fighterName0">—</div><div class="fighter-sub" id="fighterSub0">—</div></div>
+                  <div>
+                    <div class="fighter-name-row"><div class="fighter-name" id="fighterName0">—</div><span class="fighter-title" id="fighterTitle0"></span></div>
+                    <div class="fighter-sub" id="fighterSub0">—</div>
+                  </div>
                   <span class="turn-badge hidden" id="fighterTurn0">出手</span>
                 </div>
-                <div class="hp-row"><span>HP</span><div class="hp-track"><div class="hp-fill" id="fighterHpFill0"></div></div><b id="fighterHpText0">500 / 500</b></div>
+                <div class="hp-row"><span>HP</span><div class="hp-track"><div class="hp-fill" id="fighterHpFill0"></div></div><b id="fighterHpText0">150 / 150</b></div>
                 <div class="fighter-stats"><span>⚔️ 攻击 <b id="fighterAtk0">80</b></span><span>🛡️ 防御 <b id="fighterDef0">80</b></span><span>✨ 特攻 <b id="fighterSpa0">100</b></span><span>🔮 特防 <b id="fighterSpd0">90</b></span><span>💨 速度 <b id="fighterSpe0">100</b></span></div>
               </div>
               <div class="battle-vs">VS</div>
               <div class="fighter-card" id="fighter1">
                 <div class="fighter-head">
                   <span class="fighter-avatar" id="fighterAvatar1">囧</span>
-                  <div><div class="fighter-name" id="fighterName1">—</div><div class="fighter-sub" id="fighterSub1">—</div></div>
+                  <div>
+                    <div class="fighter-name-row"><div class="fighter-name" id="fighterName1">—</div><span class="fighter-title" id="fighterTitle1"></span></div>
+                    <div class="fighter-sub" id="fighterSub1">—</div>
+                  </div>
                   <span class="turn-badge hidden" id="fighterTurn1">出手</span>
                 </div>
-                <div class="hp-row"><span>HP</span><div class="hp-track"><div class="hp-fill" id="fighterHpFill1"></div></div><b id="fighterHpText1">500 / 500</b></div>
+                <div class="hp-row"><span>HP</span><div class="hp-track"><div class="hp-fill" id="fighterHpFill1"></div></div><b id="fighterHpText1">150 / 150</b></div>
                 <div class="fighter-stats"><span>⚔️ 攻击 <b id="fighterAtk1">80</b></span><span>🛡️ 防御 <b id="fighterDef1">80</b></span><span>✨ 特攻 <b id="fighterSpa1">100</b></span><span>🔮 特防 <b id="fighterSpd1">90</b></span><span>💨 速度 <b id="fighterSpe1">100</b></span></div>
               </div>
             </div>
@@ -716,8 +726,8 @@
       marketSlots: [$('#marketSlot0'), $('#marketSlot1')], marketRoomActions: $('#marketRoomActions'),
       marketBattle: $('#marketBattle'),
       fighters: [
-        { root: $('#fighter0'), avatar: $('#fighterAvatar0'), name: $('#fighterName0'), sub: $('#fighterSub0'), turn: $('#fighterTurn0'), hpFill: $('#fighterHpFill0'), hpText: $('#fighterHpText0'), atk: $('#fighterAtk0'), def: $('#fighterDef0'), spa: $('#fighterSpa0'), spd: $('#fighterSpd0'), spe: $('#fighterSpe0') },
-        { root: $('#fighter1'), avatar: $('#fighterAvatar1'), name: $('#fighterName1'), sub: $('#fighterSub1'), turn: $('#fighterTurn1'), hpFill: $('#fighterHpFill1'), hpText: $('#fighterHpText1'), atk: $('#fighterAtk1'), def: $('#fighterDef1'), spa: $('#fighterSpa1'), spd: $('#fighterSpd1'), spe: $('#fighterSpe1') },
+        { root: $('#fighter0'), avatar: $('#fighterAvatar0'), name: $('#fighterName0'), title: $('#fighterTitle0'), sub: $('#fighterSub0'), turn: $('#fighterTurn0'), hpFill: $('#fighterHpFill0'), hpText: $('#fighterHpText0'), atk: $('#fighterAtk0'), def: $('#fighterDef0'), spa: $('#fighterSpa0'), spd: $('#fighterSpd0'), spe: $('#fighterSpe0') },
+        { root: $('#fighter1'), avatar: $('#fighterAvatar1'), name: $('#fighterName1'), title: $('#fighterTitle1'), sub: $('#fighterSub1'), turn: $('#fighterTurn1'), hpFill: $('#fighterHpFill1'), hpText: $('#fighterHpText1'), atk: $('#fighterAtk1'), def: $('#fighterDef1'), spa: $('#fighterSpa1'), spd: $('#fighterSpd1'), spe: $('#fighterSpe1') },
       ],
       battleRound: $('#battleRound'), battleTurnText: $('#battleTurnText'), battleTimerBox: $('#battleTimerBox'),
       battleTimerTextBox: $('#battleTimerTextBox'), battleTimerText: $('#battleTimerText'), battleTimerFill: $('#battleTimerFill'),

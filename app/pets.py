@@ -7,13 +7,16 @@
     "element": "water|fire|grass|coco",   # 系别
     "location": "backpack|warehouse",     # 统领C16 / 隆昌厂房
     "assembled": true,                    # 是否背包中的当前装配首发
+    "level": 1,                           # 等级 1–4，只影响体力
     "learnedSkills": [...],               # 这只囧哥单独学会的技能（有序前缀）
     "equippedSkills": [...]               # 这只囧哥当前携带的技能（最多 4 个）
   }
 
-v0.2.5 规则：
-  - 所有用户初始在统领C16（背包）中有 3 只囧哥：水系、火系、草系，默认学会/携带前 4 个技能
+规则：
+  - 所有用户初始在统领C16（背包）中有 3 只囧哥：水系、火系、草系，初始 1 级，默认学会/携带前 4 个技能
   - 统领C16 最多存放 6 只，隆昌厂房最多存放 40 只
+  - 每只囧哥独立保存等级（1–4 级），等级只改变体力：1级 150、2级 200、3级 300、4级 500；
+    每升一级消耗 50000 积分，最高 4 级
   - 每只囧哥的技能互相独立，学习新技能单独花费积分（20000，按目录顺序解锁）
   - 水火草循环克制（水克火、火克草、草克水），可可系克制水火草全部其他系，克制伤害 ×1.4
   - 每只囧哥的 id 独立，因此同系别囧哥不会互相覆盖信息
@@ -21,6 +24,7 @@ v0.2.5 规则：
 
 from .errors import ApiError
 from .responses import ok
+from .titles import TITLE_JIONG_GE_HE_NI_WAN, unlock_title
 from .skills import (
     DEFAULT_EQUIPPED_SKILLS,
     DEFAULT_LEARNED_SKILLS,
@@ -78,6 +82,48 @@ LOCATION_LABELS = {
 BACKPACK_CAPACITY = 6
 WAREHOUSE_CAPACITY = 40
 
+# 精灵等级系统：1–4 级，只改变体力；每升一级消耗 50000 积分
+PET_LEVEL_MIN = 1
+PET_LEVEL_MAX = 4
+PET_LEVEL_HP = {
+    1: 150,
+    2: 200,
+    3: 300,
+    4: 500,
+}
+PET_LEVEL_UP_COST = 50000
+
+
+def effective_level(pet):
+    """返回囧哥等级；旧数据缺失或非法时按 1 级处理。"""
+    raw = pet.get("level") if isinstance(pet, dict) else None
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw not in PET_LEVEL_HP:
+        return PET_LEVEL_MIN
+    return raw
+
+
+def pet_level_hp(level):
+    """返回指定等级对应的体力上限。"""
+    if isinstance(level, bool) or not isinstance(level, int):
+        try:
+            level = int(level)
+        except (TypeError, ValueError):
+            level = PET_LEVEL_MIN
+    return PET_LEVEL_HP.get(level, PET_LEVEL_HP[PET_LEVEL_MIN])
+
+
+def public_level_meta():
+    """等级规则元数据（客户端展示与校验使用）。"""
+    return {
+        "minLevel": PET_LEVEL_MIN,
+        "maxLevel": PET_LEVEL_MAX,
+        "levelUpCost": PET_LEVEL_UP_COST,
+        "levels": [
+            {"level": level, "hp": PET_LEVEL_HP[level]}
+            for level in sorted(PET_LEVEL_HP)
+        ],
+    }
+
 
 def element_info(element):
     return ELEMENT_INFO.get(element)
@@ -132,7 +178,9 @@ def public_element_meta():
 # 数据构造与迁移
 # ============================================================
 def make_pet(pet_id, element, location=BACKPACK_LOCATION, assembled=False,
-             learned=None, equipped=None):
+             learned=None, equipped=None, level=PET_LEVEL_MIN):
+    if isinstance(level, bool) or not isinstance(level, int) or level not in PET_LEVEL_HP:
+        level = PET_LEVEL_MIN
     learned_skills = list(learned) if learned is not None else list(DEFAULT_LEARNED_SKILLS)
     if equipped is None:
         equipped_skills = list(learned_skills[:MAX_EQUIPPED_SKILLS])
@@ -143,6 +191,7 @@ def make_pet(pet_id, element, location=BACKPACK_LOCATION, assembled=False,
         "element": element,
         "location": location,
         "assembled": bool(assembled),
+        "level": level,
         "learnedSkills": learned_skills,
         "equippedSkills": equipped_skills,
     }
@@ -189,9 +238,10 @@ def _allocate_pet_id(user):
 
 
 def normalize_pet(pet):
-    """把单只囧哥的学习/携带技能规范为合法前缀与 1–4 个携带技能。"""
+    """把单只囧哥的等级与学习/携带技能规范为合法值。"""
     learned = effective_learned_skills(pet)
     equipped = effective_equipped_skills(pet)
+    pet["level"] = effective_level(pet)
     pet["learnedSkills"] = list(learned)
     pet["equippedSkills"] = list(equipped)
     pet["assembled"] = bool(pet.get("assembled"))
@@ -228,8 +278,8 @@ def count_location(user, location):
     return sum(1 for pet in (user.get("pets") or []) if pet.get("location") == location)
 
 
-def add_pet(user, element, location=WAREHOUSE_LOCATION):
-    """服务端内部/测试用：为用户新增一只囧哥并返回它（校验系别与容量）。"""
+def add_pet(user, element, location=WAREHOUSE_LOCATION, level=PET_LEVEL_MIN):
+    """服务端内部/测试用：为用户新增一只囧哥并返回它（校验系别、容量与等级）。"""
     if element not in ELEMENT_INFO:
         raise ApiError(400, "INVALID_ELEMENT", "系别不合法")
     if location not in LOCATIONS:
@@ -239,8 +289,9 @@ def add_pet(user, element, location=WAREHOUSE_LOCATION):
     if count_location(user, location) >= capacity:
         code = "BACKPACK_FULL" if location == BACKPACK_LOCATION else "WAREHOUSE_FULL"
         raise ApiError(409, code, "{}已满（{}/{}）".format(LOCATION_LABELS[location], capacity, capacity))
-    pet = make_pet(_allocate_pet_id(user), element, location=location)
+    pet = make_pet(_allocate_pet_id(user), element, location=location, level=level)
     user["pets"].append(pet)
+    unlock_title(user, TITLE_JIONG_GE_HE_NI_WAN)
     normalize_assembly(user)
     return pet
 
@@ -259,6 +310,9 @@ def public_pet(pet, assembled_id=None, detail=False):
     else:
         assembled = False
     label = info.get("label", "无系别")
+    level = effective_level(pet)
+    max_hp = pet_level_hp(level)
+    next_level = level + 1 if level < PET_LEVEL_MAX else None
     data = {
         "id": pet.get("id", ""),
         "name": PET_NAME,
@@ -269,6 +323,13 @@ def public_pet(pet, assembled_id=None, detail=False):
         "location": location,
         "locationLabel": LOCATION_LABELS.get(location, location),
         "assembled": assembled,
+        "level": level,
+        "levelLabel": "{}级".format(level),
+        "maxHp": max_hp,
+        "nextLevel": next_level,
+        "nextLevelHp": pet_level_hp(next_level) if next_level is not None else None,
+        "levelUpCost": PET_LEVEL_UP_COST if next_level is not None else 0,
+        "canLevelUp": next_level is not None,
         "learnedSkills": list(learned),
         "equippedSkills": list(equipped),
         "learnedCount": len(learned),
@@ -296,6 +357,7 @@ def overview_fields(storage, user):
         "elements": public_element_meta()["elements"],
         "counterMultiplier": COUNTER_MULTIPLIER,
         "skillCatalog": public_skill_catalog(),
+        "levelMeta": public_level_meta(),
         "user": storage.public_user(user),
     }
 
@@ -327,6 +389,7 @@ def backpack_battle_pets(user):
             "id": pet.get("id"),
             "name": "{}{}".format(element_label(element), PET_NAME),
             "element": element,
+            "level": effective_level(pet),
             "skills": list(effective_equipped_skills(pet)),
             "assembled": pet.get("id") == assembled_id,
         })
@@ -337,7 +400,7 @@ def backpack_battle_pets(user):
 # HTTP 接口
 # ============================================================
 def register_pet_routes(router, storage):
-    """注册囧哥仓库/背包/装配/放生/学习/携带技能接口（全部需要登录 + 版本校验）。"""
+    """注册囧哥仓库/背包/装配/放生/学习/携带技能/升级接口（全部需要登录 + 版本校验）。"""
 
     def _require_user(db, username):
         user = storage.find_user(db, username)
@@ -397,6 +460,7 @@ def register_pet_routes(router, storage):
                 elements=public_element_meta()["elements"],
                 counterMultiplier=COUNTER_MULTIPLIER,
                 skillCatalog=public_skill_catalog(),
+                levelMeta=public_level_meta(),
             )
         return payload
 
@@ -562,6 +626,36 @@ def register_pet_routes(router, storage):
             payload = detail_payload(storage, user, pet, message="这只囧哥的携带技能已更新")
         return ok(**payload)
 
+    def handle_level_up(ctx):
+        body = ctx.json()
+        pet_id = _string_field(body, "petId")
+        with storage.lock:
+            db = storage.load()
+            user = _require_user(db, ctx.username)
+            ensure_pets(user)
+            pet = _require_pet(user, {"petId": pet_id})
+            level = effective_level(pet)
+            if level >= PET_LEVEL_MAX:
+                raise ApiError(409, "PET_MAX_LEVEL", "这只囧哥已经是 {} 级（最高等级）".format(PET_LEVEL_MAX))
+            cost = PET_LEVEL_UP_COST
+            if user["totalPoints"] < cost:
+                raise ApiError(
+                    400,
+                    "INSUFFICIENT_POINTS",
+                    "积分不足，升级需要 {} 积分".format(cost),
+                )
+            user["totalPoints"] -= cost
+            pet["level"] = level + 1
+            normalize_pet(pet)
+            storage.save(db)
+            payload = detail_payload(
+                storage, user, pet,
+                message="升级成功！这只囧哥已升到 {} 级（体力 {}）".format(
+                    pet["level"], pet_level_hp(pet["level"])
+                ),
+            )
+        return ok(**payload)
+
     def handle_backpack(ctx):
         with storage.lock:
             db = storage.load()
@@ -613,3 +707,4 @@ def register_pet_routes(router, storage):
     router.add("POST", "/api/pets/release", handle_release, auth=True)
     router.add("POST", "/api/pets/learn", handle_learn, auth=True)
     router.add("POST", "/api/pets/equip", handle_equip, auth=True)
+    router.add("POST", "/api/pets/level-up", handle_level_up, auth=True)
