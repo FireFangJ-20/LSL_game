@@ -19,7 +19,6 @@ game/
 │   ├── skills.py             技能目录与每只囧哥技能判断辅助函数
 │   ├── pets.py               囧哥系统：系别克制、隆昌厂房/统领C16、独立技能接口
 │   ├── titles.py             称号系统：称号目录、获得/装配判断与接口
-│   ├── 小胖熊反作弊.py       反外挂风控：积分上限、账号/IP 频率限流与双开互刷限制
 │   ├── presence.py           在线状态与正在玩的游戏追踪（内存态）
 │   ├── presence_routes.py    所有用户列表、心跳/离线、退出登录接口
 │   ├── storage.py            admin.json 原子读写、积分、排行榜
@@ -171,15 +170,11 @@ python3 -m unittest discover -s tests -v
 - 称号数据保存在 `admin.json` 的 `unlockedTitles`（已获得称号 id 数组）与 `equippedTitle`（当前装配称号 id）字段中；旧账号缺失时按未获得、未装配处理。
 - 新增称号只需在 `app/titles.py` 的 `TITLE_ORDER` / `TITLE_CATALOG` 中追加定义，并在对应玩法中调用 `unlock_title(user, title_id)` 发放；称号目录与装配状态由 `GET /api/titles`、`POST /api/titles/equip`、`POST /api/titles/unequip` 管理。
 
-## 小胖熊反作弊（反外挂风控）
+## 反外挂风控（本地部署）
 
-- **服务端积分校验**（`app/小胖熊反作弊.py`）：`/api/score` 不再无条件信任客户端上报的分数。
-  - 单局积分上限 **20000**（LOL哥真胆大 60 秒理论最高分约 1.7 万），超出返回 400 `SCORE_TOO_HIGH`，不入账；
-  - 同一账号 60 秒内最多接受 **6 次**有效积分上报，且累计不超过 **40000 分**；超出返回 429 `SCORE_RATE_LIMITED`，不入账；
-  - 同一 IP 60 秒内最多接受 **12 次**有效上报且累计不超过 **80000 分**，用于阻止批量注册小号绕过账号限流；
-  - 频率/收益窗口滑动过期后自动恢复，不影响正常游玩节律。
-- **农贸市场双开互刷限制**：同一对玩家 10 分钟内最多结算 **5 次**胜利奖励（积分与胜负记录），超出后该局标记 `rewardBlocked: true` 且不结算奖励。
-- 反外挂状态保存在服务端内存中，重启后清空；接口与实现细节见 `docs/开发指南.md`。
+- 服务器本地部署的独立反作弊模块不随公开仓库发布，仅在实际运行服务器上启用。
+- 公开仓库中的服务端在本地模块缺失时会自动降级为不启用本地风控，不影响正常游戏。
+- 启用本地风控时，`/api/score` 的异常上报可能返回 400 `SCORE_TOO_HIGH` 或 429 `SCORE_RATE_LIMITED`，客户端按普通错误提示处理即可。
 
 ## 农贸市场排行榜
 
@@ -331,7 +326,7 @@ python3 -m unittest discover -s tests -v
 | GET | `/api/titles` | 是 | 称号目录与获取/装配状态：`titles`（含 `obtained`/`equipped`）、`unlockedTitles`、`equippedTitle`、`equippedTitleInfo`、`obtainedCount`、`total`、`user` |
 | POST | `/api/titles/equip` | 是 | `{"titleId": "liu_shui_la"}`：装配已获得的称号；未获得返回 409 `TITLE_NOT_OWNED` |
 | POST | `/api/titles/unequip` | 是 | `{}`：卸下当前称号 |
-| POST | `/api/score` | 是 | `points`, `roundId`, 可选 `gameId`/`success`：累加 LOL哥真胆大 得分（同一 `roundId` 只计一次）；`success: true` 时按规则判定囧哥掉落并在响应返回 `droppedPet` 与 `unlockedTitles`。服务端反外挂校验：单局最高 20000 分（超出 400 `SCORE_TOO_HIGH`），账号/IP 短时间高频上报返回 429 `SCORE_RATE_LIMITED` |
+| POST | `/api/score` | 是 | `points`, `roundId`, 可选 `gameId`/`success`：累加 LOL哥真胆大 得分（同一 `roundId` 只计一次）；`success: true` 时按规则判定囧哥掉落并在响应返回 `droppedPet` 与 `unlockedTitles`。服务器本地反外挂模块可能对异常上报返回 400 `SCORE_TOO_HIGH` 或 429 `SCORE_RATE_LIMITED` |
 | GET | `/api/leaderboard` | 是 | 积分排行榜：`[{rank, username, title}]`，不含积分；`title` 为已装配称号公开信息或 `null` |
 | GET | `/api/market/leaderboard` | 是 | 农贸市场排行榜：`[{rank, username, wins, games, winRate, title}]` |
 | GET | `/api/games` | 是 | 大厅 4 个子游戏卡片的元数据列表 |

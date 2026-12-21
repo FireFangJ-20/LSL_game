@@ -6,7 +6,6 @@
 import re
 import time
 
-from .小胖熊反作弊 import 小胖熊反作弊
 from .config import SERVICE_NAME, VERSION
 from .errors import ApiError
 from .responses import ok
@@ -18,8 +17,6 @@ MAX_SCORE_PAYLOAD = 1_000_000
 
 def register_core_routes(router, storage, sessions, games, anti_cheat=None):
     """注册核心接口。games 为 GameRegistry，用于输出大厅游戏列表。"""
-    if anti_cheat is None:
-        anti_cheat = 小胖熊反作弊()
 
     def handle_health(_ctx):
         return ok(service=SERVICE_NAME, version=VERSION, time=int(time.time()))
@@ -62,9 +59,10 @@ def register_core_routes(router, storage, sessions, games, anti_cheat=None):
             if round_id and sessions.round_counted(ctx.username, round_id):
                 duplicate = True
             else:
-                anti_cheat.check_score(
-                    ctx.username, points, client_ip=getattr(ctx, "client_ip", "")
-                )
+                if anti_cheat is not None:
+                    anti_cheat.check_score(
+                        ctx.username, points, client_ip=getattr(ctx, "client_ip", "")
+                    )
                 before_titles = set(owned_title_ids(user))
                 user["totalPoints"] += points
                 if drop_hook is not None:

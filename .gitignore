@@ -4,6 +4,11 @@
 admin.json
 backup/**/admin.json
 
+# 仅保存在本地服务器，不随公开仓库发布的反作弊模块
+app/小胖熊反作弊.py
+app/local_anti_cheat.py
+tests/test_小胖熊反作弊.py
+
 # 日志与进程文件
 server.log
 *.log
