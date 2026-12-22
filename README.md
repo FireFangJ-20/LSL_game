@@ -1,6 +1,6 @@
-# 流水啦！LSL_V0.3.3 —— 模块化联网游戏大厅
+# 流水啦！LSL_V0.3.4 —— 模块化联网游戏大厅
 
-LSL_V0.3.3 是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、称号系统（装配与展示）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 4 个子游戏席位（已上线 **LOL哥真胆大**、**八圣农贸市场大战**、**流水之殇**，另有 1 个预留席位）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
+LSL_V0.3.4 是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、称号系统（装配与展示）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 4 个子游戏席位（已上线 **LOL哥真胆大**、**八圣农贸市场大战**、**流水之殇**，另有 1 个预留席位）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
 
 > 协作开发请先阅读 **[docs/开发指南.md](docs/开发指南.md)**：其中写明了模块边界、HTTP 接口规范、新增接口/新增子游戏的完整步骤与客户端模块契约。
 
@@ -34,7 +34,7 @@ game/
 │       ├── liushui_zhishang_battle.py  流水之殇 BOSS 战斗规则（支持单/多 BOSS）
 │       └── slot4.py          预留席位 4（coming_soon）
 ├── client/                   客户端（静态资源）
-│   ├── LSL_V0.3.3.html       客户端外壳（核心屏幕骨架 + 资源引用）
+│   ├── LSL_V0.3.4.html       客户端外壳（核心屏幕骨架 + 资源引用）
 │   ├── audio/                seer.mp3（战斗背景音乐）
 │   ├── css/                  base / auth / lobby / users / pets / titles / lol_ge / market / liushui_zhishang / battle_ui
 │   └── js/
@@ -90,10 +90,10 @@ python3 -m unittest discover -s tests -v
 
 ## 版本校验
 
-- 每个客户端版本使用独立的 **16 位版本校验码**；V0.3.3 的配置：
-  - 版本名：`LSL_V0.3.3`
-  - 校验码：`V033H7C4NQ9XR2MK`
-- 服务端配置在 `app/config.py`（`VERSION` / `VERSION_CODE` / `CLIENT_FILE_NAME` / `CLIENT_PATHS`）；客户端配置在 `client/LSL_V0.3.3.html` 的 `<meta name="lsl-version">`、`<meta name="lsl-version-code">` 以及 `client/js/core/config.js` 的 `CLIENT_VERSION` / `VERSION_CODE`。
+- 每个客户端版本使用独立的 **16 位版本校验码**；V0.3.4 的配置：
+  - 版本名：`LSL_V0.3.4`
+  - 校验码：`V034QRP4625U7W95`
+- 服务端配置在 `app/config.py`（`VERSION` / `VERSION_CODE` / `CLIENT_FILE_NAME` / `CLIENT_PATHS`）；客户端配置在 `client/LSL_V0.3.4.html` 的 `<meta name="lsl-version">`、`<meta name="lsl-version-code">` 以及 `client/js/core/config.js` 的 `CLIENT_VERSION` / `VERSION_CODE`。
 - 客户端所有接口请求都会带上 `X-LSL-Version` 与 `X-LSL-Code` 请求头。除 `/api/health` 外，服务端所有接口都会先校验版本；不匹配时返回 HTTP `426` 与 `VERSION_OUTDATED`，客户端弹出「发现新版本」覆盖层并阻止继续操作。旧版本客户端调用接口时会收到更新提示。
 - **发布下一个版本时**：生成一个新的 16 位校验码，同时更新上述位置与客户端文件名，并备份旧版本客户端。
 
@@ -156,7 +156,7 @@ python3 -m unittest discover -s tests -v
 - **通关掉落**：在 `LOL哥真胆大` 中成功完成游戏（撑到天亮）时，服务端在积分入账时按 **20% 概率**掉落一只囧哥并直接放入隆昌厂房；每天 **23:00-23:30** 限时提升掉落概率至 **80%**（按服务器本地时间，23:00 开始、23:30 结束）。掉落系别概率为水系 30%、火系 30%、草系 30%、可可系 10%。失败或同一 `roundId` 重复上报不会重复掉落；仓库满 40 只时本次掉落不覆盖已有囧哥。
 - **存储**：每只囧哥有独立唯一的 `pet_XXXX` id 与独立的 `level`，因此一个人可以拥有大量相同系别的囧哥而不会互相覆盖等级或技能；数据持久化在 `admin.json` 的 `pets` 数组中。
 
-## 称号系统（V0.3.0 起，V0.3.2 追加「隆昌大叔」，V0.3.3 追加「测井车司机」「UMEU群主」）
+## 称号系统（V0.3.0 起，V0.3.2 追加「隆昌大叔」，V0.3.3 追加「测井车司机」，V0.3.4 追加「UMEU群主」）
 
 - 大厅账号栏新增「🏷️ 称号」按钮，打开称号弹窗后可切换「已获得 / 未获得」查看全部称号、获得条件与当前装配状态，并可装配或卸下已获得的称号。
 - 称号列表：
@@ -378,7 +378,7 @@ python3 -m unittest discover -s tests -v
 | POST | `/api/liushui_zhishang/battle/start` | 是 | `{"stageId": "..."}`：开始已开放关卡战斗（当前 `stage_01`～`stage_03`）；返回 `stage`、`battle`（回合快照）、`skillCatalog`、`progress`；未解锁 403 `STAGE_LOCKED`，未装配关卡前置称号 403 `STAGE_TITLE_REQUIRED`，未开发关卡 409 `STAGE_COMING_SOON`「敬请期待」 |
 | POST | `/api/liushui_zhishang/battle/action` | 是 | `{"skill": "ai_dui_le"}` 使用当前囧哥携带的技能；或 `{"action": "switch", "petId": "..."}` 切换囧哥（通常消耗行动；`awaitingSwitch=true` 时用于选择倒下后的替补且不消耗额外回合）；返回最新 `battle` 快照（含 `pendingAction`、`awaitingSwitch`、`timeline` 动画帧，`pendingAction=true` 表示【商可耍起】强制换上的囧哥未携带所选技能，等待玩家为它选择本回合行动；`awaitingSwitch=true` 表示当前囧哥倒下，需先选择下一只存活的囧哥登场），战斗结束时附带 `stageCleared`、`clearedStages`、`pointsReward`、`unlockedTitles`、`progress`、`user`、`message` |
 
-静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*`、`client/audio/*` 下的在线资源；`/LSL_V0.3.3.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
+静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*`、`client/audio/*` 下的在线资源；`/LSL_V0.3.4.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
 
 ## 说明与限制
 

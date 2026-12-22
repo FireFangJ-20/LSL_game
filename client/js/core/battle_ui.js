@@ -58,7 +58,7 @@
           '<i class="btl-hero-aura"></i>' +
           '<i class="btl-hero-shadow"></i>' +
           '<div class="btl-hero-body">' +
-            '<img class="btl-hero-art" src="/img/hero/' + art + '.png?v=033" alt="' + esc(name) + '" draggable="false">' +
+            '<img class="btl-hero-art" src="/img/hero/' + art + '.png?v=034" alt="' + esc(name) + '" draggable="false">' +
           '</div>' +
           '<div class="btl-hero-tag">' + esc(name) + '</div>' +
         '</div>' +
