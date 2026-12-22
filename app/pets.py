@@ -44,6 +44,35 @@ from .skills import (
 )
 
 ELEMENT_ORDER = ("water", "fire", "grass", "coco")
+DROP_ELEMENT_TABLE = (
+    ("water", 0.30), ("fire", 0.30), ("grass", 0.30), ("coco", 0.10),
+)
+
+
+def roll_pet_element(rng, chance):
+    """各游戏决定通关掉率，掉落后的系别分布统一。"""
+    if rng.random() >= chance:
+        return None
+    roll = rng.random()
+    acc = 0.0
+    for element, weight in DROP_ELEMENT_TABLE:
+        acc += weight
+        if roll < acc:
+            return element
+    return DROP_ELEMENT_TABLE[-1][0]
+
+
+def store_pet_drop(user, element):
+    if element is None:
+        return None
+    try:
+        return public_pet(add_pet(user, element, location="warehouse"))
+    except ApiError as exc:
+        if exc.code != "WAREHOUSE_FULL":
+            raise
+        return None
+
+
 ELEMENT_INFO = {
     "water": {
         "id": "water",

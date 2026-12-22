@@ -45,8 +45,11 @@ def register_core_routes(router, storage, sessions, games, anti_cheat=None):
         if not isinstance(game_id, str):
             raise ApiError(400, "INVALID_GAME", "游戏标识不合法")
         game_id = game_id.strip()
-        target_game = games.get(game_id or "lol_ge") if success else None
-        drop_hook = getattr(target_game, "on_score_recorded", None) if target_game is not None else None
+        target_game = games.get(game_id or "lol_ge")
+        validate_score = getattr(target_game, "validate_score", None)
+        if validate_score:
+            validate_score(points, round_id, success)
+        drop_hook = getattr(target_game, "on_score_recorded", None) if success else None
 
         duplicate = False
         extra_reward = None

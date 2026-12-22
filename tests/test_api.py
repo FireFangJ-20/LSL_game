@@ -77,7 +77,14 @@ class CoreAndAuthApiTests(ApiTestBase):
             self.assertEqual(resp.headers.get("Accept-Ranges"), "bytes")
             self.assertTrue(resp.headers.get("Content-Range", "").startswith("bytes 0-15/"))
             self.assertEqual(len(resp.read()), 16)
-        for path in ("/css/battle_ui.css", "/js/core/battle_ui.js", "/img/hero/hero-fire.png"):
+        for path in (
+            "/css/battle_ui.css", "/js/core/battle_ui.js", "/img/hero/hero-fire.png",
+            "/css/chat_runner.css", "/js/games/chat_runner_scene.js",
+            "/js/games/chat_runner_walls.js", "/js/games/chat_runner_level.js",
+            "/js/games/chat_runner.js", "/img/chat_runner/canteen.svg",
+            "/img/chat_runner/jiong.jpg", "/img/chat_runner/lanzhou.png", "/img/chat_runner/cow.png",
+            "/img/chat_runner/lanzhou-daydream.png",
+        ):
             with urllib.request.urlopen(self.base + path, timeout=8) as resp:
                 self.assertEqual(resp.status, 200)
                 self.assertGreater(len(resp.read()), 100)
@@ -144,8 +151,10 @@ class CoreAndAuthApiTests(ApiTestBase):
         status, data = self.request("GET", "/api/games", token=token)
         self.assertEqual(status, 200)
         games = data["games"]
-        self.assertEqual([g["id"] for g in games], ["lol_ge", "market", "liushui_zhishang", "slot_4"])
-        self.assertEqual([g["status"] for g in games], ["available", "available", "available", "coming_soon"])
+        self.assertEqual([g["id"] for g in games], ["lol_ge", "market", "liushui_zhishang", "chat_runner"])
+        self.assertEqual([g["status"] for g in games], ["available"] * 4)
+        self.assertEqual((games[3]["order"], games[3]["name"]), (4, "灵跑"))
+        self.assertEqual(games[3]["chips"], ["诶对了", "突然好奇", "hello"])
         self.assertEqual(games[2]["name"], "流水之殇")
         self.assertEqual(games[2]["order"], 3)
         for game in games:
@@ -297,7 +306,7 @@ class UsersPresenceApiTests(ApiTestBase):
         self.assertEqual(rows["PresenceB"]["status"], "online")
         self.assertEqual((data["online"], data["ingame"], data["offline"]), (1, 1, 0))
 
-        # 不支持的游戏 / 占位席位不允许上报
+        # 已移除的第四槽占位 ID 不再有效
         for bad_id in ("slot_4", "not_a_game"):
             status, data = self.request("POST", "/api/presence/heartbeat", {"gameId": bad_id}, token=tok_a)
             self.assertEqual(status, 400, data)
@@ -311,6 +320,12 @@ class UsersPresenceApiTests(ApiTestBase):
         rows = {row["username"]: row for row in data["users"]}
         self.assertEqual(rows["PresenceA"]["gameId"], "liushui_zhishang")
         self.assertEqual(rows["PresenceA"]["gameName"], "流水之殇")
+
+        status, data = self.request("POST", "/api/presence/heartbeat", {"gameId": "chat_runner"}, token=tok_a)
+        self.assertEqual(status, 200)
+        status, data = self.request("GET", "/api/users", token=tok_b)
+        rows = {row["username"]: row for row in data["users"]}
+        self.assertEqual(rows["PresenceA"]["gameName"], "灵跑")
 
         # 上报空 gameId 回到在线空闲
         status, data = self.request("POST", "/api/presence/heartbeat", {"gameId": ""}, token=tok_a)

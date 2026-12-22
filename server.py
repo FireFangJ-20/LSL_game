@@ -10,7 +10,7 @@
   app/pets.py          囧哥系统（隆昌厂房/统领C16）
   app/titles.py        称号系统（获得/未获得/装配）
   app/presence_routes.py 所有用户与在线状态/心跳接口
-  app/games/           各子游戏模块（LOL哥真胆大、八圣农贸市场大战、两个预留席位）
+  app/games/           各子游戏模块（LOL哥真胆大、八圣农贸市场大战、流水之殇、灵跑）
 
 环境变量：HOST（默认 0.0.0.0）、PORT（默认 888）、ADMIN_FILE（默认同目录 admin.json）。
 """
