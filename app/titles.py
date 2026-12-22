@@ -22,6 +22,7 @@ TITLE_LIU_SHUI_LA = "liu_shui_la"
 TITLE_JIONG_GE_HE_NI_WAN = "jiong_ge_he_ni_wan"
 TITLE_ZOU_CHU_CHU_ZU_WU = "zou_chu_chu_zu_wu"
 TITLE_LONG_CHANG_DA_SHU = "long_chang_da_shu"
+TITLE_CE_JING_CHE_SI_JI = "ce_jing_che_si_ji"
 TITLE_KE_KE_XI_LI_DE_JIONG = "ke_ke_xi_li_de_jiong"
 TITLE_TONG_LING_KUAI_PAO = "tong_ling_kuai_pao"
 
@@ -30,6 +31,7 @@ TITLE_ORDER = (
     TITLE_JIONG_GE_HE_NI_WAN,
     TITLE_ZOU_CHU_CHU_ZU_WU,
     TITLE_LONG_CHANG_DA_SHU,
+    TITLE_CE_JING_CHE_SI_JI,
     TITLE_KE_KE_XI_LI_DE_JIONG,
     TITLE_TONG_LING_KUAI_PAO,
 )
@@ -62,6 +64,13 @@ TITLE_CATALOG = {
         "emoji": "🏭",
         "theme": "story",
         "description": "通关流水之殇第二关「新厂房之战」即可获得",
+    },
+    TITLE_CE_JING_CHE_SI_JI: {
+        "id": TITLE_CE_JING_CHE_SI_JI,
+        "name": "测井车司机",
+        "emoji": "🚚",
+        "theme": "story",
+        "description": "通关流水之殇第三关「测井之道」即可获得",
     },
     TITLE_KE_KE_XI_LI_DE_JIONG: {
         "id": TITLE_KE_KE_XI_LI_DE_JIONG,

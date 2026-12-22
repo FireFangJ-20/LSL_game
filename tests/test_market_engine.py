@@ -482,6 +482,44 @@ class MarketEngineTests(unittest.TestCase):
         engine2.enter("Carol", 1000.0 + STALE_SECONDS + 5)
         self.assertEqual(results2, [])
 
+    def test_action_snapshot_includes_animation_frames(self):
+        def teams(name):
+            return [
+                {"id": name + "_1", "name": name + "一号", "element": "water",
+                 "level": 1, "assembled": True,
+                 "skills": ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la"]},
+                {"id": name + "_2", "name": name + "二号", "element": "fire",
+                 "level": 1, "assembled": False,
+                 "skills": ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la"]},
+            ]
+        engine = MarketEngine(rng=FakeRng(random_values=[0.99]), pets_for=teams)
+        engine.enter("alice", 100.0)
+        engine.enter("bob", 100.0)
+        engine.set_ready("alice", True, 100.0)
+        state = engine.set_ready("bob", True, 100.0)
+        match = state["market"]["match"]
+        self.assertEqual(match["animSeq"], 0)
+        self.assertEqual(match["animations"], [])
+        turn = match["turn"]
+        other = "bob" if turn == "alice" else "alice"
+        state = engine.act(turn, "ai_dui_le", 101.0)
+        match = state["market"]["match"]
+        self.assertEqual(match["animSeq"], 1)
+        self.assertEqual(len(match["animations"]), 1)
+        frame = match["animations"][0]
+        self.assertEqual(frame["actor"], turn)
+        self.assertEqual(frame["action"], "skill")
+        self.assertEqual(frame["skillName"], "诶对了")
+        self.assertTrue(frame["logs"])
+        self.assertIn("stats", frame["state"])
+        self.assertEqual(frame["state"]["turn"], other)
+        # 主动切换也会记录帧
+        state = engine.switch_pet(other, other + "_2", 102.0)
+        match = state["market"]["match"]
+        self.assertEqual(match["animSeq"], 2)
+        self.assertEqual(match["animations"][-1]["action"], "switch")
+        self.assertEqual(match["animations"][-1]["actor"], other)
+
     def test_unknown_skill_and_not_in_market(self):
         engine, _, _ = self.start_battle(choice_value="ai_dui_le")
         with self.assertRaises(ApiError) as ctx:

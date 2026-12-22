@@ -110,7 +110,7 @@
 .lszs-battle-actions .btn-sm{font-size:16px;padding:10px 22px;}
 
 /* 隐藏态覆盖基础 .hidden 的透明度方案，确保内部面板不占布局 */
-#lszsStagesView.hidden,#lszsDialogueView.hidden,#lszsBattleView.hidden,#lszsChoiceBox.hidden,#lszsToast.hidden,#btnLszsNextLine.hidden,#btnLszsSkipDialogue.hidden{display:none !important;}
+#lszsStagesView.hidden,#lszsDialogueView.hidden,#lszsBattleView.hidden,#lszsChoiceBox.hidden,#lszsToast.hidden,#btnLszsNextLine.hidden,#btnLszsSkipDialogue.hidden,#btnLszsEnterBattle.hidden{display:none !important;}
 
 /* ============================================================
    v0.3.2 关卡解锁状态 / 后续关卡敬请期待 / 多 BOSS 战斗
@@ -174,6 +174,7 @@
 .lszs-status-chip{font-size:10px;font-weight:900;padding:2px 7px;border-radius:999px;white-space:nowrap;}
 .lszs-status-chip.halve{color:#ffe0a0;background:rgba(255,196,107,.13);border:1px solid rgba(255,196,107,.36);}
 .lszs-status-chip.dead{color:#ffb3c2;background:rgba(255,107,139,.13);border:1px solid rgba(255,107,139,.36);}
+.lszs-status-chip.pending{color:#c7f4ff;background:rgba(111,227,255,.13);border:1px solid rgba(111,227,255,.4);}
 .lszs-battle-vs{flex:none;align-self:center;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:900;font-style:italic;color:#ffe0a0;background:radial-gradient(circle,rgba(255,170,90,.25),rgba(255,170,90,.06));border:1.5px solid rgba(255,190,120,.42);text-shadow:0 0 12px rgba(255,170,90,.6);}
 .lszs-battle-main{flex:1;min-height:0;display:flex;gap:12px;}
 .lszs-battle-log{flex:1;min-width:0;border-radius:16px;padding:10px 12px;background:rgba(4,7,20,.46);border:1px solid rgba(160,190,255,.13);overflow-y:auto;display:flex;flex-direction:column;gap:5px;scrollbar-width:thin;}

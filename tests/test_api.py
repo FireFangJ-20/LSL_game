@@ -69,6 +69,21 @@ class ApiTestBase(unittest.TestCase):
 
 
 class CoreAndAuthApiTests(ApiTestBase):
+    def test_battle_ui_assets_and_audio_range_are_served(self):
+        req = urllib.request.Request(self.base + "/audio/seer.mp3", headers={"Range": "bytes=0-15"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            self.assertEqual(resp.status, 206)
+            self.assertEqual(resp.headers.get("Content-Type"), "audio/mpeg")
+            self.assertEqual(resp.headers.get("Accept-Ranges"), "bytes")
+            self.assertTrue(resp.headers.get("Content-Range", "").startswith("bytes 0-15/"))
+            self.assertEqual(len(resp.read()), 16)
+        for path in ("/css/battle_ui.css", "/js/core/battle_ui.js", "/img/hero/hero-fire.png"):
+            with urllib.request.urlopen(self.base + path, timeout=8) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertGreater(len(resp.read()), 100)
+        with urllib.request.urlopen(self.base + "/img/hero/hero-fire.png", timeout=8) as resp:
+            self.assertEqual(resp.headers.get("Content-Type"), "image/png")
+
     def test_health_has_no_version_requirement(self):
         status, data = self.request("GET", "/api/health", version=None, code=None)
         self.assertEqual(status, 200)

@@ -1,24 +1,30 @@
 """流水之殇 BOSS 战斗规则引擎（纯规则，不依赖 HTTP / 时间）。
 
-第一关「突破出租屋」BOSS「乐山哥」与第二关「新厂房之战」双 BOSS
-（曾勇 → 周厂长）的战斗规则与出招逻辑在此实现，作为
-`/api/liushui_zhishang/battle/*` 接口与客户端对战界面的规则基础：
+第一关「突破出租屋」BOSS「乐山哥」、第二关「新厂房之战」双 BOSS
+（曾勇 → 周厂长）与第三关「测井之道」BOSS「老师傅我爱我家」的战斗规则与
+出招逻辑在此实现，作为 `/api/liushui_zhishang/battle/*` 接口与客户端对战
+界面的规则基础：
 
   - 玩家方：统领C16 背包中的囧哥队伍（最多 6 只，装配首发放第一位）；
-    每只囧哥按自身等级计算体力上限，使用自己携带的技能（当前实现初始 4 技能）。
-  - BOSS 方：单只 BOSS「乐山哥」（水系），技能 PP 无限，由出招逻辑决定每回合技能：
-      1. 对方没有「攻击伤害减半」效果且「休假」冷却结束时，使用【休假】；
-      2. 对方防御等级 > -2 且上一次不是【侦听吉他音】时，使用【侦听吉他音】；
-      3. 否则使用【调整流水线】（普通攻击）。
-    「休假」使对方接下来 2 次攻击技能伤害减半（冷却 3 回合）。
+    每只囧哥按自身等级计算体力上限，使用自己携带的技能。
+  - BOSS 方：技能 PP 无限，出招由 `choose_boss_skill` 决定。
+    「乐山哥」按【休假】→【侦听吉他音】→【调整流水线】；
+    第二关曾勇/周厂长按各自条件 AI 行动；
+    第三关「老师傅我爱我家」（火系）按【商可耍起】→【测井车出击输】→
+    【项目部栖息】→【有！】行动：
+      - 【有！】必定后手，模仿玩家本回合使用的技能效果；
+      - 【测井车出击输】50% 概率随机击杀一名场下存活囧哥；
+      - 【商可耍起】必定先手，强制随机切换玩家场下囧哥登场，新囧哥本回合仍可行动；
+      - 【项目部栖息】自身防御、特防等级 +1。
   - 战斗公式沿用农贸市场规则：物理伤害 = 威力 × 攻击 − 对方防御，
     特殊伤害 = 威力 × 特攻 − 对方特防（四舍五入，最低 0）；系别克制 ×1.4；
     致命一击概率 10%，伤害 ×1.8；能力等级 ±6 级，每级按初始值 ±20%；
-    速度高者先出手（相同时玩家先手）。
+    速度高者先出手（相同时玩家先手）；技能 `effect.priority` 可覆盖出手顺序
+    （正数必定先手、负数必定后手）。
 
-后续开发真实 BOSS 战接口时，可在 `app/games/liushui_zhishang.py` 中创建
-`LiuShuiZhiShangBattle` 实例并包装 `player_use_skill()` / `player_switch()`；
-当前文件不直接读写 admin.json，也不处理玩家积分与掉落奖励。
+`app/games/liushui_zhishang.py` 创建 `LiuShuiZhiShangBattle` 实例并包装
+`player_use_skill()` / `player_switch()`；当前文件不直接读写 admin.json，
+也不处理玩家积分与掉落奖励。
 """
 
 import math
@@ -60,6 +66,13 @@ BOSS_SKILL_CHANG_GUI_WEI_YAN = "chang_gui_wei_yan"
 BOSS_SKILL_LONG_CHANG_ZHI_XIN = "long_chang_zhi_xin"
 BOSS_SKILL_QIANG_ZHI_JIA_BAN = "qiang_zhi_jia_ban"
 
+# 第三关「测井之道」BOSS「老师傅我爱我家」技能
+BOSS_SKILL_YOU = "you"
+BOSS_SKILL_CE_JING_CHE_CHU_JI_SHU = "ce_jing_che_chu_ji_shu"
+BOSS_SKILL_SHANG_KE_SHUA_QI = "shang_ke_shua_qi"
+BOSS_SKILL_XIANG_MU_BU_QI_XI = "xiang_mu_bu_qi_xi"
+BENCH_KILL_CHANCE = 0.5
+
 # 出招逻辑参数（第一关平衡推演结论）
 BOSS_AI_DEFENSE_TARGET = -2
 VACATION_HALVE_USES = 2
@@ -87,6 +100,17 @@ def _fresh_effects():
         "physicalHalfTurns": 0,
         "regenTurns": 0,
         "dotTurns": 0,
+        "selfDotTurns": 0,
+    }
+
+
+def _fresh_boss_effects():
+    return {
+        "critFromRound": None,
+        "critUntilRound": None,
+        "specialHalfTurns": 0,
+        "physicalHalfTurns": 0,
+        "regenTurns": 0,
     }
 
 
@@ -188,7 +212,8 @@ class LiuShuiZhiShangBattle:
                 "hp": max_hp,
                 "maxHp": max_hp,
                 "stats": {key: stats[key] for key in required_stats},
-                "stages": {"def": 0, "spd": 0, "spa": 0},
+                "stages": {"atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+                "effects": _fresh_boss_effects(),
                 "vacationCooldown": 0,
                 "lastSkill": "",
                 "skillCooldowns": {},
@@ -229,7 +254,10 @@ class LiuShuiZhiShangBattle:
         self.round = 0
         self.finished = False
         self.winner = None
+        self.pending_attack = False
         self.log = []
+        self.timeline = []
+        self._timeline_log_cursor = 0
 
     # ============================================================
     # 查询
@@ -263,13 +291,39 @@ class LiuShuiZhiShangBattle:
         if isinstance(cooldown, (int, float)) and not isinstance(cooldown, bool) and cooldown > 0:
             self.boss_state.setdefault("skillCooldowns", {})[skill_id] = int(cooldown)
 
+    def _boss_skill_priority(self, skill_id):
+        """返回 BOSS 技能的出手优先级：1=必定先手，-1=必定后手，0=按速度。"""
+        value = self._skill_effect(skill_id).get("priority")
+        if value is True:
+            return 1
+        if value is False or value is None:
+            return 0
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return int(value)
+        return 0
+
     def _boss_skill_has_priority(self, skill_id):
-        return bool(self._skill_effect(skill_id).get("priority"))
+        return self._boss_skill_priority(skill_id) > 0
 
     def choose_boss_skill(self):
         pet = self.active_pet
         state = self.boss_state
         ai = self.boss.get("ai")
+        if ai == "lao_shi_fu":
+            cooldowns = state["skillCooldowns"]
+            has_bench = any(
+                index != self.active_index and other["hp"] > 0
+                for index, other in enumerate(self.pets)
+            )
+            if cooldowns.get(BOSS_SKILL_SHANG_KE_SHUA_QI, 0) <= 0 and has_bench:
+                return BOSS_SKILL_SHANG_KE_SHUA_QI
+            if cooldowns.get(BOSS_SKILL_CE_JING_CHE_CHU_JI_SHU, 0) <= 0 and has_bench:
+                return BOSS_SKILL_CE_JING_CHE_CHU_JI_SHU
+            if (cooldowns.get(BOSS_SKILL_XIANG_MU_BU_QI_XI, 0) <= 0
+                    and state["stages"].get("def", 0) < 3
+                    and state["stages"].get("spd", 0) < 3):
+                return BOSS_SKILL_XIANG_MU_BU_QI_XI
+            return BOSS_SKILL_YOU
         if ai == "zeng_yong":
             if not state.get("resignUsed") and state["hp"] * 4 <= state["maxHp"]:
                 return BOSS_SKILL_XIE_REN
@@ -300,13 +354,14 @@ class LiuShuiZhiShangBattle:
             state["lastSkill"],
         )
 
-    def snapshot(self):
-        """返回当前战斗快照（供接口/测试观察）。"""
+    def _state_payload(self):
+        """返回战斗状态快照（不含日志与时间线，供动画帧复用）。"""
         active_pet = self.active_pet
         return {
             "round": self.round,
             "finished": self.finished,
             "winner": self.winner,
+            "pendingAction": bool(self.pending_attack),
             "activePetId": active_pet["id"],
             "bossIndex": self.boss_index,
             "bossCount": len(self.boss_defs),
@@ -328,9 +383,17 @@ class LiuShuiZhiShangBattle:
                 "hp": self.boss_state["hp"],
                 "maxHp": self.boss_state["maxHp"],
                 "stages": dict(self.boss_state["stages"]),
+                "stats": {
+                    key: _stage_value(
+                        self.boss_state["stats"][key],
+                        self.boss_state["stages"].get(key, 0),
+                    )
+                    for key in ("atk", "def", "spa", "spd", "spe")
+                },
                 "vacationCooldown": self.boss_state["vacationCooldown"],
                 "lastSkill": self.boss_state["lastSkill"],
                 "skillCooldowns": dict(self.boss_state.get("skillCooldowns") or {}),
+                "effects": dict(self.boss_state.get("effects") or {}),
                 "reflectActive": self.boss_state.get("reflectRound") == self.round,
             },
             "team": [
@@ -346,13 +409,57 @@ class LiuShuiZhiShangBattle:
                     "skills": list(pet["skills"]),
                     "pp": dict(pet["pp"]),
                     "stages": dict(pet["stages"]),
+                    "stats": {
+                        key: _stage_value(PLAYER_BASE_STATS[key], pet["stages"].get(key, 0))
+                        for key in ("atk", "def", "spa", "spd", "spe")
+                    },
                     "effects": dict(pet["effects"]),
                     "attackHalveUses": pet["attackHalveUses"],
                 }
                 for pet in self.pets
             ],
-            "log": [dict(item) for item in self.log],
         }
+
+    def snapshot(self):
+        """返回当前战斗快照（供接口/测试观察）。"""
+        payload = self._state_payload()
+        payload["log"] = [dict(item) for item in self.log]
+        payload["timeline"] = [dict(frame) for frame in self.timeline]
+        return payload
+
+    def _begin_timeline(self):
+        self.timeline = []
+        self._timeline_log_cursor = len(self.log)
+
+    def _record_timeline(self, actor, action, skill_id="", skill_name="", extra=None):
+        """记录一个动画帧：actor 完成一次行动后的状态与新增日志。"""
+        new_logs = [dict(item) for item in self.log[self._timeline_log_cursor:]]
+        self._timeline_log_cursor = len(self.log)
+        frame = {
+            "seq": len(self.timeline) + 1,
+            "actor": actor,
+            "action": action,
+            "skillId": skill_id or "",
+            "skillName": skill_name or "",
+            "logs": new_logs,
+            "state": self._state_payload(),
+        }
+        if isinstance(extra, dict):
+            frame.update(extra)
+        self.timeline.append(frame)
+        return frame
+
+    def _hp_signature(self):
+        return (
+            self.boss_state["hp"],
+            tuple(pet["hp"] for pet in self.pets),
+            self.boss_index,
+            self.finished,
+        )
+
+    def _record_round_end_if_changed(self, before_signature):
+        if self._hp_signature() != before_signature or len(self.log) > self._timeline_log_cursor:
+            self._record_timeline("system", "round_end", skill_name="回合结算")
 
     # ============================================================
     # 玩家操作
@@ -364,37 +471,119 @@ class LiuShuiZhiShangBattle:
             raise ApiError(400, "INVALID_SKILL", "这只囧哥没有携带该技能")
         if pet["pp"].get(skill_id, 0) <= 0:
             raise ApiError(409, "NO_PP", "该技能已经没有使用次数了")
-        boss_skill = self.choose_boss_skill()
-        self.round += 1
-        pet["pp"][skill_id] -= 1
-        boss_index_before = self.boss_index
-        player_speed = _stage_value(PLAYER_BASE_STATS["spe"], pet["stages"]["spe"])
-        boss_speed = self.boss_state["stats"]["spe"]
-        boss_priority = self._boss_skill_has_priority(boss_skill)
-        player_first = (not boss_priority) and player_speed >= boss_speed
-        if player_first:
+        self._begin_timeline()
+        player_skill_name = SKILL_BY_ID.get(skill_id, {}).get("name", skill_id)
+        # 【商可耍起】强制切换后，本回合尚未结束：新登场的囧哥可以直接行动
+        if self.pending_attack:
+            pet["pp"][skill_id] -= 1
             self._apply_player_action(pet, skill_id)
             if self.boss_state["hp"] <= 0:
                 self._handle_boss_defeated()
             if pet["hp"] <= 0 and not self.finished:
                 self._handle_active_faint()
+            self.pending_attack = False
+            self._record_timeline("player", "skill", skill_id, player_skill_name,
+                                  {"target": "boss"})
+            before = self._hp_signature()
+            self._end_round()
+            self._record_round_end_if_changed(before)
+            return self.snapshot()
+        boss_skill = self.choose_boss_skill()
+        boss_skill_name = (self.boss_skills.get(boss_skill) or {}).get("name", boss_skill)
+        self.round += 1
+        boss_index_before = self.boss_index
+        player_speed = _stage_value(PLAYER_BASE_STATS["spe"], pet["stages"]["spe"])
+        boss_speed = _stage_value(
+            self.boss_state["stats"]["spe"], self.boss_state["stages"].get("spe", 0)
+        )
+        boss_priority = self._boss_skill_priority(boss_skill)
+        if boss_priority > 0:
+            player_first = False
+        elif boss_priority < 0:
+            player_first = True
+        else:
+            player_first = player_speed >= boss_speed
+        if player_first:
+            pet["pp"][skill_id] -= 1
+            self._apply_player_action(pet, skill_id)
+            if self.boss_state["hp"] <= 0:
+                self._handle_boss_defeated()
+            if pet["hp"] <= 0 and not self.finished:
+                self._handle_active_faint()
+            self._record_timeline("player", "skill", skill_id, player_skill_name,
+                                  {"target": "boss"})
             if (not self.finished and self.boss_index == boss_index_before
                     and self.boss_state["hp"] > 0 and pet["hp"] > 0):
-                self._apply_boss_skill(boss_skill, pet)
+                if boss_skill == BOSS_SKILL_YOU:
+                    self._apply_boss_mimic(skill_id, pet)
+                else:
+                    self._apply_boss_skill(boss_skill, pet)
                 if pet["hp"] <= 0 and not self.finished:
                     self._handle_active_faint()
+                extra = {"target": "player"}
+                if boss_skill == BOSS_SKILL_YOU:
+                    extra["mimickedSkillId"] = skill_id
+                    extra["mimickedSkillName"] = player_skill_name
+                self._record_timeline(
+                    "boss", "mimic" if boss_skill == BOSS_SKILL_YOU else "skill",
+                    boss_skill, boss_skill_name, extra
+                )
         else:
-            self._apply_boss_skill(boss_skill, pet)
+            if boss_skill == BOSS_SKILL_SHANG_KE_SHUA_QI:
+                switched = self._apply_boss_skill(boss_skill, pet)
+                if switched and not self.finished:
+                    new_pet = self.active_pet
+                    if (skill_id in new_pet["skills"]
+                            and new_pet["pp"].get(skill_id, 0) > 0):
+                        # 新登场的囧哥携带同一技能：本回合直接用它完成玩家选择的行动
+                        new_pet["pp"][skill_id] -= 1
+                        self._apply_player_action(new_pet, skill_id)
+                        if self.boss_state["hp"] <= 0:
+                            self._handle_boss_defeated()
+                        if new_pet["hp"] <= 0 and not self.finished:
+                            self._handle_active_faint()
+                        self._record_timeline(
+                            "boss", "skill", boss_skill, boss_skill_name,
+                            {"target": "player", "forcedSwitch": True}
+                        )
+                        self._record_timeline("player", "skill", skill_id, player_skill_name,
+                                              {"target": "boss"})
+                        before = self._hp_signature()
+                        self._end_round()
+                        self._record_round_end_if_changed(before)
+                        return self.snapshot()
+                    # 新囧哥没有该技能：本回合尚未结束，等待玩家为它选择行动
+                    self.pending_attack = True
+                    self._record_timeline(
+                        "boss", "skill", boss_skill, boss_skill_name,
+                        {"target": "player", "forcedSwitch": True}
+                    )
+                    return self.snapshot()
+                self._record_timeline(
+                    "boss", "skill", boss_skill, boss_skill_name,
+                    {"target": "player", "forcedSwitch": bool(switched)}
+                )
+            else:
+                self._apply_boss_skill(boss_skill, pet)
+                self._record_timeline(
+                    "boss", "mimic" if boss_skill == BOSS_SKILL_YOU else "skill",
+                    boss_skill, boss_skill_name, {"target": "player"}
+                )
             if pet["hp"] <= 0 and not self.finished:
                 self._handle_active_faint()
             if (not self.finished and self.boss_state["hp"] > 0
                     and pet["hp"] > 0 and self.active_pet is pet):
+                pet["pp"][skill_id] -= 1
                 self._apply_player_action(pet, skill_id)
                 if self.boss_state["hp"] <= 0:
                     self._handle_boss_defeated()
                 if pet["hp"] <= 0 and not self.finished:
                     self._handle_active_faint()
+                self._record_timeline("player", "skill", skill_id, player_skill_name,
+                                      {"target": "boss"})
+        before = self._hp_signature()
         self._end_round()
+        self._record_round_end_if_changed(before)
         return self.snapshot()
 
     def player_switch(self, pet_id):
@@ -412,13 +601,59 @@ class LiuShuiZhiShangBattle:
             raise ApiError(409, "PET_ALREADY_ACTIVE", "这只囧哥已经在场上")
         if self.pets[target_index]["hp"] <= 0:
             raise ApiError(409, "PET_FAINTED", "这只囧哥已经倒下了，无法切换")
+        self._begin_timeline()
+        if self.pending_attack:
+            # 【商可耍起】后的本回合尚未结束；玩家选择切换会消耗本回合行动
+            old_name = self.active_pet["name"]
+            self._switch_active(target_index)
+            self.pending_attack = False
+            self._record_timeline("player", "switch", "", "切换囧哥", {
+                "petId": self.active_pet["id"],
+                "petName": self.active_pet["name"],
+                "fromPetName": old_name,
+            })
+            before = self._hp_signature()
+            self._end_round()
+            self._record_round_end_if_changed(before)
+            return self.snapshot()
         boss_skill = self.choose_boss_skill()
+        boss_skill_name = (self.boss_skills.get(boss_skill) or {}).get("name", boss_skill)
         self.round += 1
+        old_name = self.active_pet["name"]
+        if boss_skill == BOSS_SKILL_SHANG_KE_SHUA_QI:
+            # 必定先手：先强制随机切换，再结算玩家主动切换（消耗本回合）
+            switched = self._apply_boss_skill(boss_skill, self.active_pet)
+            self._record_timeline(
+                "boss", "skill", boss_skill, boss_skill_name,
+                {"target": "player", "forcedSwitch": bool(switched)}
+            )
+            if self.active_index != target_index:
+                self._switch_active(target_index)
+            self._record_timeline("player", "switch", "", "切换囧哥", {
+                "petId": self.active_pet["id"],
+                "petName": self.active_pet["name"],
+                "fromPetName": old_name,
+            })
+            before = self._hp_signature()
+            self._end_round()
+            self._record_round_end_if_changed(before)
+            return self.snapshot()
         self._switch_active(target_index)
+        self._record_timeline("player", "switch", "", "切换囧哥", {
+            "petId": self.active_pet["id"],
+            "petName": self.active_pet["name"],
+            "fromPetName": old_name,
+        })
         self._apply_boss_skill(boss_skill, self.active_pet)
         if self.active_pet["hp"] <= 0:
             self._handle_active_faint()
+        self._record_timeline(
+            "boss", "mimic" if boss_skill == BOSS_SKILL_YOU else "skill",
+            boss_skill, boss_skill_name, {"target": "player"}
+        )
+        before = self._hp_signature()
         self._end_round()
+        self._record_round_end_if_changed(before)
         return self.snapshot()
 
     # ============================================================
@@ -461,7 +696,18 @@ class LiuShuiZhiShangBattle:
                 )
                 if self.boss_state["hp"] <= 0:
                     self._handle_boss_defeated()
-            if not self.finished and effects.get("regenTurns", 0) > 0:
+            if not self.finished and effects.get("selfDotTurns", 0) > 0:
+                pet["hp"] = max(0, pet["hp"] - DOT_DAMAGE)
+                self._log(
+                    "boss",
+                    "【逆风尿】的持续效果使 {} 额外减少 {} 点体力（剩余 {}/{}）".format(
+                        pet["name"], DOT_DAMAGE, pet["hp"], pet["maxHp"]
+                    ),
+                    "effect",
+                )
+                if pet["hp"] <= 0:
+                    self._handle_active_faint()
+            if not self.finished and pet["hp"] > 0 and effects.get("regenTurns", 0) > 0:
                 before = pet["hp"]
                 pet["hp"] = min(pet["maxHp"], pet["hp"] + REGEN_HEAL)
                 healed = pet["hp"] - before
@@ -473,9 +719,28 @@ class LiuShuiZhiShangBattle:
                         ),
                         "effect",
                     )
-            for key in ("specialHalfTurns", "physicalHalfTurns", "regenTurns", "dotTurns"):
+            for key in ("specialHalfTurns", "physicalHalfTurns", "regenTurns",
+                        "dotTurns", "selfDotTurns"):
                 if effects.get(key, 0) > 0:
                     effects[key] -= 1
+        if not self.finished and self.boss_state["hp"] > 0:
+            boss_effects = self.boss_state.get("effects") or {}
+            if boss_effects.get("regenTurns", 0) > 0:
+                before = self.boss_state["hp"]
+                self.boss_state["hp"] = min(self.boss_state["maxHp"], before + REGEN_HEAL)
+                healed = self.boss_state["hp"] - before
+                if healed > 0:
+                    self._log(
+                        "boss",
+                        "{} 的【喘息】效果回复了 {} 点体力（当前 {}/{}）".format(
+                            self.boss_state["name"], healed,
+                            self.boss_state["hp"], self.boss_state["maxHp"]
+                        ),
+                        "effect",
+                    )
+            for key in ("specialHalfTurns", "physicalHalfTurns", "regenTurns"):
+                if boss_effects.get(key, 0) > 0:
+                    boss_effects[key] -= 1
         if self.boss_state["vacationCooldown"] > 0:
             self.boss_state["vacationCooldown"] -= 1
         for state in self.boss_states:
@@ -554,6 +819,17 @@ class LiuShuiZhiShangBattle:
         until = effects.get("critUntilRound")
         return start is not None and until is not None and start <= self.round <= until
 
+    def _boss_crit_guaranteed(self):
+        effects = self.boss_state.get("effects") or {}
+        start = effects.get("critFromRound")
+        until = effects.get("critUntilRound")
+        return start is not None and until is not None and start <= self.round <= until
+
+    def _boss_crit_roll(self):
+        if self._boss_crit_guaranteed():
+            return True
+        return self._crit_roll()
+
     def _active_reflect_multiplier(self):
         if self.boss_state.get("reflectRound") != self.round:
             return 0
@@ -627,11 +903,16 @@ class LiuShuiZhiShangBattle:
                 crit = True
             if crit:
                 damage = _round_half_up(damage * CRIT_MULTIPLIER)
-            halved = False
+            halved_notes = []
             if pet["attackHalveUses"] > 0:
                 damage = _round_half_up(damage * 0.5)
                 pet["attackHalveUses"] -= 1
-                halved = True
+                halved_notes.append("休假减半")
+            boss_effects = self.boss_state.get("effects") or {}
+            half_key = "physicalHalfTurns" if is_physical else "specialHalfTurns"
+            if boss_effects.get(half_key, 0) > 0:
+                damage = _round_half_up(damage * 0.5)
+                halved_notes.append("物理伤害减半" if is_physical else "特殊伤害减半")
             damage = max(0, damage)
             self.boss_state["hp"] = max(0, self.boss_state["hp"] - damage)
             text = "{} 使用【{}】，对 {} 造成 {} 点伤害".format(
@@ -641,8 +922,8 @@ class LiuShuiZhiShangBattle:
                 text += "（系别克制 ×{}）".format(type_multiplier)
             if crit:
                 text += "（致命一击！）"
-            if halved:
-                text += "（休假减半）"
+            if halved_notes:
+                text += "（{}）".format("、".join(halved_notes))
             self._log("player", text, "attack")
 
             # 【撬动杠杆】：本回合内向曾勇造成伤害会被反弹 2 倍
@@ -697,20 +978,52 @@ class LiuShuiZhiShangBattle:
                 pet["name"], label, healed, pet["hp"], pet["maxHp"]
             ), "heal")
 
-    def _boss_physical_damage(self, definition, pet, default_name):
+    def _heal_boss(self, amount, label):
+        if amount <= 0 or self.boss_state["hp"] <= 0:
+            return
+        before = self.boss_state["hp"]
+        self.boss_state["hp"] = min(self.boss_state["maxHp"], before + amount)
+        healed = self.boss_state["hp"] - before
+        if healed > 0:
+            self._log("boss", "{} 的【{}】回复了 {} 点体力（当前 {}/{}）".format(
+                self.boss_state["name"], label, healed,
+                self.boss_state["hp"], self.boss_state["maxHp"]
+            ), "heal")
+
+    def _random_pick(self, items):
+        """用注入的随机源从列表中选择一项（兼容只有 random() 的测试随机源）。"""
+        if not items:
+            return None
+        index = int(self.rng.random() * len(items))
+        index = max(0, min(len(items) - 1, index))
+        return items[index]
+
+    def _boss_attack_damage(self, definition, pet, is_physical, default_name):
         power = definition.get("power")
         if isinstance(power, bool) or not isinstance(power, (int, float)):
             raise ValueError("boss attack skill power is required")
-        attack_value = self.boss_state["stats"]["atk"]
-        defense_value = _stage_value(PLAYER_BASE_STATS["def"], pet["stages"]["def"])
+        if is_physical:
+            attack_value = _stage_value(
+                self.boss_state["stats"]["atk"], self.boss_state["stages"].get("atk", 0)
+            )
+            defense_value = _stage_value(PLAYER_BASE_STATS["def"], pet["stages"]["def"])
+            half_key = "physicalHalfTurns"
+            half_label = "物理伤害减半"
+        else:
+            attack_value = _stage_value(
+                self.boss_state["stats"]["spa"], self.boss_state["stages"].get("spa", 0)
+            )
+            defense_value = _stage_value(PLAYER_BASE_STATS["spd"], pet["stages"]["spd"])
+            half_key = "specialHalfTurns"
+            half_label = "特殊伤害减半"
         damage = max(0, _round_half_up(power * attack_value - defense_value))
         type_multiplier = self._element_multiplier(self.boss_state["element"], pet["element"])
         damage = _round_half_up(damage * type_multiplier)
-        crit = self._crit_roll()
+        crit = self._boss_crit_roll()
         if crit:
             damage = _round_half_up(damage * CRIT_MULTIPLIER)
         halved = False
-        if pet["effects"].get("physicalHalfTurns", 0) > 0:
+        if pet["effects"].get(half_key, 0) > 0:
             damage = _round_half_up(damage * 0.5)
             halved = True
         damage = max(0, damage)
@@ -723,8 +1036,105 @@ class LiuShuiZhiShangBattle:
         if crit:
             text += "（致命一击！）"
         if halved:
-            text += "（物理伤害减半）"
+            text += "（{}）".format(half_label)
         self._log("boss", text, "attack")
+        return damage
+
+    def _boss_physical_damage(self, definition, pet, default_name):
+        return self._boss_attack_damage(definition, pet, True, default_name)
+
+    def _boss_special_damage(self, definition, pet, default_name):
+        return self._boss_attack_damage(definition, pet, False, default_name)
+
+    def _apply_boss_mimic(self, player_skill_id, pet):
+        """【有！】：模仿玩家本回合使用技能的效果（使用 BOSS 自身数值结算）。"""
+        definition = SKILL_BY_ID.get(player_skill_id)
+        mimic_name = (self.boss_skills.get(BOSS_SKILL_YOU) or {}).get("name", "有！")
+        self.boss_state["lastSkill"] = BOSS_SKILL_YOU
+        if definition is None:
+            self._log("boss", "{} 使用【{}】，但没有可以模仿的技能".format(
+                self.boss_state["name"], mimic_name
+            ), "status")
+            return
+        self._log("boss", "{} 使用【{}】，模仿了【{}】的效果".format(
+            self.boss_state["name"], mimic_name, definition["name"]
+        ), "status")
+        if player_skill_id == "po_jie":
+            for key in ("def", "spd"):
+                pet["stages"][key] = _clamp_stage(pet["stages"][key], -1)
+            self._log("boss", "{} 的防御与特防等级下降".format(pet["name"]), "status")
+            return
+        if player_skill_id == "bu_shui_la":
+            for key in ("def", "spd"):
+                self.boss_state["stages"][key] = _clamp_stage(
+                    self.boss_state["stages"][key], 1
+                )
+            self._log("boss", "{} 的防御与特防等级提升".format(self.boss_state["name"]), "status")
+            return
+        if player_skill_id == "ji_ta_tan_chang":
+            for key in ("def", "spd", "spe"):
+                self.boss_state["stages"][key] = _clamp_stage(
+                    self.boss_state["stages"][key], 2
+                )
+            self._log("boss", "{} 的防御、特防、速度等级 +2".format(
+                self.boss_state["name"]
+            ), "status")
+            return
+        if player_skill_id == "ca_han":
+            effects = self.boss_state.setdefault("effects", _fresh_boss_effects())
+            effects["critFromRound"] = self.round + 1
+            effects["critUntilRound"] = self.round + 2
+            self._log("boss", "{} 接下来 2 回合直接攻击必定致命一击".format(
+                self.boss_state["name"]
+            ), "status")
+            return
+        if player_skill_id == "tian_yuan_cui_ji_bao":
+            effects = self.boss_state.setdefault("effects", _fresh_boss_effects())
+            effects["specialHalfTurns"] = max(effects.get("specialHalfTurns", 0), 5)
+            self._log("boss", "{} 5 回合内受到的特殊攻击伤害减半".format(
+                self.boss_state["name"]
+            ), "status")
+            return
+        if player_skill_id == "xiao_niu":
+            effects = self.boss_state.setdefault("effects", _fresh_boss_effects())
+            effects["physicalHalfTurns"] = max(effects.get("physicalHalfTurns", 0), 5)
+            self._log("boss", "{} 5 回合内受到的物理攻击伤害减半".format(
+                self.boss_state["name"]
+            ), "status")
+            return
+        if definition["type"] in ("physical", "special"):
+            is_physical = definition["type"] == "physical"
+            if is_physical:
+                damage = self._boss_physical_damage(definition, pet, definition["name"])
+            else:
+                damage = self._boss_special_damage(definition, pet, definition["name"])
+            if pet["hp"] <= 0:
+                return
+            if player_skill_id == "mo_hei":
+                self._heal_boss(damage // 2, definition["name"])
+            elif player_skill_id == "guai_dan_ke_ke_qiu":
+                self._heal_boss(damage // 8, definition["name"])
+            if player_skill_id == "pao_bu" and self.rng.random() < 0.15:
+                pet["stages"]["spa"] = _clamp_stage(pet["stages"]["spa"], -1)
+                self._log("boss", "{} 的特攻等级下降".format(pet["name"]), "status")
+            elif player_skill_id == "jian_mao" and self.rng.random() < 0.10:
+                pet["stages"]["def"] = _clamp_stage(pet["stages"]["def"], -1)
+                self._log("boss", "{} 的防御等级下降".format(pet["name"]), "status")
+            elif player_skill_id == "chuan_xi":
+                effects = self.boss_state.setdefault("effects", _fresh_boss_effects())
+                effects["regenTurns"] = max(effects.get("regenTurns", 0), 3)
+                self._log("boss", "{} 进入喘息状态，3 回合内每回合回复 {} 点体力".format(
+                    self.boss_state["name"], REGEN_HEAL
+                ), "effect")
+            elif player_skill_id == "ni_feng_niao":
+                pet["effects"]["selfDotTurns"] = max(pet["effects"].get("selfDotTurns", 0), 3)
+                self._log("boss", "{} 进入逆风尿状态，3 回合内每回合额外减少 {} 点体力".format(
+                    pet["name"], DOT_DAMAGE
+                ), "effect")
+            return
+        self._log("boss", "{} 使用【{}】，但没有产生效果".format(
+            self.boss_state["name"], mimic_name
+        ), "status")
 
     def _apply_boss_aoe(self, definition):
         power = definition.get("power")
@@ -733,7 +1143,7 @@ class LiuShuiZhiShangBattle:
         attack_value = _stage_value(
             self.boss_state["stats"]["spa"], self.boss_state["stages"].get("spa", 0)
         )
-        crit = self._crit_roll()
+        crit = self._boss_crit_roll()
         parts = []
         for target in self.pets:
             if target["hp"] <= 0:
@@ -765,6 +1175,75 @@ class LiuShuiZhiShangBattle:
         definition = self.boss_skills.get(skill_id)
         if definition is None:
             raise ValueError("unknown boss skill: {}".format(skill_id))
+        if skill_id == BOSS_SKILL_YOU:
+            self._log("boss", "{} 使用【{}】，但没有可以模仿的技能".format(
+                self.boss_state["name"], definition.get("name", "有！")
+            ), "status")
+            return False
+        if skill_id == BOSS_SKILL_CE_JING_CHE_CHU_JI_SHU:
+            self._set_skill_cooldown(skill_id, 3)
+            bench = [
+                other for index, other in enumerate(self.pets)
+                if index != self.active_index and other["hp"] > 0
+            ]
+            if not bench:
+                self._log("boss", "{} 使用【{}】，但玩家场下没有可击杀的囧哥".format(
+                    self.boss_state["name"], definition.get("name", "测井车出击输")
+                ), "status")
+                return False
+            chance = self._skill_effect(skill_id).get("chance", BENCH_KILL_CHANCE)
+            if isinstance(chance, bool) or not isinstance(chance, (int, float)):
+                chance = BENCH_KILL_CHANCE
+            if self.rng.random() >= chance:
+                self._log("boss", "{} 使用【{}】，但测井车没有命中目标".format(
+                    self.boss_state["name"], definition.get("name", "测井车出击输")
+                ), "status")
+                return False
+            target = self._random_pick(bench)
+            target["hp"] = 0
+            self._reset_pet_temporary(target)
+            self._log("boss", "{} 使用【{}】，随机击杀了场下的【{}】！".format(
+                self.boss_state["name"], definition.get("name", "测井车出击输"),
+                target["name"]
+            ), "attack")
+            return False
+        if skill_id == BOSS_SKILL_SHANG_KE_SHUA_QI:
+            self._set_skill_cooldown(skill_id, 3)
+            candidates = [
+                index for index, other in enumerate(self.pets)
+                if index != self.active_index and other["hp"] > 0
+            ]
+            if not candidates:
+                self._log("boss", "{} 使用【{}】，但玩家场下没有可换上的囧哥".format(
+                    self.boss_state["name"], definition.get("name", "商可耍起")
+                ), "status")
+                return False
+            old_name = self.active_pet["name"]
+            target_index = self._random_pick(candidates)
+            new_name = self.pets[target_index]["name"]
+            self._switch_active(target_index)
+            self._log("boss", "{} 使用【{}】，强制将 {} 换下，{} 登场（本回合仍可行动）".format(
+                self.boss_state["name"], definition.get("name", "商可耍起"),
+                old_name, new_name
+            ), "status")
+            return True
+        if skill_id == BOSS_SKILL_XIANG_MU_BU_QI_XI:
+            changes = self._skill_effect(skill_id).get("stats")
+            if not isinstance(changes, dict):
+                changes = {"def": 1, "spd": 1}
+            for key, delta in changes.items():
+                if key not in self.boss_state["stages"]:
+                    continue
+                if isinstance(delta, bool) or not isinstance(delta, (int, float)):
+                    continue
+                self.boss_state["stages"][key] = _clamp_stage(
+                    self.boss_state["stages"][key], int(delta)
+                )
+            self._set_skill_cooldown(skill_id, 3)
+            self._log("boss", "{} 使用【{}】，自身防御、特防等级 +1".format(
+                self.boss_state["name"], definition.get("name", "项目部栖息")
+            ), "status")
+            return False
         if skill_id == BOSS_SKILL_LISTEN:
             pet["stages"]["def"] = _clamp_stage(pet["stages"]["def"], -1)
             self._log("boss", "{} 使用【{}】，{} 的防御等级 -1".format(

@@ -1,0 +1,26 @@
+/* 所有用户弹窗：昵称与在线状态（在线 / 离线 / 游戏中） */
+#usersModal.hidden{display:none !important;}
+.users-card{position:relative;width:600px;max-height:620px;display:flex;flex-direction:column;background:linear-gradient(180deg,rgba(18,28,64,.98),rgba(9,13,34,.98));border:1px solid rgba(111,227,255,.36);border-radius:28px;padding:24px 28px 20px;box-shadow:0 34px 90px rgba(0,0,0,.65),0 0 60px rgba(80,190,255,.12),inset 0 1px 0 rgba(255,255,255,.09);animation:cardIn .36s cubic-bezier(.18,1.25,.3,1) both;}
+.users-head{display:flex;align-items:center;gap:13px;padding-right:36px;}
+.users-emoji{font-size:40px;line-height:1;filter:drop-shadow(0 4px 10px rgba(0,0,0,.4));}
+.users-head h2{margin:0;font-size:27px;font-weight:900;letter-spacing:1.5px;color:#e8f8ff;}
+.users-head p{margin:4px 0 0;font-size:12.5px;font-weight:700;color:#9fb0d8;letter-spacing:.4px;}
+.users-list{margin-top:16px;flex:1;min-height:150px;max-height:420px;overflow-y:auto;display:flex;flex-direction:column;gap:7px;padding-right:4px;}
+.users-list::-webkit-scrollbar{width:6px;}
+.users-list::-webkit-scrollbar-thumb{background:rgba(160,190,255,.25);border-radius:999px;}
+.users-row{display:flex;align-items:center;gap:11px;padding:9px 13px;border-radius:14px;background:rgba(255,255,255,.045);border:1px solid rgba(160,190,255,.12);flex:none;transition:border-color .18s,background .18s;}
+.users-row.ingame{background:linear-gradient(90deg,rgba(255,196,107,.11),rgba(255,255,255,.04));border-color:rgba(255,196,107,.3);}
+.users-row.online{background:linear-gradient(90deg,rgba(125,240,168,.08),rgba(255,255,255,.04));border-color:rgba(125,240,168,.25);}
+.users-row.me{box-shadow:0 0 0 2px rgba(111,227,255,.38) inset;}
+.users-avatar{width:32px;height:32px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#6fe3ff,#4a8cff);color:#06203c;font-weight:900;font-size:14px;}
+.users-row.ingame .users-avatar{background:linear-gradient(135deg,#ffe08c,#ffb35c);}
+.users-row.offline .users-avatar{background:linear-gradient(135deg,#8a96bd,#59648c);color:#e8eeff;}
+.users-name-wrap{flex:1;min-width:0;display:flex;align-items:center;gap:7px;}
+.users-name{min-width:0;font-size:16px;font-weight:900;color:#f4f8ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.users-name em{font-style:normal;font-size:11px;font-weight:900;color:#06203c;background:linear-gradient(135deg,#9df0ff,#5ab9ff);padding:2px 7px;border-radius:999px;margin-left:6px;vertical-align:middle;}
+.users-status{flex:none;display:inline-flex;align-items:center;padding:5px 12px;border-radius:999px;font-size:12.5px;font-weight:900;letter-spacing:.3px;white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis;}
+.users-status.online{color:#8df3b1;background:rgba(125,240,168,.14);border:1px solid rgba(125,240,168,.4);}
+.users-status.ingame{color:#ffe0a0;background:rgba(255,196,107,.15);border:1px solid rgba(255,196,107,.42);}
+.users-status.offline{color:#9aa8ce;background:rgba(255,255,255,.05);border:1px solid rgba(160,190,255,.16);}
+.users-empty{padding:36px 10px;text-align:center;font-size:14px;font-weight:700;color:#8ea3d2;}
+.users-foot{margin-top:12px;display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700;color:#7f90bc;padding-top:12px;border-top:1px dashed rgba(150,180,255,.18);}
