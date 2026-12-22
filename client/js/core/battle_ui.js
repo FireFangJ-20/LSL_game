@@ -92,6 +92,12 @@
     return provided || root.querySelector('.btl-float-layer');
   }
 
+  function rosterHp(sideCap, key) {
+    if (!sideCap || !sideCap.roster || !key) return null;
+    if (!Object.prototype.hasOwnProperty.call(sideCap.roster, key)) return null;
+    return Number(sideCap.roster[key]);
+  }
+
   function pointOf(root, el, ratioY) {
     if (!root || !el) return null;
     var rr = root.getBoundingClientRect();
@@ -114,7 +120,7 @@
     layer.appendChild(span);
     setTimeout(function () {
       if (span.parentNode) span.parentNode.removeChild(span);
-    }, 1100);
+    }, 1500);
   }
 
   function ringAt(root, layer, el) {
@@ -129,7 +135,7 @@
     layer.appendChild(ring);
     setTimeout(function () {
       if (ring.parentNode) ring.parentNode.removeChild(ring);
-    }, 600);
+    }, 1000);
   }
 
   function launchProjectile(root, layer, fromEl, toEl, color) {
@@ -153,14 +159,14 @@
         { transform: 'translate(0,0) scale(.7)', opacity: 0.75 },
         { transform: 'translate(' + (dx * 0.55) + 'px,' + (dy * 0.45 - 26) + 'px) scale(1.15)', opacity: 1, offset: 0.6 },
         { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.85)', opacity: 1 }
-      ], { duration: 300, easing: 'ease-in', fill: 'forwards' });
+      ], { duration: 1800, easing: 'ease-in', fill: 'forwards' });
       anim.onfinish = function () {
         if (orb.parentNode) orb.parentNode.removeChild(orb);
       };
     } else {
       setTimeout(function () {
         if (orb.parentNode) orb.parentNode.removeChild(orb);
-      }, 300);
+      }, 1800);
     }
   }
 
@@ -220,49 +226,56 @@
       if (bannerEl) {
         if (isSystem) {
           var sysLog = (frame.logs || [])[0];
-          if (sysLog) showBanner(bannerEl, '◆ ' + (frame.skillName || '回合结算'), 'system', 950 / speed);
+          if (sysLog) showBanner(bannerEl, '◆ ' + (frame.skillName || '回合结算'), 'system', 1400 / speed);
         } else {
           var actorLabel = options.actorLabel ? options.actorLabel(frame, side) : (frame.actor || '');
           var skillName = frame.skillName || meta.name || '行动';
           var cls = side === 'right' ? 'enemy' : '';
           if (action === 'mimic') cls = 'mimic';
           if (action === 'switch') {
-            showBanner(bannerEl, actorLabel + ' 切换了囧哥', cls, 950 / speed);
+            showBanner(bannerEl, actorLabel + ' 切换了囧哥', cls, 2200 / speed);
           } else if (action === 'skip') {
-            showBanner(bannerEl, actorLabel + ' 跳过行动', 'system', 900 / speed);
+            showBanner(bannerEl, actorLabel + ' 跳过行动', 'system', 1400 / speed);
           } else if (action === 'mimic') {
             var mimicOf = frame.mimickedSkillName ? ('【' + frame.mimickedSkillName + '】') : '';
-            showBanner(bannerEl, actorLabel + ' 使用【' + skillName + '】模仿了' + mimicOf + '！', 'mimic', 1250 / speed);
+            showBanner(bannerEl, actorLabel + ' 使用【' + skillName + '】模仿了' + mimicOf + '！', 'mimic', 3600 / speed);
           } else {
-            showBanner(bannerEl, actorLabel + ' 使用了【' + skillName + '】！', cls, 1150 / speed);
+            showBanner(bannerEl, actorLabel + ' 使用了【' + skillName + '】！', cls, 3400 / speed);
           }
         }
       }
 
       if (options.onFrameStart) options.onFrameStart(frame, side);
 
-      // 1) 行动方前置动画
+      // 1) 行动方前置动画（单次技能播放约 4-5 秒；特殊攻击等弹道命中后再进行状态更迭）
+      var tailWait = isSystem ? 1200 : 430;
       if (!isSystem) {
         if (action === 'switch') {
-          await w(120);
+          await w(800);
+          tailWait = 1600;
         } else if (action === 'skip') {
-          await w(220);
+          await w(900);
+          tailWait = 600;
         } else if (action === 'mimic') {
-          addFxClass(actorSprite, 'anim-mimic', 620 / speed);
-          await w(280);
+          addFxClass(actorSprite, 'anim-mimic', 3600 / speed);
+          await w(1600);
           launchProjectile(root, layer, actorFigure, targetFigure, '#c39bff');
-          await w(220);
+          await w(1800);
+          tailWait = 1400;
         } else if (skillType === 'physical') {
-          addFxClass(actorSprite, 'anim-lunge-' + side, 600 / speed);
-          await w(280);
+          addFxClass(actorSprite, 'anim-lunge-' + side, 3800 / speed);
+          await w(2000);
+          tailWait = 2400;
         } else if (skillType === 'special') {
-          addFxClass(actorSprite, 'anim-cast', 560 / speed);
-          await w(170);
+          addFxClass(actorSprite, 'anim-cast', 3400 / speed);
+          await w(1000);
           launchProjectile(root, layer, actorFigure, targetFigure, options.projectileColor || '#7de6ff');
-          await w(300);
+          await w(1800);
+          tailWait = 1800;
         } else {
-          addFxClass(actorSprite, 'anim-cast', 560 / speed);
-          await w(230);
+          addFxClass(actorSprite, 'anim-cast', 3400 / speed);
+          await w(2000);
+          tailWait = 2400;
         }
       }
 
@@ -276,7 +289,7 @@
 
       // 4) 前后状态差异动画（受击 / 回血 / 能力变化 / 换宠 / 倒下）
       var after = options.capture ? options.capture() : null;
-      if (!isSystem && targetSprite) {
+      if (!isSystem && targetSprite && action !== 'switch' && action !== 'skip') {
         ringAt(root, layer, targetFigure);
       }
       if (before && after) {
@@ -288,11 +301,21 @@
           if (!fig || !spr) return;
           var hpBefore = Number(b.hp) || 0;
           var hpAfter = Number(a.hp) || 0;
+          var keyChanged = !!(a.petKey && b.petKey && a.petKey !== b.petKey);
+          if (keyChanged) {
+            // 换宠 / 换 BOSS：旧角色可能倒下并由新角色满血接替，不能误判为回血
+            var oldAfterHp = rosterHp(a, b.petKey);
+            if (oldAfterHp != null && oldAfterHp <= 0) {
+              floatText(root, layer, fig, '击倒！', 'faint');
+            }
+            addFxClass(spr, 'anim-switch-in', 1400 / speed);
+            return;
+          }
           if (hpAfter < hpBefore) {
-            addFxClass(spr, 'anim-hit', 500 / speed);
+            addFxClass(spr, 'anim-hit', 1200 / speed);
             floatText(root, layer, fig, '-' + (hpBefore - hpAfter), 'dmg');
           } else if (hpAfter > hpBefore) {
-            addFxClass(spr, 'anim-heal', 580 / speed);
+            addFxClass(spr, 'anim-heal', 1400 / speed);
             floatText(root, layer, fig, '+' + (hpAfter - hpBefore), 'heal');
           }
           // 能力等级变化
@@ -307,22 +330,20 @@
           });
           if (changed.length) {
             var hasUp = changed.some(function (c) { return c.diff > 0; });
-            addFxClass(spr, 'anim-buff', 560 / speed);
+            addFxClass(spr, 'anim-buff', 1400 / speed);
             var item = changed[0];
             floatText(root, layer, fig,
               STAT_LABELS[item.key] + (item.diff > 0 ? ' +' : ' ') + item.diff,
               hasUp ? 'buff' : 'debuff');
           }
-          // 换宠 / 倒下
+          // 倒下
           if (hpAfter <= 0 && hpBefore > 0) {
-            addFxClass(spr, 'anim-faint', 700 / speed);
-          } else if (a.petKey && b.petKey && a.petKey !== b.petKey) {
-            addFxClass(spr, 'anim-switch-in', 580 / speed);
+            addFxClass(spr, 'anim-faint', 1400 / speed);
           }
         });
       }
 
-      await w(isSystem ? 400 : 430);
+      await w(tailWait);
       if (options.onFrameEnd) options.onFrameEnd(frame, side);
     }
   }

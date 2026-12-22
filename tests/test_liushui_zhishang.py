@@ -398,6 +398,50 @@ class BossBattleLogicTests(unittest.TestCase):
         self.assertEqual([frame["action"] for frame in snap["timeline"]], ["switch", "skill"])
         self.assertEqual(snap["timeline"][0]["state"]["activePetId"], "pet_0002")
 
+    def test_shang_forced_switch_timeline_does_not_merge_player_action(self):
+        """【商可耍起】换宠帧只包含换宠结果，玩家后续行动必须作为独立帧记录。"""
+        boss = STAGES[2]["bosses"][0]
+        battle = LiuShuiZhiShangBattle(
+            boss, self.make_team(6, level=2), rng=FixedRng(0.99), crit_enabled=False
+        )
+        initial_boss_hp = battle.boss_state["hp"]
+        snap = battle.player_use_skill("ai_dui_le")
+        timeline = snap["timeline"]
+        self.assertEqual([frame["actor"] for frame in timeline], ["boss", "player"])
+        boss_frame, player_frame = timeline
+        self.assertEqual(boss_frame["skillName"], "商可耍起")
+        self.assertEqual(boss_frame["state"]["boss"]["hp"], initial_boss_hp)
+        self.assertEqual(len(boss_frame["logs"]), 1)
+        self.assertIn("商可耍起", boss_frame["logs"][0]["text"])
+        self.assertNotIn("诶对了", boss_frame["logs"][0]["text"])
+        self.assertNotEqual(boss_frame["state"]["activePetId"], "pet_0001")
+        self.assertEqual(player_frame["skillName"], "诶对了")
+        self.assertLess(player_frame["state"]["boss"]["hp"], initial_boss_hp)
+        self.assertEqual(player_frame["state"]["activePetId"], boss_frame["state"]["activePetId"])
+        self.assertEqual(len(player_frame["logs"]), 1)
+        self.assertIn("诶对了", player_frame["logs"][0]["text"])
+        self.assertNotIn("商可耍起", player_frame["logs"][0]["text"])
+
+    def test_player_first_timeline_keeps_each_action_state_separate(self):
+        """先手玩家攻击帧与后手 BOSS 攻击帧各自只反映本帧的 HP 变化。"""
+        boss = STAGES[0]["bosses"][0]
+        battle = LiuShuiZhiShangBattle(
+            boss, self.make_team(4), rng=FixedRng(0.99), crit_enabled=False
+        )
+        # 第 1 回合让 BOSS 休假，第 2 回合让 BOSS 侦听，第 3 回合 BOSS 才会造成伤害
+        battle.player_use_skill("po_jie")
+        battle.player_use_skill("pao_bu")
+        before_team_hp = [pet["hp"] for pet in battle.pets]
+        before_boss_hp = battle.boss_state["hp"]
+        snap = battle.player_use_skill("pao_bu")
+        timeline = snap["timeline"]
+        self.assertEqual([frame["actor"] for frame in timeline[:2]], ["player", "boss"])
+        player_frame, boss_frame = timeline[0], timeline[1]
+        self.assertLess(player_frame["state"]["boss"]["hp"], before_boss_hp)
+        self.assertEqual([pet["hp"] for pet in player_frame["state"]["team"]], before_team_hp)
+        self.assertEqual(boss_frame["state"]["boss"]["hp"], player_frame["state"]["boss"]["hp"])
+        self.assertLess(boss_frame["state"]["team"][0]["hp"], before_team_hp[0])
+
     def test_stage_two_script_matches_provided_story(self):
         stage = STAGES[1]
         self.assertEqual(stage["name"], "新厂房之战")

@@ -669,18 +669,28 @@
     if (!b) return null;
     var active = activePetOf(b);
     var boss = b.boss || {};
+    var teamRoster = {};
+    (b.team || []).forEach(function (p) {
+      if (p && p.id != null) teamRoster[String(p.id)] = Number(p.hp) || 0;
+    });
+    var bossRoster = {};
+    (b.bosses || []).forEach(function (item, index) {
+      if (item && item.id != null) bossRoster[String(item.id) + '#' + index] = Number(item.hp) || 0;
+    });
     return {
       left: {
         hp: active ? Number(active.hp) || 0 : 0,
         maxHp: active ? Number(active.maxHp) || 0 : 0,
         stages: (active && active.stages) || {},
-        petKey: active ? String(active.id || '') : ''
+        petKey: active ? String(active.id || '') : '',
+        roster: teamRoster
       },
       right: {
         hp: Number(boss.hp) || 0,
         maxHp: Number(boss.maxHp) || 0,
         stages: boss.stages || {},
-        petKey: String((boss.id || '') + '#' + (Number(b.bossIndex) || 0))
+        petKey: String((boss.id || '') + '#' + (Number(b.bossIndex) || 0)),
+        roster: bossRoster
       }
     };
   }
@@ -1000,7 +1010,8 @@
       state.animating = true;
       var baseLog = (prev.log || []).slice();
       state.battle = nextBattle;
-      state.displayBattle = Object.assign({}, nextBattle, { log: baseLog, timeline: [] });
+      // 动画播放期间保持回合开始前的显示状态，由每个动作帧依次推进血量与状态
+      state.displayBattle = Object.assign({}, prev, { log: baseLog, timeline: [] });
       state.currentSkillId = '';
       renderBattle();
       await LSL.battleUI.playTimeline({

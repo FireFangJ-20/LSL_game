@@ -723,11 +723,17 @@
     const sideNames = marketSideNames(match, me, data.inMarket);
     const sideInfo = function (name) {
       const stat = (match.stats && match.stats[name]) || {};
+      const roster = {};
+      const rows = (match.team && match.team[name]) || [];
+      rows.forEach(function (pet) {
+        if (pet && pet.id != null) roster[String(pet.id)] = Number(pet.hp) || 0;
+      });
       return {
         hp: Number(stat.hp) || 0,
         maxHp: Number(stat.maxHp) || 0,
         stages: stat.stages || {},
-        petKey: String(stat.petId || stat.petName || name || '')
+        petKey: String(stat.petId || stat.petName || name || ''),
+        roster: roster
       };
     };
     return { left: sideInfo(sideNames.left), right: sideInfo(sideNames.right) };
