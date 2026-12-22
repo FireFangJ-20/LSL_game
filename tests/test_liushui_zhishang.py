@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from app import create_application, config
-from app.errors import DataFileError
+from app.errors import ApiError, DataFileError
 from app.games.liushui_zhishang import (
     BOSS_STAT_KEYS,
     STAGES,
@@ -285,6 +285,16 @@ class BossBattleLogicTests(unittest.TestCase):
             "skills": list(skills),
         } for index in range(1, count + 1)]
 
+    def switch_after_faint(self, battle):
+        """囧哥倒下后由玩家自己选择下一只存活囧哥登场。"""
+        if not battle.awaiting_switch:
+            return False
+        for pet in battle.pets:
+            if pet["hp"] > 0 and pet["id"] != battle.active_pet["id"]:
+                battle.player_switch(pet["id"])
+                return True
+        self.fail("awaiting_switch 为真但没有存活替补囧哥")
+
     def test_boss_ai_priority(self):
         # 没有减伤且休假冷却结束 -> 优先休假
         self.assertEqual(choose_boss_skill(0, 0, 0, ""), BOSS_SKILL_VACATION)
@@ -318,6 +328,8 @@ class BossBattleLogicTests(unittest.TestCase):
         self.assertNotIn("休假减半", attack_texts[2])
         # BOSS 连续战斗 20+ 回合使用技能也不会耗尽 PP（技能数据 pp 无限）
         while not battle.finished and battle.round < 80:
+            if self.switch_after_faint(battle):
+                continue
             pet = battle.active_pet
             if pet["pp"].get("pao_bu", 0) > 0:
                 battle.player_use_skill("pao_bu")
@@ -332,6 +344,8 @@ class BossBattleLogicTests(unittest.TestCase):
         def run(team_count):
             battle = LiuShuiZhiShangBattle(boss, self.make_team(team_count), crit_enabled=False)
             while not battle.finished and battle.round < 100:
+                if self.switch_after_faint(battle):
+                    continue
                 pet = battle.active_pet
                 # 策略：首只囧哥用 5 次【破解】把 BOSS 防御/特防降到 -5，之后用【跑步】输出
                 if (battle.boss_state["stages"]["def"] > -5 and pet is battle.pets[0]
@@ -397,6 +411,53 @@ class BossBattleLogicTests(unittest.TestCase):
         snap = battle.player_switch("pet_0002")
         self.assertEqual([frame["action"] for frame in snap["timeline"]], ["switch", "skill"])
         self.assertEqual(snap["timeline"][0]["state"]["activePetId"], "pet_0002")
+
+    def test_fainted_pet_requires_manual_switch_before_next_action(self):
+        """囧哥倒下后不自动换宠，必须由玩家选择替补，且选择替补不消耗额外回合。"""
+        boss = STAGES[0]["bosses"][0]
+        battle = LiuShuiZhiShangBattle(
+            boss, self.make_team(2), rng=FixedRng(0.99), crit_enabled=False
+        )
+        for index in range(30):
+            if battle.awaiting_switch or battle.finished:
+                break
+            battle.player_use_skill("po_jie" if index == 0 else "pao_bu")
+        self.assertTrue(battle.awaiting_switch)
+        self.assertFalse(battle.finished)
+        fainted_id = battle.active_pet["id"]
+        self.assertEqual(battle.active_pet["hp"], 0)
+        alive_ids = [pet["id"] for pet in battle.pets if pet["hp"] > 0]
+        self.assertEqual(len(alive_ids), 1)
+        self.assertNotEqual(alive_ids[0], fainted_id)
+        snap = battle.snapshot()
+        self.assertTrue(snap["awaitingSwitch"])
+        self.assertEqual(snap["activePetId"], fainted_id)
+        self.assertTrue(any("请选择下一只囧哥登场" in item["text"] for item in snap["log"]))
+        self.assertFalse(any("自动切换" in item["text"] for item in snap["log"]))
+
+        with self.assertRaises(ApiError) as ctx:
+            battle.player_use_skill("pao_bu")
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertEqual(ctx.exception.code, "SWITCH_REQUIRED")
+
+        round_before = battle.round
+        boss_hp_before = battle.boss_state["hp"]
+        boss_skill_before = battle.boss_state["lastSkill"]
+        replacement_id = alive_ids[0]
+        snap = battle.player_switch(replacement_id)
+        self.assertFalse(snap["awaitingSwitch"])
+        self.assertEqual(snap["activePetId"], replacement_id)
+        self.assertEqual(snap["round"], round_before)
+        self.assertEqual(snap["boss"]["hp"], boss_hp_before)
+        self.assertEqual(snap["boss"]["lastSkill"], boss_skill_before)
+        self.assertEqual(snap["timeline"][-1]["action"], "switch")
+        self.assertTrue(snap["timeline"][-1].get("afterFaint"))
+        self.assertEqual(snap["timeline"][-1]["state"]["activePetId"], replacement_id)
+        self.assertTrue(any("登场" in item["text"] for item in snap["log"][-2:]))
+
+        snap = battle.player_use_skill("pao_bu")
+        self.assertEqual(snap["round"], round_before + 1)
+        self.assertEqual(snap["activePetId"], replacement_id)
 
     def test_shang_forced_switch_timeline_does_not_merge_player_action(self):
         """【商可耍起】换宠帧只包含换宠结果，玩家后续行动必须作为独立帧记录。"""
@@ -572,6 +633,8 @@ class BossBattleLogicTests(unittest.TestCase):
     def run_stage_two_policy(self, boss, team):
         battle = LiuShuiZhiShangBattle(boss, team, rng=FixedRng(0.99), crit_enabled=False)
         while not battle.finished and battle.round < 120:
+            if self.switch_after_faint(battle):
+                continue
             pet = battle.active_pet
             upcoming = battle.choose_boss_skill()
             reflect_turn = (battle.boss_index == 0 and upcoming == BOSS_SKILL_QIAO_DONG_GANG_GAN)
@@ -972,6 +1035,8 @@ class BossBattleLogicTests(unittest.TestCase):
         def run(team):
             battle = LiuShuiZhiShangBattle(boss, team, rng=FixedRng(0.99), crit_enabled=False)
             while not battle.finished and battle.round < 120:
+                if self.switch_after_faint(battle):
+                    continue
                 pet = battle.active_pet
                 action = None
                 for sid in ("yao_yan", "chuan_xi", "tu_ran_hao_qi", "pao_bu", "ai_dui_le"):
@@ -1291,13 +1356,17 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
             if snap["finished"]:
                 break
             active_id = snap["activePetId"]
-            active = next(pet for pet in snap["team"] if pet["id"] == active_id)
-            if snap["boss"]["stages"]["def"] > -5 and active_id == "pet_0001" and active["pp"].get("po_jie", 0) > 0:
-                body = {"skill": "po_jie"}
-            elif active["pp"].get("pao_bu", 0) > 0:
-                body = {"skill": "pao_bu"}
+            if snap.get("awaitingSwitch"):
+                replacement = next(pet for pet in snap["team"] if pet["hp"] > 0 and pet["id"] != active_id)
+                body = {"action": "switch", "petId": replacement["id"]}
             else:
-                body = {"skill": "ai_dui_le"}
+                active = next(pet for pet in snap["team"] if pet["id"] == active_id)
+                if snap["boss"]["stages"]["def"] > -5 and active_id == "pet_0001" and active["pp"].get("po_jie", 0) > 0:
+                    body = {"skill": "po_jie"}
+                elif active["pp"].get("pao_bu", 0) > 0:
+                    body = {"skill": "pao_bu"}
+                else:
+                    body = {"skill": "ai_dui_le"}
             status, final = self.request("POST", "/api/liushui_zhishang/battle/action", body, token=token)
             self.assertEqual(status, 200, final)
         self.assertIsNotNone(final)
@@ -1360,13 +1429,17 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
             if snap["finished"]:
                 break
             active_id = snap["activePetId"]
-            active = next(pet for pet in snap["team"] if pet["id"] == active_id)
-            if snap["boss"]["stages"]["def"] > -5 and active_id == "pet_0001" and active["pp"].get("po_jie", 0) > 0:
-                body = {"skill": "po_jie"}
-            elif active["pp"].get("pao_bu", 0) > 0:
-                body = {"skill": "pao_bu"}
+            if snap.get("awaitingSwitch"):
+                replacement = next(pet for pet in snap["team"] if pet["hp"] > 0 and pet["id"] != active_id)
+                body = {"action": "switch", "petId": replacement["id"]}
             else:
-                body = {"skill": "ai_dui_le"}
+                active = next(pet for pet in snap["team"] if pet["id"] == active_id)
+                if snap["boss"]["stages"]["def"] > -5 and active_id == "pet_0001" and active["pp"].get("po_jie", 0) > 0:
+                    body = {"skill": "po_jie"}
+                elif active["pp"].get("pao_bu", 0) > 0:
+                    body = {"skill": "pao_bu"}
+                else:
+                    body = {"skill": "ai_dui_le"}
             status, replay = self.request("POST", "/api/liushui_zhishang/battle/action", body, token=token)
             self.assertEqual(status, 200, replay)
         self.assertTrue(replay["stageCleared"])
@@ -1407,20 +1480,24 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
             if snap["finished"]:
                 break
             active_id = snap["activePetId"]
-            active = next(pet for pet in snap["team"] if pet["id"] == active_id)
-            session = game._battles.get("LiushuiStage2")
-            battle = session["battle"] if session else None
-            upcoming = battle.choose_boss_skill() if battle else ""
-            if snap["boss"]["stages"]["def"] > -5 and active["pp"].get("po_jie", 0) > 0:
-                body = {"skill": "po_jie"}
-            elif (battle and battle.boss_index == 0
-                  and upcoming == BOSS_SKILL_QIAO_DONG_GANG_GAN
-                  and active["pp"].get("bu_shui_la", 0) > 0):
-                body = {"skill": "bu_shui_la"}
-            elif active["pp"].get("pao_bu", 0) > 0:
-                body = {"skill": "pao_bu"}
+            if snap.get("awaitingSwitch"):
+                replacement = next(pet for pet in snap["team"] if pet["hp"] > 0 and pet["id"] != active_id)
+                body = {"action": "switch", "petId": replacement["id"]}
             else:
-                body = {"skill": "ai_dui_le"}
+                active = next(pet for pet in snap["team"] if pet["id"] == active_id)
+                session = game._battles.get("LiushuiStage2")
+                battle = session["battle"] if session else None
+                upcoming = battle.choose_boss_skill() if battle else ""
+                if snap["boss"]["stages"]["def"] > -5 and active["pp"].get("po_jie", 0) > 0:
+                    body = {"skill": "po_jie"}
+                elif (battle and battle.boss_index == 0
+                      and upcoming == BOSS_SKILL_QIAO_DONG_GANG_GAN
+                      and active["pp"].get("bu_shui_la", 0) > 0):
+                    body = {"skill": "bu_shui_la"}
+                elif active["pp"].get("pao_bu", 0) > 0:
+                    body = {"skill": "pao_bu"}
+                else:
+                    body = {"skill": "ai_dui_le"}
             status, final = self.request("POST", "/api/liushui_zhishang/battle/action",
                                          body, token=token)
             self.assertEqual(status, 200, final)
@@ -1523,13 +1600,20 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
             snap = final["battle"] if final else data["battle"]
             if snap["finished"]:
                 break
-            active = next(pet for pet in snap["team"] if pet["id"] == snap["activePetId"])
-            body = None
-            for sid in ("yao_yan", "chuan_xi", "tu_ran_hao_qi", "pao_bu", "ai_dui_le"):
-                if active["pp"].get(sid, 0) > 0:
-                    body = {"skill": sid}
-                    break
-            self.assertIsNotNone(body)
+            if snap.get("awaitingSwitch"):
+                replacement = next(
+                    pet for pet in snap["team"]
+                    if pet["hp"] > 0 and pet["id"] != snap["activePetId"]
+                )
+                body = {"action": "switch", "petId": replacement["id"]}
+            else:
+                active = next(pet for pet in snap["team"] if pet["id"] == snap["activePetId"])
+                body = None
+                for sid in ("yao_yan", "chuan_xi", "tu_ran_hao_qi", "pao_bu", "ai_dui_le"):
+                    if active["pp"].get(sid, 0) > 0:
+                        body = {"skill": sid}
+                        break
+                self.assertIsNotNone(body)
             status, final = self.request("POST", "/api/liushui_zhishang/battle/action",
                                          body, token=token)
             self.assertEqual(status, 200, final)

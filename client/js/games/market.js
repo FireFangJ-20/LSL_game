@@ -233,7 +233,8 @@
     if(!st || market.acting || market.animating) return;
     const match = st.market.match;
     const me = LSL.auth.getUser() ? LSL.auth.getUser().username : '';
-    if(!match || match.phase !== 'battle' || !st.inMarket || match.turn !== me) return;
+    const awaiting = !!(match && (match.awaitingSwitch || []).indexOf(me) !== -1);
+    if(!match || match.phase !== 'battle' || !st.inMarket || match.turn !== me || awaiting) return;
     market.currentSkillId = skill;
     market.acting = true;
     updateBattleControls();
@@ -255,7 +256,8 @@
     if(!st || market.acting || market.animating) return;
     const match = st.market.match;
     const me = LSL.auth.getUser() ? LSL.auth.getUser().username : '';
-    if(!match || match.phase !== 'battle' || !st.inMarket || match.turn !== me) return;
+    const awaiting = !!(match && (match.awaitingSwitch || []).indexOf(me) !== -1);
+    if(!match || match.phase !== 'battle' || !st.inMarket || (match.turn !== me && !awaiting)) return;
     market.battlePanel = 'skills';
     market.acting = true;
     updateBattleControls();
@@ -375,9 +377,18 @@
     updateMarketSkillPreview(meta, pp, maxPp);
   }
 
+  function marketAwaitingMe() {
+    const data = market.displayData || market.state;
+    const match = data && data.market ? data.market.match : null;
+    const me = (data && data.me) || (LSL.auth.getUser() ? LSL.auth.getUser().username : '');
+    return !!(match && match.phase === 'battle' &&
+      (match.awaitingSwitch || []).indexOf(me) !== -1);
+  }
+
   function syncMarketPanelUI() {
     if (!ui.skillPanel) return;
-    const panel = market.battlePanel || 'skills';
+    const awaitingMe = marketAwaitingMe();
+    const panel = awaitingMe ? 'pets' : (market.battlePanel || 'skills');
     ui.skillPanel.classList.toggle('hidden', panel !== 'skills');
     ui.itemPanel.classList.toggle('hidden', panel !== 'item');
     ui.petPanel.classList.toggle('hidden', panel !== 'pets');
@@ -385,8 +396,12 @@
       const cmd = btn.getAttribute('data-market-command');
       const activeCmd = panel === 'pets' ? 'pet' : panel;
       btn.classList.toggle('active', cmd === activeCmd);
+      if (cmd === 'fight' || cmd === 'item') btn.disabled = awaitingMe;
     });
-    if (panel === 'skills') {
+    if (awaitingMe) {
+      ui.panelTitle.textContent = '🐣 请选择下一只囧哥登场';
+      ui.panelHint.textContent = '当前囧哥已经倒下，选择一只存活的囧哥继续战斗';
+    } else if (panel === 'skills') {
       ui.panelTitle.textContent = '⚔️ 选择技能';
       ui.panelHint.textContent = '点击技能立即释放 · 超时自动随机释放';
     } else if (panel === 'item') {
@@ -399,6 +414,7 @@
   }
 
   function setMarketPanel(panel) {
+    if (marketAwaitingMe() && panel !== 'pets') return;
     market.battlePanel = panel;
     syncMarketPanelUI();
     if (panel === 'pets') renderMarketBattle(market.displayData || market.state);
@@ -449,7 +465,7 @@
     renderMarketSkillPreview(list, pp, metaMap);
   }
 
-  function renderBattleTeam(match, me, isParticipant, data, canAct, finished) {
+  function renderBattleTeam(match, me, isParticipant, data, canSwitch, finished) {
     if (!ui.battleSwitch) return;
     const team = (isParticipant && match.team && match.team[me]) ? match.team[me] : [];
     if (!isParticipant) {
@@ -465,7 +481,7 @@
       const el = elementOf(elems, pet.element);
       const active = !!(match.activePet && match.activePet[me] === pet.id);
       const alive = pet.alive !== false && Number(pet.hp) > 0;
-      const disabled = !canAct || finished || active || !alive;
+      const disabled = !canSwitch || finished || active || !alive;
       const hpMax = Number(pet.maxHp) || 1;
       const hpPct = Math.max(0, Math.min(100, Number(pet.hp) / hpMax * 100));
       return '<button type="button" class="btl-pet-card' + (active ? ' active' : '') + (alive ? '' : ' dead') + '"' +
@@ -602,7 +618,14 @@
     const sideNames = marketSideNames(match, me, inMarket);
     const elems = elementMetaMap(data);
     const matchTitles = match.titles || {};
-    const canAct = !!(isParticipant && !finished && !market.acting && !market.animating && match.turn === me);
+    const awaitingList = match.awaitingSwitch || [];
+    const awaitingMe = !!(isParticipant && awaitingList.indexOf(me) !== -1);
+    const awaitingName = awaitingList.length ? awaitingList[0] : '';
+    const awaitingOther = !!(isParticipant && awaitingName && awaitingName !== me);
+    const canAct = !!(isParticipant && !finished && !market.acting && !market.animating &&
+      !awaitingList.length && match.turn === me);
+    const canSwitch = !!(isParticipant && !finished && !market.acting && !market.animating &&
+      (awaitingMe || (!awaitingList.length && match.turn === me)));
 
     function fillSideHud(side, name) {
       const stat = (match.stats && match.stats[name]) || {
@@ -646,6 +669,8 @@
           side: side
         });
       }
+      const spriteEl = uiStart.figure.querySelector('.btl-sprite');
+      if (spriteEl) spriteEl.classList.toggle('is-fainted', hp <= 0);
     }
 
     fillSideHud('left', sideNames.left);
@@ -659,8 +684,16 @@
     } else if (market.animating || market.acting) {
       ui.battleTurn.textContent = '⏳ 行动结算中…';
       ui.battleTurn.className = 'btl-turn-text';
+    } else if (awaitingMe) {
+      ui.battleTurn.textContent = '🐣 请选择下一只囧哥登场';
+      ui.battleTurn.className = 'btl-turn-text mine';
+    } else if (awaitingOther) {
+      ui.battleTurn.textContent = '等待 ' + awaitingName + ' 选择下一只囧哥…';
+      ui.battleTurn.className = 'btl-turn-text enemy';
     } else if (isSpectator) {
-      ui.battleTurn.textContent = '👀 观战中 · 轮到 ' + (match.turn || '选手');
+      ui.battleTurn.textContent = awaitingName
+        ? ('👀 观战中 · ' + awaitingName + ' 正在选择下一只囧哥')
+        : ('👀 观战中 · 轮到 ' + (match.turn || '选手'));
       ui.battleTurn.className = 'btl-turn-text';
     } else if (match.turn === me) {
       ui.battleTurn.textContent = '⚡ 轮到你出手！';
@@ -705,7 +738,7 @@
         emptySub: '请检查这只囧哥的携带技能'
       });
     }
-    renderBattleTeam(match, me, isParticipant, data, canAct, finished);
+    renderBattleTeam(match, me, isParticipant, data, canSwitch, finished);
 
     ui.battleControls.classList.toggle('hidden', finished);
     if (finished) {
@@ -881,8 +914,12 @@
     if (!match) return;
     const me = LSL.auth.getUser() ? LSL.auth.getUser().username : '';
     const inMarket = !!st.inMarket;
+    const awaitingList = match.awaitingSwitch || [];
+    const awaitingMe = !!(inMarket && awaitingList.indexOf(me) !== -1);
     const myTurn = !!(inMarket && match.phase === 'battle' && match.turn === me);
-    const canAct = myTurn && !market.acting && !market.animating;
+    const canAct = myTurn && !market.acting && !market.animating && !awaitingList.length;
+    const canSwitch = !market.acting && !market.animating &&
+      (awaitingMe || (myTurn && !awaitingList.length));
     if (ui.battleSkills) {
       ui.battleSkills.querySelectorAll('.btl-skill-card').forEach(function (btn) {
         const pp = Number(btn.getAttribute('data-pp'));
@@ -893,7 +930,7 @@
       ui.battleSwitch.querySelectorAll('.btl-pet-card').forEach(function (btn) {
         const isActive = btn.getAttribute('data-active') === '1';
         const alive = btn.getAttribute('data-alive') === '1';
-        btn.disabled = !canAct || isActive || !alive;
+        btn.disabled = !canSwitch || isActive || !alive;
       });
     }
   }

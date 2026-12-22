@@ -742,7 +742,10 @@
 
   function syncBattlePanelUI() {
     if (!ui.skillPanel) return;
+    var battle = state.displayBattle || state.battle || {};
+    var awaitingSwitch = !!(battle.awaitingSwitch && !battle.finished);
     var panel = state.battlePanel || 'skills';
+    if (awaitingSwitch) panel = 'pets';
     ui.skillPanel.classList.toggle('hidden', panel !== 'skills');
     ui.itemPanel.classList.toggle('hidden', panel !== 'item');
     ui.petPanel.classList.toggle('hidden', panel !== 'pets');
@@ -752,9 +755,13 @@
         var cmd = btn.getAttribute('data-lszs-command');
         var activeCmd = panel === 'pets' ? 'pet' : panel;
         btn.classList.toggle('active', cmd === activeCmd);
+        if (cmd === 'fight' || cmd === 'item') btn.disabled = awaitingSwitch;
       }
     }
-    if (panel === 'skills') {
+    if (awaitingSwitch) {
+      ui.panelTitle.textContent = '🐣 请选择下一只囧哥登场';
+      ui.panelHint.textContent = '当前囧哥已经倒下，选择一只存活的囧哥继续战斗';
+    } else if (panel === 'skills') {
       ui.panelTitle.textContent = '⚔️ 选择技能 · 本回合行动';
       ui.panelHint.textContent = '点击技能立即释放';
     } else if (panel === 'item') {
@@ -767,6 +774,8 @@
   }
 
   function setBattlePanel(panel) {
+    var battle = state.displayBattle || state.battle || {};
+    if (battle.awaitingSwitch && panel !== 'pets') return;
     state.battlePanel = panel;
     syncBattlePanelUI();
     if (panel === 'pets') renderBattle();
@@ -788,6 +797,7 @@
     var team = battle.team || [];
     var activePet = activePetOf(battle);
     var finished = !!battle.finished;
+    var awaitingSwitch = !!(battle.awaitingSwitch && !finished);
 
     // 顶部回合与状态
     ui.battleRound.textContent = finished ? '对局结束' : ('第 ' + (battle.round || 1) + ' 回合');
@@ -798,6 +808,9 @@
     } else if (state.animating) {
       ui.battleTurn.textContent = '⏳ 行动结算中…';
       ui.battleTurn.className = 'btl-turn-text';
+    } else if (awaitingSwitch) {
+      ui.battleTurn.textContent = '🐣 请选择下一只囧哥登场';
+      ui.battleTurn.className = 'btl-turn-text mine';
     } else if (battle.pendingAction) {
       ui.battleTurn.textContent = '🌀 强制切换 · 本回合仍可行动';
       ui.battleTurn.className = 'btl-turn-text mine';
@@ -832,7 +845,8 @@
         activePet.stages || {}
       );
       var leftStatus = [];
-      if (battle.pendingAction) leftStatus.push(LSL.battleUI.statusChip('🌀 强制切换 · 仍可行动', 'blue'));
+      if (awaitingSwitch) leftStatus.push(LSL.battleUI.statusChip('🐣 请选择下一只囧哥登场', 'green'));
+      if (battle.pendingAction && !awaitingSwitch) leftStatus.push(LSL.battleUI.statusChip('🌀 强制切换 · 仍可行动', 'blue'));
       if (Number(activePet.attackHalveUses) > 0) leftStatus.push(LSL.battleUI.statusChip('🏖️ 休假减伤 ×' + activePet.attackHalveUses));
       var peff = activePet.effects || {};
       var roundNo = Number(battle.round) || 0;
@@ -858,6 +872,8 @@
           side: 'left'
         });
       }
+      var leftSprite = ui.leftFigure.querySelector('.btl-sprite');
+      if (leftSprite) leftSprite.classList.toggle('is-fainted', petHp <= 0);
     } else {
       ui.leftName.textContent = '—';
       ui.leftStats.innerHTML = '';
@@ -909,6 +925,7 @@
     var catalog = state.skillCatalog || {};
     var skills = activePet ? (activePet.skills || []) : [];
     var locked = !!(state.busy || state.animating || finished);
+    var skillsLocked = locked || awaitingSwitch;
     if (!skills.length) {
       ui.battleSkills.style.setProperty('--skill-cols', '1');
       ui.battleSkills.innerHTML = '<div class="btl-empty-panel" style="grid-column:1/-1"><b>没有可用技能</b><small>请检查这只囧哥的携带技能</small></div>';
@@ -920,7 +937,7 @@
         var maxPp = Number(meta.pp) || 0;
         var pp = activePet.pp && activePet.pp[skillId] != null ? Number(activePet.pp[skillId]) : 0;
         var typeCls = ['physical', 'special', 'status'].indexOf(meta.type) >= 0 ? meta.type : 'status';
-        var disabled = locked || pp <= 0;
+        var disabled = skillsLocked || pp <= 0;
         var powerText = meta.power != null ? String(meta.power) : '—';
         return '<button type="button" class="btl-skill-card ' + typeCls + '"' +
           ' data-battle-skill="' + escHtml(skillId) + '" data-pp="' + pp + '"' +
@@ -971,6 +988,8 @@
 
   async function battleAction(payload) {
     if (state.busy || state.animating || !state.battle || state.battle.finished) return;
+    var display = state.displayBattle || state.battle;
+    if (display && display.awaitingSwitch && !(payload && payload.action === 'switch')) return;
     if (payload && payload.skill) state.currentSkillId = payload.skill;
     if (payload && payload.action === 'switch') state.battlePanel = 'skills';
     state.busy = true;

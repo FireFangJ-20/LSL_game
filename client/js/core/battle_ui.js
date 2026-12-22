@@ -233,7 +233,7 @@
           var cls = side === 'right' ? 'enemy' : '';
           if (action === 'mimic') cls = 'mimic';
           if (action === 'switch') {
-            showBanner(bannerEl, actorLabel + ' 切换了囧哥', cls, 2200 / speed);
+            showBanner(bannerEl, actorLabel + (frame.afterFaint ? ' 选择新囧哥登场' : ' 切换了囧哥'), cls, 2200 / speed);
           } else if (action === 'skip') {
             showBanner(bannerEl, actorLabel + ' 跳过行动', 'system', 1400 / speed);
           } else if (action === 'mimic') {
@@ -305,7 +305,7 @@
           if (keyChanged) {
             // 换宠 / 换 BOSS：旧角色可能倒下并由新角色满血接替，不能误判为回血
             var oldAfterHp = rosterHp(a, b.petKey);
-            if (oldAfterHp != null && oldAfterHp <= 0) {
+            if (oldAfterHp != null && hpBefore > 0 && oldAfterHp <= 0) {
               floatText(root, layer, fig, '击倒！', 'faint');
             }
             addFxClass(spr, 'anim-switch-in', 1400 / speed);

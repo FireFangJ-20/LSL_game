@@ -520,6 +520,88 @@ class MarketEngineTests(unittest.TestCase):
         self.assertEqual(match["animations"][-1]["action"], "switch")
         self.assertEqual(match["animations"][-1]["actor"], other)
 
+    def test_fainted_pet_requires_manual_switch_instead_of_auto_switch(self):
+        def teams(name):
+            return [
+                {"id": name + "_1", "name": name + "一号", "element": "water",
+                 "level": 1, "assembled": True,
+                 "skills": ["gen_ni_mei_wan", "ai_dui_le", "pao_bu", "bu_shui_la"]},
+                {"id": name + "_2", "name": name + "二号", "element": "water",
+                 "level": 1, "assembled": False,
+                 "skills": ["gen_ni_mei_wan", "ai_dui_le", "pao_bu", "bu_shui_la"]},
+            ]
+        engine = MarketEngine(rng=FakeRng(random_values=[0.99]), pets_for=teams)
+        engine.enter("alice", 100.0)
+        engine.enter("bob", 100.0)
+        engine.set_ready("alice", True, 100.0)
+        state = engine.set_ready("bob", True, 100.0)
+        self.assertEqual(state["market"]["match"]["turn"], "alice")
+        state = engine.act("alice", "gen_ni_mei_wan", 101.0)
+        match = state["market"]["match"]
+        self.assertEqual(match["stats"]["bob"]["hp"], 0)
+        self.assertEqual(match["activePet"]["bob"], "bob_1")
+        self.assertEqual(match["awaitingSwitch"], ["bob"])
+        self.assertEqual(match["turn"], "bob")
+        self.assertEqual(match["animations"][-1]["state"]["awaitingSwitch"], ["bob"])
+        self.assertTrue(any("请选择下一只囧哥登场" in item["text"] for item in match["log"]))
+        self.assertFalse(any("被动切换" in item["text"] for item in match["log"]))
+        with self.assertRaises(ApiError) as ctx:
+            engine.act("bob", "ai_dui_le", 102.0)
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertEqual(ctx.exception.code, "SWITCH_REQUIRED")
+        with self.assertRaises(ApiError) as ctx:
+            engine.switch_pet("alice", "alice_2", 102.0)
+        self.assertEqual(ctx.exception.code, "NOT_YOUR_TURN")
+
+        state = engine.switch_pet("bob", "bob_2", 102.0)
+        match = state["market"]["match"]
+        self.assertEqual(match["awaitingSwitch"], [])
+        self.assertEqual(match["activePet"]["bob"], "bob_2")
+        self.assertEqual(match["turn"], "bob")
+        self.assertEqual(match["animations"][-1]["action"], "switch")
+        self.assertTrue(match["animations"][-1].get("afterFaint"))
+        self.assertTrue(any("选择" in item["text"] and "二号" in item["text"] for item in match["log"]))
+        # 选择替补不消耗行动：bob 可以立刻出招
+        state = engine.act("bob", "ai_dui_le", 103.0)
+        self.assertNotEqual(state["market"]["match"]["turn"], "bob")
+
+    def test_faint_after_round_ends_waits_for_replacement_before_next_round(self):
+        def teams(name):
+            return [
+                {"id": name + "_1", "name": name + "一号", "element": "water",
+                 "level": 1, "assembled": True,
+                 "skills": ["gen_ni_mei_wan", "ai_dui_le", "pao_bu", "bu_shui_la"]},
+                {"id": name + "_2", "name": name + "二号", "element": "water",
+                 "level": 1, "assembled": False,
+                 "skills": ["gen_ni_mei_wan", "ai_dui_le", "pao_bu", "bu_shui_la"]},
+            ]
+        engine = MarketEngine(rng=FakeRng(random_values=[0.99]), pets_for=teams)
+        engine.enter("alice", 100.0)
+        engine.enter("bob", 100.0)
+        engine.set_ready("alice", True, 100.0)
+        engine.set_ready("bob", True, 100.0)
+        engine.act("alice", "ai_dui_le", 101.0)
+        state = engine.act("bob", "gen_ni_mei_wan", 102.0)
+        match = state["market"]["match"]
+        # bob 后手击败 alice 当前囧哥：回合结束，等待 alice 自己选择替补
+        self.assertEqual(match["stats"]["alice"]["hp"], 0)
+        self.assertEqual(match["activePet"]["alice"], "alice_1")
+        self.assertEqual(match["awaitingSwitch"], ["alice"])
+        self.assertEqual(match["round"], 2)
+        self.assertEqual(match["turn"], "alice")
+        with self.assertRaises(ApiError) as ctx:
+            engine.act("bob", "ai_dui_le", 103.0)
+        self.assertEqual(ctx.exception.code, "SWITCH_REQUIRED")
+
+        state = engine.switch_pet("alice", "alice_2", 103.0)
+        match = state["market"]["match"]
+        self.assertEqual(match["awaitingSwitch"], [])
+        self.assertEqual(match["activePet"]["alice"], "alice_2")
+        self.assertEqual(match["round"], 2)
+        self.assertEqual(match["turn"], "alice")
+        state = engine.act("alice", "ai_dui_le", 104.0)
+        self.assertEqual(state["market"]["match"]["turn"], "bob")
+
     def test_unknown_skill_and_not_in_market(self):
         engine, _, _ = self.start_battle(choice_value="ai_dui_le")
         with self.assertRaises(ApiError) as ctx:
