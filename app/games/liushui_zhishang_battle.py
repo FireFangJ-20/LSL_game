@@ -1,7 +1,7 @@
 """流水之殇 BOSS 战斗规则引擎（纯规则，不依赖 HTTP / 时间）。
 
 第一关「突破出租屋」BOSS「乐山哥」、第二关「新厂房之战」双 BOSS
-（曾勇 → 周厂长）与第三关「测井之道」BOSS「老师傅我爱我家」的战斗规则与
+（曾勇 → 周厂长）、第三关「测井之道」BOSS「老师傅我爱我家」与第四关「仙贝的试炼」BOSS「大专军士长」的战斗规则与
 出招逻辑在此实现，作为 `/api/liushui_zhishang/battle/*` 接口与客户端对战
 界面的规则基础：
 
@@ -16,6 +16,7 @@
       - 【测井车出击输】50% 概率随机击杀一名场下存活囧哥；
       - 【商可耍起】必定先手，强制随机切换玩家场下囧哥登场，新囧哥本回合仍可行动；
       - 【项目部栖息】自身防御、特防等级 +1。
+    第四关「大专军士长」根据借条、当前体力和玩家增益加权选招。
   - 战斗公式沿用农贸市场规则：物理伤害 = 威力 × 攻击 − 对方防御，
     特殊伤害 = 威力 × 特攻 − 对方特防（四舍五入，最低 0）；系别克制 ×1.4；
     致命一击概率 10%，伤害 ×1.8；能力等级 ±6 级，每级按初始值 ±20%；
@@ -221,6 +222,8 @@ class LiuShuiZhiShangBattle:
                 "resignUsed": False,
                 "reflectRound": None,
             })
+            if boss_def.get("id") == "xian_bei_guard":
+                self.boss_states[-1].update(debt=0, disguised=False, rageTurns=0, stunned=False)
         self.boss_index = 0
         self.boss = self.boss_defs[0]
         self.boss_state = self.boss_states[0]
@@ -306,7 +309,38 @@ class LiuShuiZhiShangBattle:
     def _boss_skill_has_priority(self, skill_id):
         return self._boss_skill_priority(skill_id) > 0
 
+    def _guardian_skill(self):
+        boss, pet = self.boss_state, self.active_pet
+        if boss["stunned"]:
+            return None
+        if boss["rageTurns"]:
+            return "xian_bei_wei_yan"
+        last = boss["lastSkill"]
+        # 借款后可穿插一招，随后必须亮证，不能覆盖未结清的借条。
+        if boss["debt"] and not boss["disguised"] and last != "jie_qian_bu_huan":
+            return "yin_man_xue_li"
+
+        effects = pet["effects"]
+        buffed = (any(value > 0 for value in pet["stages"].values())
+                  or any(effects[key] for key in ("physicalHalfTurns", "specialHalfTurns", "regenTurns"))
+                  or (effects["critUntilRound"] or 0) > self.round)
+        weights = {"xian_bei_wei_yan": 1 if last == "xian_bei_wei_yan" else 4}
+        if buffed and last != "duo_quan":
+            weights["duo_quan"] = 8
+        if not boss["debt"]:
+            weights["jie_qian_bu_huan"] = 7 if boss["hp"] * 2 <= boss["maxHp"] else 4
+        elif not boss["disguised"]:
+            weights["yin_man_xue_li"] = 7
+        roll = self.rng.random() * sum(weights.values())
+        for skill, weight in weights.items():
+            roll -= weight
+            if roll < 0:
+                return skill
+        return next(reversed(weights))
+
     def choose_boss_skill(self):
+        if self.boss_state["id"] == "xian_bei_guard":
+            return self._guardian_skill()
         pet = self.active_pet
         state = self.boss_state
         ai = self.boss.get("ai")
@@ -396,6 +430,7 @@ class LiuShuiZhiShangBattle:
                 "lastSkill": self.boss_state["lastSkill"],
                 "skillCooldowns": dict(self.boss_state.get("skillCooldowns") or {}),
                 "effects": dict(self.boss_state.get("effects") or {}),
+                **{key: self.boss_state[key] for key in ("debt", "disguised", "rageTurns", "stunned") if key in self.boss_state},
                 "reflectActive": self.boss_state.get("reflectRound") == self.round,
             },
             "team": [
@@ -502,7 +537,11 @@ class LiuShuiZhiShangBattle:
             self.boss_state["stats"]["spe"], self.boss_state["stages"].get("spe", 0)
         )
         boss_priority = self._boss_skill_priority(boss_skill)
-        if boss_priority > 0:
+        # 持盾时先结算玩家技能，避免军士长夺取速度后在破盾前已经行动。
+        shielded = self.boss_state.get("disguised", False)
+        if shielded or boss_skill is None:
+            player_first = True
+        elif boss_priority > 0:
             player_first = False
         elif boss_priority < 0:
             player_first = True
@@ -517,8 +556,10 @@ class LiuShuiZhiShangBattle:
                 self._handle_active_faint()
             self._record_timeline("player", "skill", skill_id, player_skill_name,
                                   {"target": "boss"})
-            if (not self.finished and self.boss_index == boss_index_before
-                    and self.boss_state["hp"] > 0 and pet["hp"] > 0):
+            if not self.finished and (boss_skill is None or (shielded and not self.boss_state["disguised"])):
+                self._skip_stunned_turn()
+            elif (not self.finished and self.boss_index == boss_index_before
+                  and self.boss_state["hp"] > 0 and pet["hp"] > 0):
                 if boss_skill == BOSS_SKILL_YOU:
                     self._apply_boss_mimic(skill_id, pet)
                 else:
@@ -666,13 +707,16 @@ class LiuShuiZhiShangBattle:
             "petName": self.active_pet["name"],
             "fromPetName": old_name,
         })
-        self._apply_boss_skill(boss_skill, self.active_pet)
-        if self.active_pet["hp"] <= 0:
-            self._handle_active_faint()
-        self._record_timeline(
-            "boss", "mimic" if boss_skill == BOSS_SKILL_YOU else "skill",
-            boss_skill, boss_skill_name, {"target": "player"}
-        )
+        if boss_skill is None:
+            self._skip_stunned_turn()
+        else:
+            self._apply_boss_skill(boss_skill, self.active_pet)
+            if self.active_pet["hp"] <= 0:
+                self._handle_active_faint()
+            self._record_timeline(
+                "boss", "mimic" if boss_skill == BOSS_SKILL_YOU else "skill",
+                boss_skill, boss_skill_name, {"target": "player"}
+            )
         before = self._hp_signature()
         self._end_round()
         self._record_round_end_if_changed(before)
@@ -865,8 +909,31 @@ class LiuShuiZhiShangBattle:
                     return float(value)
         return 2.0
 
+    def _skip_stunned_turn(self):
+        self.boss_state["stunned"] = False
+        self._log("boss", "大专军士长陷入眩晕，本回合无法行动。", "status")
+        self._record_timeline("boss", "skip", extra={"reason": "眩晕"})
+
+    def _break_certificate(self):
+        boss = self.boss_state
+        boss.update(disguised=False, debt=0)
+        if boss["hp"] > 0:
+            boss["rageTurns"] = 3
+            self._log("boss", "证书碎裂！大专军士长化身怒熊，下回合起连续三次使用【仙贝的威严】，伤害 +10%！", "effect")
+
     def _apply_player_action(self, pet, skill_id):
         definition = SKILL_BY_ID[skill_id]
+        boss = self.boss_state
+        if boss.get("disguised") and definition["type"] == "status":
+            refund = min(boss["hp"], boss["debt"])
+            boss["hp"] -= refund
+            before = pet["hp"]
+            pet["hp"] = min(pet["maxHp"], before + refund)
+            self._log("player", "查验学籍：毕业证上的校名比那所 985 多了四个字！大专军士长退还 {} 点体力，{} 回复 {} 点。".format(
+                refund, pet["name"], pet["hp"] - before), "effect")
+            self._break_certificate()
+            if not boss["hp"]:
+                return
         if skill_id == "po_jie":
             self.boss_state["stages"]["def"] = _clamp_stage(self.boss_state["stages"]["def"], -1)
             self.boss_state["stages"]["spd"] = _clamp_stage(self.boss_state["stages"]["spd"], -1)
@@ -937,8 +1004,13 @@ class LiuShuiZhiShangBattle:
             if boss_effects.get(half_key, 0) > 0:
                 damage = _round_half_up(damage * 0.5)
                 halved_notes.append("物理伤害减半" if is_physical else "特殊伤害减半")
+            if boss.get("disguised"):
+                damage = min(damage, 1)
+                self._log("boss", "【隐瞒学历】本次直接伤害至多为 1 点，借条被撕毁！", "effect")
             damage = max(0, damage)
             self.boss_state["hp"] = max(0, self.boss_state["hp"] - damage)
+            if boss.get("disguised"):
+                self._break_certificate()
             text = "{} 使用【{}】，对 {} 造成 {} 点伤害".format(
                 pet["name"], definition["name"], self.boss_state["name"], damage
             )
@@ -1050,6 +1122,9 @@ class LiuShuiZhiShangBattle:
         if pet["effects"].get(half_key, 0) > 0:
             damage = _round_half_up(damage * 0.5)
             halved = True
+        raging = self.boss_state.get("rageTurns", 0) > 0
+        if raging:
+            damage = _round_half_up(damage * 1.10)
         damage = max(0, damage)
         pet["hp"] = max(0, pet["hp"] - damage)
         text = "{} 使用【{}】，对 {} 造成 {} 点伤害".format(
@@ -1061,6 +1136,8 @@ class LiuShuiZhiShangBattle:
             text += "（致命一击！）"
         if halved:
             text += "（{}）".format(half_label)
+        if raging:
+            text += "（狂暴伤害 +10%）"
         self._log("boss", text, "attack")
         return damage
 
@@ -1194,11 +1271,50 @@ class LiuShuiZhiShangBattle:
             text += "（致命一击！）"
         self._log("boss", text, "attack")
 
+    def _seize(self, pet):
+        boss = self.boss_state
+        stolen = []
+        labels = {"atk": "攻击", "spa": "特攻", "def": "防御", "spd": "特防", "spe": "速度"}
+        for key, value in pet["stages"].items():
+            if value > 0:
+                boss["stages"][key] = _clamp_stage(boss["stages"][key], value)
+                pet["stages"][key] = 0
+                stolen.append(labels[key] + "+" + str(value))
+        src, dst = pet["effects"], boss["effects"]
+        # 逆风尿是施加给对手的持续伤害，不是自身增益。
+        for key, label in (("physicalHalfTurns", "物理减伤"), ("specialHalfTurns", "特殊减伤"),
+                           ("regenTurns", "回血")):
+            if src[key]:
+                dst[key] = max(src[key], dst[key])
+                src[key] = 0
+                stolen.append(label)
+        if (src["critUntilRound"] or 0) >= self.round and src["critFromRound"] is not None:
+            dst["critFromRound"] = src["critFromRound"]
+            dst["critUntilRound"] = src["critUntilRound"]
+            src["critFromRound"] = src["critUntilRound"] = None
+            stolen.append("必暴")
+        self._log("boss", "【夺权】" + ("夺走了" + "、".join(stolen) if stolen else "盖了个空章，没有增益可夺。"), "status")
+
     def _apply_boss_skill(self, skill_id, pet):
         self.boss_state["lastSkill"] = skill_id
         definition = self.boss_skills.get(skill_id)
         if definition is None:
             raise ValueError("unknown boss skill: {}".format(skill_id))
+        boss = self.boss_state
+        if skill_id == "duo_quan":
+            self._seize(pet)
+            return
+        if skill_id == "jie_qian_bu_huan":
+            amount = min(pet["hp"], definition["effect"]["amount"])
+            pet["hp"] -= amount
+            boss["debt"] = amount
+            self._log("boss", "【借钱不还】借走 {} 点体力，留下一张借条。".format(amount), "attack")
+            self._heal_boss(amount, definition["name"])
+            return
+        if skill_id == "yin_man_xue_li":
+            boss["disguised"] = True
+            self._log("boss", "【隐瞒学历】亮出“985”证书！用属性技能查假追债，直接攻击至多造成 1 点伤害，借条作废。", "status")
+            return
         if skill_id == BOSS_SKILL_YOU:
             self._log("boss", "{} 使用【{}】，但没有可以模仿的技能".format(
                 self.boss_state["name"], definition.get("name", "有！")
@@ -1282,9 +1398,14 @@ class LiuShuiZhiShangBattle:
                 pet["name"], VACATION_HALVE_USES
             ), "status")
             return
-        if skill_id in (BOSS_SKILL_ATTACK, BOSS_SKILL_LIU_SHUI_XIAN_HUN_LUAN,
+        if skill_id in (BOSS_SKILL_ATTACK, "xian_bei_wei_yan", BOSS_SKILL_LIU_SHUI_XIAN_HUN_LUAN,
                         BOSS_SKILL_CHANG_ZHANG_XI_SHUI):
             self._boss_physical_damage(definition, pet, definition.get("name", "普通攻击"))
+            if boss.get("rageTurns"):
+                boss["rageTurns"] -= 1
+                if not boss["rageTurns"]:
+                    boss["stunned"] = True
+                    self._log("boss", "狂暴结束，大专军士长恢复原形，下回合眩晕！", "effect")
             return
         if skill_id == BOSS_SKILL_DUN_RU_JING_GUAN_LOU:
             fraction = self._skill_effect(skill_id).get("fraction", 0.2)

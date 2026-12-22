@@ -2,10 +2,11 @@
 
 当前版本流程：
   1. 进入游戏后展示 8 个按顺序排列的关卡；关卡依次解锁（通关上一关才能查看下一关）；
-  2. 目前前三关「突破出租屋」「新厂房之战」「测井之道」已开发战斗，后续关卡点开只显示「敬请期待」；
+  2. 前四关「突破出租屋」「新厂房之战」「测井之道」「仙贝的试炼」已开发战斗，后续关卡点开只显示「敬请期待」；
   3. 第一关：BOSS 战（乐山哥）→ 通关获得称号「走出出租屋」；
      第二关：双 BOSS 连战（曾勇 → 周厂长）→ 通关获得称号「隆昌大叔」；
      第三关：称号检测（需装配「隆昌大叔」）→ BOSS 战（老师傅我爱我家）；
+     第四关：仙贝的试炼（大专军士长）；
   4. 通关进度保存在用户数据的 ``liushuiClearedStages`` 字段中。
 
 关卡与背景对话集中在 STAGES 中维护；后续调整关卡名、剧情或新增关卡只需修改这里。
@@ -692,18 +693,83 @@ STAGES = (
         "id": "stage_04",
         "order": 4,
         "name": "仙贝的试炼",
-        "subtitle": "香气背后的守护者",
+        "subtitle": "UMEU背后的阴影",
         "emoji": "🍘",
         "difficulty": 4,
-        "description": "穿过香气四溢的仙贝摊，接受守护者的试炼。",
+        "implemented": True,
+        "bosses": ({
+            "id": "xian_bei_guard", "name": "大专军士长", "emoji": "🍘",
+            "element": "fire", "subtitle": "自称 UMEU 创始人之一",
+            "description": "他把自己的名字写进了 UMEU 创始人一栏。旧档案室里，还留着改名之前的那一页。",
+            "stats": {"hp": 2100, "atk": 100, "def": 95, "spa": 90, "spd": 95, "spe": 95},
+            "skills": (
+                {"id": "duo_quan", "name": "夺权", "emoji": "🔑", "type": "status",
+                 "typeLabel": "属性技能", "ppInfinite": True,
+                 "description": "夺走当前囧哥的全部正向能力等级以及减伤、回血和必暴效果，保留剩余时长。"},
+                {"id": "jie_qian_bu_huan", "name": "借钱不还", "emoji": "💸", "type": "status",
+                 "typeLabel": "属性技能", "ppInfinite": True,
+                 "description": "扣除当前囧哥最多 80 点体力，按实际扣除量回复自身体力。",
+                 "effect": {"kind": "drain", "amount": 80}},
+                {"id": "xian_bei_wei_yan", "name": "仙贝的威严", "emoji": "⚔️", "type": "physical",
+                 "typeLabel": "普通攻击", "power": 2.3, "ppInfinite": True,
+                 "description": "重击当前囧哥，造成高额物理伤害。狂暴期间伤害提高 10%。", "effect": {"kind": "attack"}},
+                {"id": "yin_man_xue_li", "name": "隐瞒学历", "emoji": "🎓", "type": "status",
+                 "typeLabel": "属性技能", "ppInfinite": True,
+                 "effect": {"priority": -1},
+                 "description": "亮出假证。用属性技能可查假追回本轮借款。若直接攻击，本次伤害至多为 1 点，借条作废。破盾当回合大专军士长眩晕，无法行动。随后连续三回合使用「仙贝的威严」，伤害提高 10%。狂暴结束后再眩晕一回合。"},
+            ),
+        },),
+        "description": "追查火锅集的下落时，囧哥在 UMEU 的旧档案室门前，遇到了当年带他入会的那个人……",
         "dialogues": (
-            {"speaker": "旁白", "emoji": "🍘", "role": "narrator",
-             "text": "香气四溢的仙贝摊后，藏着一处只有通过试炼才能进入的密室。"},
-            {"speaker": "仙贝守护者", "emoji": "🍘", "role": "boss",
-             "text": "想要带走仙贝，先过了我这一关再说！"},
+            {"speaker": "旁白", "emoji": "📂", "role": "narrator",
+             "text": "UMEU 旧档案室门外，囧哥拨通了通讯录里的“仙贝”。门里响起一声军号，接着是碎纸机的轰鸣。"},
             {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
-             "text": "为了仙贝……不对，为了证明自己，接受试炼吧！"},
+             "text": "先辈，火锅集失联前托我找您要笔钱。他说，借条就夹在您的入会申请里。"},
+            {"speaker": "旁白", "emoji": "📂", "role": "narrator",
+             "text": "碎纸机突然卡住了。囧哥抽出一只牛皮纸袋，借条、毕业证和入会申请散了一地。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "“借用六人返程路费，明早派车接回。”这都多少个明早了？您派的车呢？"},
+            {"speaker": "大专军士长", "emoji": "🍘", "role": "boss",
+             "text": "先欠着。等他们回来，我当面还。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "您不派车，他们怎么回来？……等等，您毕业证上的校名，怎么比您在履历里填的那所 985 多了四个字？"},
+            {"speaker": "大专军士长", "emoji": "🍘", "role": "boss",
+             "text": "小点声！我那二本跟它名字像，念快点谁听得出来？当时我要照实填，连 UMEU 的门都进不了。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "进不了门？您带我入会那天，明明说 UMEU 是您创办的。"},
+            {"speaker": "旁白", "emoji": "📂", "role": "narrator",
+             "text": "申请表背面贴着一张授权书：“本人外出期间，由大专军士长暂管公章。”落款是 UMEU 的创始人。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "创始人让您代管公章，您拿它盖的第一份文件，居然是他的免职书？"},
+            {"speaker": "大专军士长", "emoji": "🍘", "role": "boss",
+             "text": "公章在我手里，命令从我这儿出。你说，谁才是社长？"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "等等，明早社长选举的投票名单……您划掉的这六个人，正好是借您路费的那六个！"},
+            {"speaker": "大专军士长", "emoji": "🍘", "role": "boss",
+             "text": "人不到场就没票。囧哥，明早你只管把票投给我。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "难怪您一直不派车。您怕他们回来投票！大专军士长，让开，我去接人！"},
         ),
+        "choices": {
+            "enter": {"label": "⚔️ 护住记录，迎战先辈", "next": "battle"},
+            "decline": {"label": "暂时撤退，返回关卡选择", "next": "return"},
+        },
+        "battleDialogues": {
+            "win": (
+                {"speaker": "大专军士长", "emoji": "🍘", "role": "boss",
+                 "text": "……公章给你。赶不上明早的社长选举，他们照样没票。"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "那就推迟投票。等火锅集他们六个回来，咱们再选社长。"},
+                {"speaker": "旁白", "emoji": "📻", "role": "narrator",
+                 "text": "档案柜里，一台贴着“火锅集”字条的录音机还在转。囧哥按下回放，听见了熟悉的水流声。"},
+            ),
+            "lose": (
+                {"speaker": "大专军士长", "emoji": "🍘", "role": "boss",
+                 "text": "明早的社长选举，少了他们六票，结果还用猜吗？"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "您先别急着庆功。投票前，我倒想让大家看看您的入会申请。"},
+            ),
+        },
     },
     {
         "id": "stage_05",
@@ -903,7 +969,7 @@ def public_bosses(stage):
 
 
 def stage_implemented(stage):
-    """该关卡是否已开放可玩内容（当前前三关）。"""
+    """该关卡是否已开放可玩内容（前四关）。"""
     return bool(stage.get("implemented", False))
 
 
@@ -1074,7 +1140,7 @@ class LiuShuiZhiShangGame(BaseGame):
         "emoji": "🌊",
         "description": "踏入流水之殇的 8 个关卡：先看背景剧情，再决定是否迎战守关 BOSS！",
         "chips": ["🗺️ 8 大关卡", "💬 背景对话", "👹 BOSS 挑战"],
-        "footer_note": "🎬 前三关已开放 · 后续关卡敬请期待",
+        "footer_note": "🎬 前四关已开放 · 后续关卡敬请期待",
         "action_label": "进入流水之殇",
         "action_icon": "🌊",
         "status": "available",

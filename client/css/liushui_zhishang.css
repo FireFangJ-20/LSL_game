@@ -236,3 +236,123 @@
 .lszs-result-actions .btn-sm{font-size:15px;padding:9px 20px;}
 
 #lszsComingView.hidden,#lszsBattleResult.hidden,#btnLszsResultRetry.hidden,#lszsResultRewards.hidden{display:none !important;}
+
+/* 第四关：从军士长手中的卷轴升起，亮证与悬浮分层播放。 */
+.lszs-diploma {
+  position:absolute; z-index:4; right:calc(50% + 44px); bottom:136px;
+  width:134px; pointer-events:none; opacity:0; visibility:hidden;
+  transform-origin:95% 90%; transform:translateY(12px) scale(.82) rotate(-12deg);
+  transition:opacity .24s, transform .28s, visibility 0s .28s;
+}
+.lszs-show-diploma .lszs-diploma {
+  opacity:1; visibility:visible; transform:none; transition:none;
+  animation:lszs-present .85s cubic-bezier(.2,.8,.25,1) both;
+}
+.lszs-diploma-paper {
+  position:relative; overflow:hidden; box-sizing:border-box; text-align:center;
+  padding:10px 8px 6px; border:3px solid #eabe60; border-radius:4px;
+  background:linear-gradient(130deg,#ffebbd,#fffdf5 46%,#ffe6a6);
+  box-shadow:inset 0 0 0 2px #fff8dc,inset 0 0 0 3px #b58738,
+             0 5px 12px #1d0a01aa,0 0 22px #ffc64c99;
+}
+.lszs-diploma-paper img { display:block; width:100%; height:auto; }
+.lszs-diploma-paper strong {
+  display:block; margin:5px 5px 0; border-top:1px solid #c39649;
+  color:#8c231c; font:bold 38px/1.15 Georgia,serif; letter-spacing:2px;
+}
+.lszs-diploma-paper span {
+  position:absolute; bottom:8px; right:7px; border:2px double #bc332b;
+  border-radius:50%; padding:2px; font:12px/1 sans-serif; transform:rotate(-20deg);
+}
+.lszs-show-diploma .lszs-diploma-paper {
+  animation:lszs-hover 2.8s ease-in-out .85s infinite;
+}
+.lszs-show-diploma .lszs-diploma-paper::after {
+  content:""; position:absolute; inset:0;
+  background:linear-gradient(115deg,transparent 30%,#fffC 50%,transparent 70%);
+  animation:lszs-glint .72s ease-out .45s both;
+}
+@keyframes lszs-present {
+  0% { opacity:0; transform:translate(24px,37px) rotate(22deg) scale(.18,.05); }
+  28% { opacity:1; transform:translate(10px,19px) rotate(10deg) scale(.85,.15); }
+  73% { transform:translateY(-7px) rotate(-6deg) scale(1.07); }
+  100% { transform:none; }
+}
+@keyframes lszs-hover {
+  0%,100% { transform:none; }
+  50% { transform:translateY(-9px) rotate(-3deg); }
+}
+@keyframes lszs-glint {
+  from { transform:translateX(-110%); }
+  to { transform:translateX(110%); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .lszs-show-diploma .lszs-diploma,
+  .lszs-show-diploma .lszs-diploma-paper,
+  .lszs-show-diploma .lszs-diploma-paper::after { animation:none; }
+  .lszs-show-diploma .lszs-diploma-paper::after { display:none; }
+}
+
+/* 大专军士长：借款、护盾、碎证和狂暴。 */
+.lszs-cash {
+  position:absolute; z-index:5; bottom:231px; left:calc(50% + 60px);
+  opacity:0; transform:scale(.2); transition:opacity .2s, transform .25s;
+}
+.lszs-cash b {
+  display:grid; place-items:center; width:61px; height:32px;
+  border:3px double #246449; outline:2px solid #caf68b; border-radius:3px;
+  font:bold 24px/1 Georgia,serif; color:#174d2d;
+  background:linear-gradient(90deg,transparent 35%,#ffe589 35% 65%,transparent 65%),
+    radial-gradient(circle at center,#8acc79 45%,#c5f99d 46%);
+  box-shadow:0 3px #287450,0 6px #c1f594,0 8px #307d55,0 11px #baf38d,0 13px #1c5b39,0 10px 22px #87ff93;
+}
+.lszs-has-cash .lszs-cash { opacity:1; transform:rotate(13deg); animation:lszs-money 2s ease-in-out infinite; }
+@keyframes lszs-money {
+  0%,100% { transform:translateY(0) rotate(13deg); }
+  50% { transform:translateY(-11px) rotate(5deg); }
+}
+.lszs-shield {
+  position:absolute; bottom:-4px; width:297px; height:326px; border-radius:50%;
+  border:2px solid #fff2b1; opacity:0; transform:scale(.35);
+  background:radial-gradient(ellipse,transparent 51%,#ffdb7010 65%,#ffbc4755 70%,#fff6a9 74%);
+  box-shadow:inset 0 0 25px #ffcd58,0 0 15px #ffb43d;
+  transition:transform .4s,opacity .3s;
+}
+.lszs-shield::before {
+  content:""; position:absolute; inset:6px; border:3px solid transparent;
+  border-top-color:white; border-bottom-color:#ffdc72; border-radius:50%;
+}
+.lszs-show-diploma .lszs-shield { opacity:1; transform:scale(1); }
+.lszs-show-diploma .lszs-shield::before { animation:lszs-orbit 4s linear infinite; }
+@keyframes lszs-orbit { to { transform:rotate(360deg); } }
+.lszs-diploma.lszs-shard { opacity:1; visibility:visible; transition:none; z-index:7; }
+.btl-hero-art.lszs-rage-art { position:absolute; bottom:0; left:50%; margin-left:-155px; width:310px; height:auto; opacity:0; }
+.lszs-rage-bonus { display:none; }
+.lszs-raging .lszs-rage-bonus {
+  display:block; position:absolute; z-index:6; top:0; left:50%; transform:translateX(-50%);
+  padding:3px 13px; border:1px solid #ffb051; border-radius:14px;
+  background:linear-gradient(#961d0c,#4c0904); color:#fff1b2; white-space:nowrap;
+  font-size:15px; line-height:20px; font-weight:900; text-shadow:0 1px 3px #3e0500;
+  box-shadow:0 0 14px #ff48068c;
+}
+.lszs-raging .btl-hero-body > img:first-child { opacity:0; }
+.lszs-raging .btl-hero-art.lszs-rage-art {
+  opacity:1; filter:drop-shadow(0 0 11px #ff4300) drop-shadow(0 14px 10px #140300);
+}
+.lszs-raging .btl-hero.is-boss .btl-hero-aura {
+  width:345px; background:radial-gradient(ellipse,#ffec76,#fa2907a8 42%,transparent 70%);
+}
+.lszs-raging .lszs-shield { opacity:0; transform:scale(1.28); transition:opacity .35s,transform .35s; }
+.lszs-raging .lszs-diploma:not(.lszs-shard) { visibility:hidden; transition:none; }
+.lszs-raging .btl-hero.is-boss { animation:lszs-roar .82s ease-out both; }
+@keyframes lszs-roar {
+  0% { transform:scale(.6); filter:brightness(4); }
+  34% { transform:translateX(-8px) scale(1.21); filter:brightness(1.6); }
+  46%,64% { transform:translateX(5px) scale(1.14); }
+  55%,72% { transform:translateX(-5px) scale(1.15); }
+  100% { transform:scale(1.12); filter:none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .lszs-raging .btl-hero.is-boss,.lszs-has-cash .lszs-cash,
+  .lszs-show-diploma .lszs-shield::before { animation:none; }
+}
