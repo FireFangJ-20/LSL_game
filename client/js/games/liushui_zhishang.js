@@ -2,8 +2,8 @@
  *
  * 流程：
  *   关卡选择页（8 个关卡按顺序排列，依次解锁） → 选择已解锁且已开放关卡加载详情并播放背景对话 →
- *   对话结束/跳过后交互选择「进入战斗」或「暂不挑战」 → 进入 BOSS 战（当前前三关已开放，
- *   后续关卡点开显示「敬请期待」）→ 胜利后记录通关进度、解锁下一关并获得称号。
+ *   对话结束/跳过后交互选择「进入战斗」或「暂不挑战」 → 进入 BOSS 战（前四关已开放，
+ *   后续关卡点开显示「敬请期待」）→ 胜利后记录通关进度、解锁下一关并结算关卡奖励。
  *
  * 服务端接口（app/games/liushui_zhishang.py）：
  *   GET  /api/liushui_zhishang/stages
@@ -75,7 +75,7 @@
           <div class="lszs-stages-head">
             <div class="lszs-stages-title">
               <b>🗺️ 关卡选择</b>
-              <span>按顺序排列的 8 个关卡，依次解锁；当前前三关开放战斗</span>
+              <span>共 8 关，依次解锁。前四关已开放战斗</span>
             </div>
             <div class="lszs-total-chip" id="lszsStageTotal">共 8 关</div>
           </div>
@@ -781,6 +781,39 @@
     if (panel === 'pets') renderBattle();
   }
 
+  // 沿不规则裂纹切出证书碎片。每块保留原纸面上对应的校徽和字样。
+  function shatterDiploma(figure) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var original = figure.querySelector('.lszs-diploma');
+    var edges = ['0 0', '38% 0', '100% 0', '100% 55%', '100% 100%', '58% 100%', '0 100%', '0 34%'];
+    edges.forEach(function (point, i) {
+      var piece = original.cloneNode(true);
+      piece.className = 'lszs-diploma lszs-shard';
+      piece.style.clipPath = 'polygon(46% 48%,' + point + ',' + edges[(i + 1) % edges.length] + ')';
+      figure.appendChild(piece);
+      var angle = (i - 3) * Math.PI / 4;
+      var dx = Math.cos(angle) * (68 + i * 5);
+      var dy = Math.sin(angle) * 95;
+      var spin = (i % 2 ? 1 : -1) * (65 + i * 17);
+      var burst = piece.animate([
+        { transform:'none', opacity:1, filter:'brightness(2)' },
+        { transform:'translate(' + dx + 'px,' + dy + 'px) rotate(' + spin + 'deg)', opacity:1, offset:.48 },
+        { transform:'translate(' + (dx * 1.5) + 'px,' + (dy + 160) + 'px) rotate(' + (spin * 2) + 'deg)', opacity:0 }
+      ], { duration:860 + i * 36, easing:'ease-out', fill:'forwards' });
+      burst.onfinish = function () { piece.remove(); };
+    });
+  }
+
+  function renderGuardianEffects(figure, boss, finished) {
+    var active = boss.id === 'xian_bei_guard' && !finished && boss.hp > 0;
+    var shield = active && !!boss.disguised;
+    if (figure.classList.contains('lszs-show-diploma') && !shield &&
+        figure.querySelector('.lszs-diploma')) shatterDiploma(figure);
+    figure.classList.toggle('lszs-show-diploma', shield);
+    figure.classList.toggle('lszs-has-cash', active && boss.debt > 0);
+    figure.classList.toggle('lszs-raging', active && boss.rageTurns > 0);
+  }
+
   function renderBattle() {
     var battle = state.displayBattle || state.battle;
     if (!battle) return;
@@ -901,8 +934,23 @@
     ui.rightHpText.textContent = bossHp + ' / ' + bossMax;
     ui.rightStats.innerHTML = LSL.battleUI.statChipsHtml(boss.stats || {}, boss.stages || {});
     var rightStatus = [];
+    if (boss.stunned && !finished) {
+      rightStatus.push(LSL.battleUI.statusChip('💫 眩晕 · 无法行动 1 回合', 'purple'));
+    }
+    if (boss.rageTurns > 0 && !finished) {
+      rightStatus.push(LSL.battleUI.statusChip('🔥 狂暴 · 威严剩余 ' + boss.rageTurns + ' 次', 'red'));
+    }
     if (boss.reflectActive) rightStatus.push(LSL.battleUI.statusChip('⚖️ 本回合反伤', 'red'));
+    if (boss.disguised) {
+      rightStatus.push(LSL.battleUI.statusChip('🎓 直攻至多 1 点', 'red'));
+      rightStatus.push(LSL.battleUI.statusChip('属性技能追回 ' + boss.debt + ' HP', 'green'));
+    } else if (boss.debt) {
+      rightStatus.push(LSL.battleUI.statusChip('🧾 欠款 ' + boss.debt + ' HP', 'purple'));
+    }
     var beff = boss.effects || {};
+    if (beff.critUntilRound && beff.critUntilRound > battle.round) {
+      rightStatus.push(LSL.battleUI.statusChip('💥 必定暴击', 'red'));
+    }
     if (Number(beff.specialHalfTurns) > 0) rightStatus.push(LSL.battleUI.statusChip('✨ 特攻减伤 ' + beff.specialHalfTurns, 'blue'));
     if (Number(beff.physicalHalfTurns) > 0) rightStatus.push(LSL.battleUI.statusChip('⚔️ 物攻减伤 ' + beff.physicalHalfTurns, 'blue'));
     if (Number(beff.regenTurns) > 0) rightStatus.push(LSL.battleUI.statusChip('💚 喘息回复 ' + beff.regenTurns, 'green'));
@@ -916,10 +964,27 @@
         element: bossMeta.element || boss.element,
         name: bossMeta.name || bossName,
         kind: 'boss',
+        bossId: boss.id,
         accent: bossMeta.emoji || bossElement.emoji || '👹',
         side: 'right'
       });
+      if (boss.id === 'xian_bei_guard') {
+        // 独立于角色动作图层，换宠、播放日志和切换面板不会重播亮证动画。
+        ui.rightFigure.querySelector('.btl-hero-body').insertAdjacentHTML('beforeend',
+          '<img class="btl-hero-art lszs-rage-art" src="/img/hero/boss-xian-bei-rage.png" alt="狂暴怒熊" draggable="false">');
+        ui.rightFigure.insertAdjacentHTML('beforeend',
+          '<div class="lszs-rage-bonus">狂暴 · 伤害 +10%</div>' +
+          '<div class="lszs-cash" aria-hidden="true"><b>¥</b></div>' +
+          '<div class="lszs-shield" aria-hidden="true"></div>' +
+          '<div class="lszs-diploma" aria-hidden="true">' +
+            '<div class="lszs-diploma-paper">' +
+              '<img src="/img/uestc-logo.png" alt="" draggable="false">' +
+              '<strong>985</strong><span>🐾</span>' +
+            '</div>' +
+          '</div>');
+      }
     }
+    renderGuardianEffects(ui.rightFigure, boss, finished);
 
     // 技能面板
     var catalog = state.skillCatalog || {};
@@ -1126,6 +1191,13 @@
     ui.resultSub.textContent = won
       ? ('你击败了「' + defeatedNames + '」，成功通关「' + (stage.name || '') + '」！')
       : ('「' + (stage.name || '') + '」挑战失败，调整状态后再来挑战吧。');
+
+    if (stage.id === 'stage_04') {
+      ui.resultTitle.textContent = won ? '胜利 · 夺回公章' : '败北 · 名单被扣';
+      ui.resultSub.textContent = won
+        ? '社长选举延期。等火锅集他们六人回来，全员投票。'
+        : '大专军士长扣下了原始名单。明早的社长选举还差六票。';
+    }
 
     var rewards = [];
     if (won && data.stageCleared) {

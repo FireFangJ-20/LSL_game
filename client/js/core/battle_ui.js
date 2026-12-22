@@ -34,12 +34,14 @@
 
   /**
    * 构造囧哥角色 HTML：使用人物立绘资源，火/水/草/可可四系通过换色区分。
-   * opts: { element, name, kind: 'pet'|'boss', accent, side: 'left'|'right' }
+   * opts: { element, name, kind: 'pet'|'boss', bossId, accent, side: 'left'|'right' }
    */
   function spriteHtml(opts) {
     opts = opts || {};
     var kind = opts.kind === 'boss' ? 'boss' : 'pet';
     var theme = themeOf(opts.element, kind);
+    var art = kind === 'boss' && opts.bossId === 'xian_bei_guard'
+      ? 'boss-xian-bei' : 'hero-' + theme;
     var meta = ELEMENT_THEME[opts.element] || ELEMENT_THEME[theme] || { emoji: '❓', label: '' };
     var accent = opts.accent || meta.emoji || '✨';
     var name = opts.name || (kind === 'boss' ? 'BOSS' : '囧哥');
@@ -49,7 +51,7 @@
           '<i class="btl-hero-aura"></i>' +
           '<i class="btl-hero-shadow"></i>' +
           '<div class="btl-hero-body">' +
-            '<img class="btl-hero-art" src="/img/hero/hero-' + theme + '.png?v=033" alt="' + esc(name) + '" draggable="false">' +
+            '<img class="btl-hero-art" src="/img/hero/' + art + '.png?v=033" alt="' + esc(name) + '" draggable="false">' +
           '</div>' +
           '<div class="btl-hero-tag">' + esc(name) + '</div>' +
         '</div>' +
@@ -235,7 +237,7 @@
           if (action === 'switch') {
             showBanner(bannerEl, actorLabel + (frame.afterFaint ? ' 选择新囧哥登场' : ' 切换了囧哥'), cls, 2200 / speed);
           } else if (action === 'skip') {
-            showBanner(bannerEl, actorLabel + ' 跳过行动', 'system', 1400 / speed);
+            showBanner(bannerEl, actorLabel + (frame.reason ? ' 因' + frame.reason + '无法行动' : ' 跳过行动'), 'system', 1400 / speed);
           } else if (action === 'mimic') {
             var mimicOf = frame.mimickedSkillName ? ('【' + frame.mimickedSkillName + '】') : '';
             showBanner(bannerEl, actorLabel + ' 使用【' + skillName + '】模仿了' + mimicOf + '！', 'mimic', 3600 / speed);
