@@ -255,6 +255,7 @@ class LiuShuiZhiShangBattle:
         self.finished = False
         self.winner = None
         self.pending_attack = False
+        self.awaiting_switch = False
         self.log = []
         self.timeline = []
         self._timeline_log_cursor = 0
@@ -362,6 +363,7 @@ class LiuShuiZhiShangBattle:
             "finished": self.finished,
             "winner": self.winner,
             "pendingAction": bool(self.pending_attack),
+            "awaitingSwitch": bool(self.awaiting_switch),
             "activePetId": active_pet["id"],
             "bossIndex": self.boss_index,
             "bossCount": len(self.boss_defs),
@@ -455,6 +457,7 @@ class LiuShuiZhiShangBattle:
             tuple(pet["hp"] for pet in self.pets),
             self.boss_index,
             self.finished,
+            self.awaiting_switch,
         )
 
     def _record_round_end_if_changed(self, before_signature):
@@ -466,6 +469,8 @@ class LiuShuiZhiShangBattle:
     # ============================================================
     def player_use_skill(self, skill_id):
         self._ensure_active()
+        if self.awaiting_switch:
+            raise ApiError(409, "SWITCH_REQUIRED", "当前囧哥已经倒下，请先选择下一只囧哥登场")
         pet = self.active_pet
         if skill_id not in pet["skills"]:
             raise ApiError(400, "INVALID_SKILL", "这只囧哥没有携带该技能")
@@ -599,10 +604,26 @@ class LiuShuiZhiShangBattle:
         if target_index is None:
             raise ApiError(404, "PET_NOT_FOUND", "这只囧哥不在出战队伍中")
         if target_index == self.active_index:
+            if self.awaiting_switch:
+                raise ApiError(409, "PET_FAINTED", "当前囧哥已经倒下，请选择其他存活的囧哥")
             raise ApiError(409, "PET_ALREADY_ACTIVE", "这只囧哥已经在场上")
         if self.pets[target_index]["hp"] <= 0:
             raise ApiError(409, "PET_FAINTED", "这只囧哥已经倒下了，无法切换")
         self._begin_timeline()
+        if self.awaiting_switch:
+            # 囧哥倒下后由玩家自己选择替补登场，不消耗本回合（直接进入下一回合）
+            old_name = self.active_pet["name"]
+            self._switch_active(target_index)
+            self.awaiting_switch = False
+            self.pending_attack = False
+            self._log("player", "{} 登场！".format(self.active_pet["name"]), "switch")
+            self._record_timeline("player", "switch", "", "选择囧哥登场", {
+                "petId": self.active_pet["id"],
+                "petName": self.active_pet["name"],
+                "fromPetName": old_name,
+                "afterFaint": True,
+            })
+            return self.snapshot()
         if self.pending_attack:
             # 【商可耍起】后的本回合尚未结束；玩家选择切换会消耗本回合行动
             old_name = self.active_pet["name"]
@@ -667,6 +688,8 @@ class LiuShuiZhiShangBattle:
     def _finish(self, winner):
         self.finished = True
         self.winner = winner
+        self.awaiting_switch = False
+        self.pending_attack = False
         self._log(
             "boss" if winner == "player" else "player",
             "{} 获胜！".format("挑战者" if winner == "player" else self.boss_state["name"]),
@@ -792,11 +815,11 @@ class LiuShuiZhiShangBattle:
         pet = self.active_pet
         self._reset_pet_temporary(pet)
         self._log("player", "{} 倒下了！".format(pet["name"]), "faint")
-        for index, other in enumerate(self.pets):
-            if other["hp"] > 0:
-                self._switch_active(index, clear_old=False)
-                self._log("player", "自动切换为【{}】".format(self.active_pet["name"]), "switch")
-                return
+        if any(other["hp"] > 0 for other in self.pets):
+            self.awaiting_switch = True
+            self.pending_attack = False
+            self._log("player", "请选择下一只囧哥登场！", "switch")
+            return
         self._finish("boss")
 
     def _switch_active(self, target_index, clear_old=True):

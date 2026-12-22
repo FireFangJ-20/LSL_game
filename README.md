@@ -303,7 +303,7 @@ python3 -m unittest discover -s tests -v
 - 每回合当前出手方须在 **15 秒**内选择技能；超时服务端会在该玩家**仍有次数的已携带技能**中自动随机释放一个（若全部用完则跳过该回合）。
 - 对战队伍来自玩家在统领C16（背包）中的囧哥（最多 6 只），**装配**的囧哥作为首发出战；每只囧哥使用自己独立携带的技能（最多 4 个、至少 1 个），开战时锁定。
 - **系别克制**：攻击方系别克制防守方时伤害 ×1.4（水克火、火克草、草克水，可可系克制其他所有系）。
-- **切换囧哥**：轮到自己时可以**主动切换**到队伍中另一只存活囧哥，主动切换消耗本回合行动；当前囧哥被击倒后自动**被动切换**下一只存活囧哥，不消耗回合。切换保留该囧哥的体力（HP）与技能剩余次数（PP），临时能力等级与持续效果重置；一方全部囧哥被击倒后对局结束。
+- **切换囧哥**：轮到自己时可以**主动切换**到队伍中另一只存活囧哥，主动切换消耗本回合行动；当前囧哥被击倒后**不会自动切换**，战斗暂停并等待玩家自己选择下一只存活囧哥登场（不消耗当前行动 / 回合，`match.awaitingSwitch` 记录待选玩家）。切换保留该囧哥的体力（HP）与技能剩余次数（PP），临时能力等级与持续效果重置；一方全部囧哥被击倒后对局结束。
 - **技能表**（前 4 个默认已学习，后 12 个每个需 20000 积分并按顺序依次解锁）：
 
 | 技能名 | 类型 | 威力系数 | 使用次数 | 学习积分 | 使用效果 |
@@ -370,7 +370,7 @@ python3 -m unittest discover -s tests -v
 | GET | `/api/liushui_zhishang/stages` | 是 | 按顺序返回流水之殇全部关卡摘要：`stages: [{id, order, name, subtitle, emoji, difficulty, description, dialogueCount, bossCount, bossNames, implemented, status, battleReserved, unlocked, cleared}]`、`progress: {clearedStages, unlockedStages}`、`total`、`stageCount` |
 | GET | `/api/liushui_zhishang/stage?stageId=...` | 是 | 单个关卡详情 `stage`（含 `background`、`dialogues`、`choices.enter/decline`、`bosses`、`battleDialogues.win/lose`、`titleGate`/`battleAvailable`（仅带称号检测的关卡）、`unlocked`、`cleared`）；未解锁返回 403 `STAGE_LOCKED`，缺少/不存在返回 400 `INVALID_STAGE` / 404 `STAGE_NOT_FOUND` |
 | POST | `/api/liushui_zhishang/battle/start` | 是 | `{"stageId": "..."}`：开始已开放关卡战斗（当前 `stage_01`～`stage_03`）；返回 `stage`、`battle`（回合快照）、`skillCatalog`、`progress`；未解锁 403 `STAGE_LOCKED`，未装配关卡前置称号 403 `STAGE_TITLE_REQUIRED`，未开发关卡 409 `STAGE_COMING_SOON`「敬请期待」 |
-| POST | `/api/liushui_zhishang/battle/action` | 是 | `{"skill": "ai_dui_le"}` 使用当前囧哥携带的技能；或 `{"action": "switch", "petId": "..."}` 切换囧哥（消耗行动）；返回最新 `battle` 快照（含 `pendingAction`、`timeline` 动画帧，`pendingAction=true` 表示【商可耍起】强制换上的囧哥未携带所选技能，等待玩家为它选择本回合行动），战斗结束时附带 `stageCleared`、`clearedStages`、`pointsReward`、`unlockedTitles`、`progress`、`user`、`message` |
+| POST | `/api/liushui_zhishang/battle/action` | 是 | `{"skill": "ai_dui_le"}` 使用当前囧哥携带的技能；或 `{"action": "switch", "petId": "..."}` 切换囧哥（通常消耗行动；`awaitingSwitch=true` 时用于选择倒下后的替补且不消耗额外回合）；返回最新 `battle` 快照（含 `pendingAction`、`awaitingSwitch`、`timeline` 动画帧，`pendingAction=true` 表示【商可耍起】强制换上的囧哥未携带所选技能，等待玩家为它选择本回合行动；`awaitingSwitch=true` 表示当前囧哥倒下，需先选择下一只存活的囧哥登场），战斗结束时附带 `stageCleared`、`clearedStages`、`pointsReward`、`unlockedTitles`、`progress`、`user`、`message` |
 
 静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*`、`client/audio/*` 下的在线资源；`/LSL_V0.3.3.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
 

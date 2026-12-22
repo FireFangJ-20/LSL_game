@@ -214,6 +214,11 @@ class MarketEngine:
             match = self._match
             if match is None or match["phase"] != "battle":
                 raise ApiError(409, "NO_BATTLE", "当前没有进行中的对局")
+            awaiting = match.get("awaitingSwitch") or []
+            if username in awaiting:
+                raise ApiError(409, "SWITCH_REQUIRED", "当前囧哥已经倒下，请先选择下一只囧哥登场")
+            if awaiting:
+                raise ApiError(409, "SWITCH_REQUIRED", "等待对手选择下一只囧哥登场")
             if match["turn"] != username:
                 raise ApiError(409, "NOT_YOUR_TURN", "还没轮到你出手（超时会自动随机使用技能）")
             if skill not in SKILL_IDS:
@@ -238,7 +243,9 @@ class MarketEngine:
             match = self._match
             if match is None or match["phase"] != "battle":
                 raise ApiError(409, "NO_BATTLE", "当前没有进行中的对局")
-            if match["turn"] != username:
+            awaiting = match.get("awaitingSwitch") or []
+            is_awaiting = username in awaiting
+            if match["turn"] != username and not is_awaiting:
                 raise ApiError(409, "NOT_YOUR_TURN", "还没轮到你出手，不能切换囧哥")
             if not isinstance(pet_id, str) or not pet_id:
                 raise ApiError(400, "INVALID_PET", "请选择要切换的囧哥")
@@ -248,10 +255,14 @@ class MarketEngine:
                 raise ApiError(409, "PET_NOT_IN_TEAM", "这只囧哥不在你的出战队伍中")
             active_id = match["activePet"][username]
             if active_id == pet_id:
+                if is_awaiting:
+                    raise ApiError(409, "PET_FAINTED", "当前囧哥已经倒下，请选择其他存活的囧哥")
                 raise ApiError(409, "PET_ALREADY_ACTIVE", "这只囧哥已经在场上")
             state = match["petStates"][username][pet_id]
             if state["hp"] <= 0:
                 raise ApiError(409, "PET_FAINTED", "这只囧哥已经倒下了，无法切换")
+            if is_awaiting:
+                return self._complete_awaiting_switch(match, username, target, now)
             old_desc = next((pet for pet in team if pet["id"] == active_id), None)
             self._switch_active(match, username, pet_id)
             old_name = old_desc["name"] if old_desc else active_id
@@ -373,6 +384,8 @@ class MarketEngine:
         match["turn"] = None
         match["turnStartedAt"] = None
         match["endedAt"] = now
+        match["awaitingSwitch"] = []
+        match["roundStartPending"] = False
         loser = next((name for name in match.get("order", []) if name != winner), None) if winner else None
         reward_allowed = True
         if winner and loser and self._reward_guard is not None:
@@ -467,35 +480,80 @@ class MarketEngine:
         match["skills"][username] = list(new_state["skills"])
         return new_state
 
-    def _handle_faint(self, match, player, attacker, now):
-        """主动囧哥倒下时自动被动切换到下一只存活囧哥。
+    def _complete_awaiting_switch(self, match, username, target, now, auto=False):
+        """玩家主动选择替补囧哥登场：不消耗本回合行动。"""
+        active_id = match["activePet"][username]
+        team = match.get("teams", {}).get(username) or []
+        old_desc = next((pet for pet in team if pet["id"] == active_id), None)
+        old_name = old_desc["name"] if old_desc else active_id
+        self._switch_active(match, username, target["id"])
+        awaiting = match.setdefault("awaitingSwitch", [])
+        if username in awaiting:
+            awaiting.remove(username)
+        log_start = len(match["log"])
+        if auto:
+            self._log(
+                match,
+                "⏰ {} 超时未选择，自动选择【{}】登场！".format(username, target["name"]),
+                "system",
+            )
+        else:
+            self._log(
+                match,
+                "🔄 {} 选择【{}】登场！".format(username, target["name"]),
+                "switch",
+            )
+        if awaiting:
+            match["turn"] = awaiting[0]
+            match["turnStartedAt"] = now
+        elif match.get("roundStartPending"):
+            match["roundStartPending"] = False
+            match["turn"] = self._first_actor(match)
+            match["turnStartedAt"] = now
+        else:
+            match["turn"] = username
+            match["turnStartedAt"] = now
+        self._record_animation(
+            match, username, "switch", "", "选择囧哥登场", log_start,
+            {
+                "petId": target["id"],
+                "petName": target["name"],
+                "fromPetName": old_name,
+                "afterFaint": True,
+                "auto": bool(auto),
+            },
+        )
+        return self._snapshot(username, now)
 
-        返回 True 表示已切换且对局继续（被动切换不消耗回合）；
+    def _handle_faint(self, match, player, attacker, now):
+        """当前囧哥倒下：不自动换宠，等待玩家自己选择下一只存活囧哥。
+
+        返回 True 表示还有存活囧哥、等待玩家选择替补；
         返回 False 表示没有存活囧哥，对局已结束。
         """
         active_id = match["activePet"][player]
         team = match.get("teams", {}).get(player) or []
         old_desc = next((pet for pet in team if pet["id"] == active_id), None)
-        next_desc = None
-        for pet in team:
-            if pet["id"] == active_id:
-                continue
-            if match["petStates"][player][pet["id"]]["hp"] > 0:
-                next_desc = pet
-                break
-        if next_desc is None:
+        has_alive = any(
+            pet["id"] != active_id and match["petStates"][player][pet["id"]]["hp"] > 0
+            for pet in team
+        )
+        if not has_alive:
             reason = "击败了对手" if len(team) <= 1 else "击败了对手的全部囧哥"
             self._finish_match(match, attacker, reason, now)
             return False
+        old_state = match["petStates"][player].get(active_id)
+        if old_state is not None:
+            self._clear_battle_effects(old_state)
         old_name = old_desc["name"] if old_desc else active_id
         self._log(
             match,
-            "💀 {} 的【{}】倒下了！被动切换为【{}】（不消耗回合）".format(
-                player, old_name, next_desc["name"]
-            ),
+            "💀 {} 的【{}】倒下了！请选择下一只囧哥登场。".format(player, old_name),
             "switch",
         )
-        self._switch_active(match, player, next_desc["id"])
+        awaiting = match.setdefault("awaitingSwitch", [])
+        if player not in awaiting:
+            awaiting.append(player)
         return True
 
     def _start_match(self, p1, p2, now):
@@ -539,6 +597,8 @@ class MarketEngine:
             "log": [],
             "animSeq": 0,
             "animations": [],
+            "awaitingSwitch": [],
+            "roundStartPending": False,
         }
         first = self._first_actor(match)
         match["turn"] = first
@@ -760,12 +820,22 @@ class MarketEngine:
                 return
             match["round"] += 1
             match["acted"] = []
+            awaiting = match.get("awaitingSwitch") or []
+            if awaiting:
+                # 等待倒下玩家选择替补后再决定下一回合先手
+                match["roundStartPending"] = True
+                match["turn"] = awaiting[0]
+                match["turnStartedAt"] = now
+                return
             match["turn"] = self._first_actor(match)
             match["turnStartedAt"] = now
             return
         other = match["order"][1] if match["order"][0] == actor_name else match["order"][0]
         match["turn"] = other
         match["turnStartedAt"] = now
+        awaiting = match.get("awaitingSwitch") or []
+        if awaiting and match["turn"] not in awaiting:
+            match["turn"] = awaiting[0]
 
     def _end_round(self, match, now):
         """回合结束：结算持续伤害与回复，并递减持续效果回合数。"""
@@ -853,7 +923,22 @@ class MarketEngine:
         if now - match["turnStartedAt"] >= TURN_SECONDS:
             actor = match.get("turn")
             active_names = [p["username"] for p in self._players]
+            awaiting = match.get("awaitingSwitch") or []
             if actor in match["stats"] and actor in active_names:
+                if awaiting:
+                    if actor in awaiting:
+                        team = match.get("teams", {}).get(actor) or []
+                        next_desc = next(
+                            (
+                                pet for pet in team
+                                if pet["id"] != match["activePet"].get(actor)
+                                and match["petStates"][actor][pet["id"]]["hp"] > 0
+                            ),
+                            None,
+                        )
+                        if next_desc is not None:
+                            self._complete_awaiting_switch(match, actor, next_desc, now, auto=True)
+                    return
                 state = match["stats"][actor]
                 choices = [
                     skill_id
@@ -951,6 +1036,7 @@ class MarketEngine:
             "turn": match["turn"],
             "winner": match["winner"],
             "reason": match["reason"],
+            "awaitingSwitch": list(match.get("awaitingSwitch") or []),
             "activePet": dict(match.get("activePet", {})),
             "stats": self._build_stats_view(match),
             "team": self._build_team_view(match),
@@ -1013,6 +1099,7 @@ class MarketEngine:
                 "reward": WIN_POINTS,
                 "awarded": bool(match.get("awarded")),
                 "rewardBlocked": bool(match.get("rewardBlocked")),
+                "awaitingSwitch": list(match.get("awaitingSwitch") or []),
                 "activePet": dict(match.get("activePet", {})),
                 "team": team_view,
                 "stats": stats_view,

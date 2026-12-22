@@ -345,7 +345,7 @@ class PetBattleEngineTests(unittest.TestCase):
             engine.switch_pet("Alice", "nope", 1005.0)
         self.assertEqual(ctx.exception.code, "PET_NOT_IN_TEAM")
 
-    def test_passive_switch_on_faint_does_not_consume_turn(self):
+    def test_manual_switch_on_faint_does_not_consume_turn(self):
         teams = {
             "Alice": [self.pet("a1", "water", ["ai_dui_le"], True)],
             "Bob": [
@@ -358,23 +358,39 @@ class PetBattleEngineTests(unittest.TestCase):
         snap = engine.act("Alice", "ai_dui_le", 1001.0)
         m = snap["market"]["match"]
         self.assertEqual(m["phase"], "battle")
-        self.assertEqual(m["activePet"]["Bob"], "b2")
-        self.assertEqual(m["stats"]["Bob"]["petId"], "b2")
-        self.assertEqual(m["stats"]["Bob"]["hp"], 500)
-        self.assertEqual(m["turn"], "Bob")   # 被动切换不消耗回合，Bob 仍可在本回合行动
+        # 不自动切换：等待 Bob 自己选择替补
+        self.assertEqual(m["activePet"]["Bob"], "b1")
+        self.assertEqual(m["stats"]["Bob"]["hp"], 0)
+        self.assertEqual(m["awaitingSwitch"], ["Bob"])
+        self.assertEqual(m["turn"], "Bob")
         self.assertEqual(m["round"], 1)
         self.assertIsNone(m["winner"])
         self.assertEqual(awards, [])
-        self.assertTrue(any("被动切换" in item["text"] for item in m["log"]))
-        # 已倒下的囧哥不能再主动切回
+        self.assertTrue(any("请选择下一只囧哥登场" in item["text"] for item in m["log"]))
+        self.assertFalse(any("被动切换" in item["text"] for item in m["log"]))
+        with self.assertRaises(ApiError) as ctx:
+            engine.act("Bob", "ai_dui_le", 1002.0)
+        self.assertEqual(ctx.exception.code, "SWITCH_REQUIRED")
+        # 已倒下的囧哥不能选中/切回
         with self.assertRaises(ApiError) as ctx:
             engine.switch_pet("Bob", "b1", 1002.0)
         self.assertEqual(ctx.exception.code, "PET_FAINTED")
 
+        # 玩家自己选择草系替补：不消耗本回合行动
+        snap = engine.switch_pet("Bob", "b2", 1002.0)
+        m = snap["market"]["match"]
+        self.assertEqual(m["activePet"]["Bob"], "b2")
+        self.assertEqual(m["stats"]["Bob"]["petId"], "b2")
+        self.assertEqual(m["stats"]["Bob"]["hp"], 500)
+        self.assertEqual(m["awaitingSwitch"], [])
+        self.assertEqual(m["turn"], "Bob")
+        self.assertEqual(m["round"], 1)
+        self.assertTrue(any("选择" in item["text"] for item in m["log"]))
+
         # Bob 的草系囧哥行动后，Alice 击倒第二只，对手全部囧哥阵亡
-        engine.act("Bob", "ai_dui_le", 1002.0)
+        engine.act("Bob", "ai_dui_le", 1003.0)
         engine._match["stats"]["Bob"]["hp"] = 1
-        snap = engine.act("Alice", "ai_dui_le", 1003.0)
+        snap = engine.act("Alice", "ai_dui_le", 1004.0)
         m = snap["market"]["match"]
         self.assertEqual(m["phase"], "finished")
         self.assertEqual(m["winner"], "Alice")
@@ -750,7 +766,7 @@ class PetApiTests(unittest.TestCase):
                          ["ai_dui_le", "po_jie", "pao_bu", "tu_ran_hao_qi"])
         self.assertEqual(user["totalPoints"], 20000)
 
-    def test_market_battle_elements_switch_and_passive_switch(self):
+    def test_market_battle_elements_switch_and_manual_replace(self):
         tok_a = self.register("PetBattleA")
         tok_b = self.register("PetBattleB")
         _, data_a = self.request("GET", "/api/pets", token=tok_a)
@@ -806,7 +822,7 @@ class PetApiTests(unittest.TestCase):
         self.assertIn("系别克制 ×1.4", match["log"][-1]["text"])
         self.assertEqual(match["turn"], "PetBattleB")
 
-        # B 的火系囧哥只剩 1 血，被 A 击倒后自动被动切换（不消耗回合）
+        # B 的火系囧哥只剩 1 血，被 A 击倒后不自动切换，等待 B 自己选择替补（不消耗回合）
         engine = self.application.games.get("market").engine
         with engine._lock:
             engine._match["stats"]["PetBattleB"]["hp"] = 1
@@ -820,13 +836,27 @@ class PetApiTests(unittest.TestCase):
         self.assertEqual(status, 200, data)
         match = data["market"]["match"]
         self.assertEqual(match["phase"], "battle")
+        self.assertEqual(match["activePet"]["PetBattleB"], b_fire)
+        self.assertEqual(match["stats"]["PetBattleB"]["hp"], 0)
+        self.assertEqual(match["awaitingSwitch"], ["PetBattleB"])
+        self.assertEqual(match["turn"], "PetBattleB")
+        self.assertTrue(any("请选择下一只囧哥登场" in item["text"] for item in match["log"]))
+        self.assertFalse(any("被动切换" in item["text"] for item in match["log"]))
+        # 未选择替补前不能直接出招
+        status, data = self.request("POST", "/api/market/action", {"skill": "ai_dui_le"}, token=tok_b)
+        self.assertEqual(status, 409, data)
+        self.assertEqual(data["code"], "SWITCH_REQUIRED")
+        # B 自己选择首发水系囧哥重新登场（不消耗本回合行动）
+        status, data = self.request("POST", "/api/market/switch", {"petId": b_water}, token=tok_b)
+        self.assertEqual(status, 200, data)
+        match = data["market"]["match"]
         self.assertEqual(match["activePet"]["PetBattleB"], b_water)
-        # 首发水系囧哥之前受到的 48 点伤害在切换后保留
         # 首发水系囧哥之前受伤（普通 48 或致命 86）在切换后保留
         self.assertIn(match["stats"]["PetBattleB"]["hp"], (150 - 48, 150 - 86))
         self.assertEqual(match["stats"]["PetBattleB"]["element"], "water")
+        self.assertEqual(match["awaitingSwitch"], [])
         self.assertEqual(match["turn"], "PetBattleB")  # 同回合仍可行动
-        self.assertTrue(any("被动切换" in item["text"] for item in match["log"]))
+        self.assertTrue(any("选择" in item["text"] for item in match["log"]))
         # 已倒下的火系囧哥不能主动切回
         status, data = self.request("POST", "/api/market/switch", {"petId": b_fire}, token=tok_b)
         self.assertEqual(status, 409, data)

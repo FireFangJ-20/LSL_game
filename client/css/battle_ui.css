@@ -93,6 +93,7 @@
 .btl-sprite.theme-water,.btl-hero.theme-water{--c-light:#a9dcff;--c-main:#3d9dff;--c-dark:#1859c9;--c-glow:rgba(60,165,255,.55);--hero-glow:rgba(90,190,255,.85);}
 .btl-sprite.theme-grass,.btl-hero.theme-grass{--c-light:#b9f7c0;--c-main:#3fd06a;--c-dark:#167b45;--c-glow:rgba(60,215,110,.5);--hero-glow:rgba(90,235,140,.85);}
 .btl-sprite.theme-coco,.btl-hero.theme-coco{--c-light:#ffc2e2;--c-main:#ff78bd;--c-dark:#b83a80;--c-glow:rgba(255,120,190,.5);--hero-glow:rgba(255,145,205,.85);}
+.btl-sprite.is-fainted{opacity:.48;filter:grayscale(.85) brightness(.62);}
 .btl-hero.is-boss{transform:scale(1.12);}
 .btl-hero-aura{position:absolute;left:50%;top:49%;width:228px;height:318px;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(ellipse at 50% 50%,var(--c-glow) 0%,transparent 68%);opacity:.58;filter:blur(6px);pointer-events:none;animation:btlAura 3.4s ease-in-out infinite;}
 .btl-hero.is-boss .btl-hero-aura{opacity:.75;width:250px;height:344px;}
