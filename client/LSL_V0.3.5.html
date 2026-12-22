@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>流水啦！LSL_V0.3.5 —— 游戏大厅</title>
+<meta name="lsl-version" content="LSL_V0.3.5">
+<meta name="lsl-version-code" content="V0355VMV5QWNCSLQ">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%92%A7%3C/text%3E%3C/svg%3E">
+<!-- 核心样式 + 各子游戏独立样式（新增子游戏时在此追加自己的 css） -->
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/auth.css">
+<link rel="stylesheet" href="css/lobby.css">
+<link rel="stylesheet" href="css/users.css">
+<link rel="stylesheet" href="css/pets.css">
+<link rel="stylesheet" href="css/titles.css">
+<link rel="stylesheet" href="css/lol_ge.css">
+<link rel="stylesheet" href="css/market.css">
+<link rel="stylesheet" href="css/liushui_zhishang.css">
+<link rel="stylesheet" href="css/battle_ui.css">
+<link rel="stylesheet" href="css/chat_runner.css">
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+    <!-- 核心界面：登录 / 创建用户 / 修改密码（登录界面 DOM，逻辑在 js/core/auth.js） -->
+<section id="screenAuth" class="screen">
+  <i class="auth-deco a1"></i><i class="auth-deco a2"></i><i class="auth-deco a3"></i>
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="drop">💧</span>
+      <h2>流水啦！</h2>
+      <span class="auth-badge js-client-version">LSL_V0.3.5</span>
+    </div>
+    <p class="auth-sub">登录账号，把每一局得分记入你的累计积分</p>
+
+    <div class="auth-tabs" role="tablist" aria-label="用户系统">
+      <button type="button" class="auth-tab active" data-auth-tab="login" role="tab" aria-selected="true">登录</button>
+      <button type="button" class="auth-tab" data-auth-tab="register" role="tab" aria-selected="false">创建用户</button>
+      <button type="button" class="auth-tab" data-auth-tab="change" role="tab" aria-selected="false">修改密码</button>
+    </div>
+
+    <!-- 登录 -->
+    <form id="formLogin" class="auth-form" novalidate autocomplete="on">
+      <div class="auth-field">
+        <label for="loginUser">用户名</label>
+        <div class="auth-input-wrap">
+          <span class="field-ico">👤</span>
+          <input id="loginUser" class="auth-input" name="username" type="text" maxlength="20" placeholder="请输入用户名" autocomplete="username" spellcheck="false" autocapitalize="off">
+        </div>
+      </div>
+      <div class="auth-field">
+        <label for="loginPass">密码</label>
+        <div class="auth-input-wrap has-toggle">
+          <span class="field-ico">🔒</span>
+          <input id="loginPass" class="auth-input" name="password" type="password" maxlength="64" placeholder="请输入密码" autocomplete="current-password">
+          <button type="button" class="pwd-toggle" data-pwd="loginPass" title="显示 / 隐藏密码" aria-label="显示或隐藏密码">👁</button>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary auth-submit" id="btnLoginSubmit"><span class="btn-ico">▶</span> 登录</button>
+    </form>
+
+    <!-- 创建用户 -->
+    <form id="formRegister" class="auth-form hidden" novalidate autocomplete="off">
+      <div class="auth-field">
+        <label for="regUser">用户名</label>
+        <div class="auth-input-wrap">
+          <span class="field-ico">👤</span>
+          <input id="regUser" class="auth-input" name="username" type="text" maxlength="20" placeholder="2–20 位中文、字母、数字、_ 或 -" autocomplete="username" spellcheck="false" autocapitalize="off">
+        </div>
+      </div>
+      <div class="auth-field">
+        <label for="regPass">密码</label>
+        <div class="auth-input-wrap has-toggle">
+          <span class="field-ico">🔒</span>
+          <input id="regPass" class="auth-input" name="password" type="password" maxlength="64" placeholder="至少 6 位" autocomplete="new-password">
+          <button type="button" class="pwd-toggle" data-pwd="regPass" title="显示 / 隐藏密码" aria-label="显示或隐藏密码">👁</button>
+        </div>
+      </div>
+      <div class="auth-field">
+        <label for="regPass2">确认密码</label>
+        <div class="auth-input-wrap has-toggle">
+          <span class="field-ico">🔐</span>
+          <input id="regPass2" class="auth-input" name="confirmPassword" type="password" maxlength="64" placeholder="请再次输入密码" autocomplete="new-password">
+          <button type="button" class="pwd-toggle" data-pwd="regPass2" title="显示 / 隐藏密码" aria-label="显示或隐藏密码">👁</button>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary auth-submit" id="btnRegisterSubmit"><span class="btn-ico">✨</span> 创建用户</button>
+    </form>
+
+    <!-- 修改密码 -->
+    <form id="formChange" class="auth-form hidden" novalidate autocomplete="off">
+      <div class="auth-field">
+        <label for="chgUser">用户名</label>
+        <div class="auth-input-wrap">
+          <span class="field-ico">👤</span>
+          <input id="chgUser" class="auth-input" name="username" type="text" maxlength="20" placeholder="请输入用户名" autocomplete="username" spellcheck="false" autocapitalize="off">
+        </div>
+      </div>
+      <div class="auth-field">
+        <label for="chgOld">旧密码</label>
+        <div class="auth-input-wrap has-toggle">
+          <span class="field-ico">🔒</span>
+          <input id="chgOld" class="auth-input" name="oldPassword" type="password" maxlength="64" placeholder="请输入当前密码" autocomplete="current-password">
+          <button type="button" class="pwd-toggle" data-pwd="chgOld" title="显示 / 隐藏密码" aria-label="显示或隐藏密码">👁</button>
+        </div>
+      </div>
+      <div class="auth-field">
+        <label for="chgNew">新密码</label>
+        <div class="auth-input-wrap has-toggle">
+          <span class="field-ico">🔑</span>
+          <input id="chgNew" class="auth-input" name="newPassword" type="password" maxlength="64" placeholder="至少 6 位" autocomplete="new-password">
+          <button type="button" class="pwd-toggle" data-pwd="chgNew" title="显示 / 隐藏密码" aria-label="显示或隐藏密码">👁</button>
+        </div>
+      </div>
+      <div class="auth-field">
+        <label for="chgNew2">确认新密码</label>
+        <div class="auth-input-wrap has-toggle">
+          <span class="field-ico">🔐</span>
+          <input id="chgNew2" class="auth-input" name="confirmPassword" type="password" maxlength="64" placeholder="请再次输入新密码" autocomplete="new-password">
+          <button type="button" class="pwd-toggle" data-pwd="chgNew2" title="显示 / 隐藏密码" aria-label="显示或隐藏密码">👁</button>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary auth-submit" id="btnChangeSubmit"><span class="btn-ico">🔑</span> 确认修改密码</button>
+    </form>
+
+    <div id="authMsg" class="auth-msg" role="status" aria-live="polite"></div>
+    <div class="auth-foot">服务器 <b id="authServer">47.108.193.109:888</b> · 账号与积分数据保存在服务端</div>
+  </div>
+</section>
+
+    <!-- 核心界面：游戏大厅（卡片由 js/core/lobby.js 根据 GET /api/games 动态生成） -->
+    <!-- ================= 游戏大厅 ================= -->
+    <section id="screenMenu" class="screen hidden">
+      <i class="deco-drop d1"></i><i class="deco-drop d2"></i><i class="deco-drop d3"></i><i class="deco-drop d4"></i>
+      <div class="lobby">
+        <div class="lobby-top">
+          <div class="eyebrow"><span class="pulse-dot"></span> <span class="js-client-version">LSL_V0.3.5</span> · 游戏大厅</div>
+          <div class="account-bar">
+            <span class="account-chip">
+              <span class="account-avatar" id="menuAvatar">💧</span>
+              <span class="account-name">玩家 <b id="menuUsername">—</b></span>
+              <span class="account-title hidden" id="menuTitle"></span>
+              <span class="account-divider"></span>
+              <span class="account-points">🏅 累计积分 <b id="menuPoints">0</b></span>
+            </span>
+            <button type="button" id="btnLeaderboard" class="account-btn account-btn-leader">🏆 积分排行榜</button>
+            <button type="button" id="btnMarketLeaderboard" class="account-btn account-btn-market">⚔️ 农贸市场排行榜</button>
+            <button type="button" id="btnUsers" class="account-btn">👥 所有用户</button>
+            <button type="button" id="btnPetsBackpack" class="account-btn account-btn-pet">🎒 统领C16</button>
+            <button type="button" id="btnPetsWarehouse" class="account-btn account-btn-pet">🏭 隆昌厂房</button>
+            <button type="button" id="btnTitles" class="account-btn account-btn-title">🏷️ 称号</button>
+            <button type="button" id="btnChangePwd" class="account-btn">修改密码</button>
+            <button type="button" id="btnLogout" class="account-btn">退出登录</button>
+          </div>
+        </div>
+        <div class="lobby-head">
+          <div class="lobby-title">
+            <span class="lobby-drop">💧</span>
+            <div>
+              <h1 class="lobby-logo">流水啦！</h1>
+              <div class="lobby-sub">LOL哥真胆大 × 八圣农贸市场大战 × 更多子游戏 · 选一个战场开始吧</div>
+            </div>
+          </div>
+          <div class="lobby-best">
+            <span class="best-chip">🏆 LOL哥真胆大 最高分 <b id="menuBest">0</b></span>
+            <span class="tip-chip">🎧 建议开启声音游玩</span>
+          </div>
+        </div>
+        <div class="game-grid" id="lobbyGameGrid">
+          <div class="game-grid-message">正在加载游戏列表…</div>
+        </div>
+        <div class="lobby-foot"><span class="js-client-version">LSL_V0.3.5</span> · 模块化游戏大厅 · 子游戏可独立插拔</div>
+      </div>
+      <div id="lobbyNotice" class="lobby-notice hidden"></div>
+    </section>
+
+    <!-- 核心组件：排行榜弹窗（逻辑在 js/core/leaderboard.js） -->
+<div id="leaderboardModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="lbTitle">
+  <div class="leader-card">
+    <button type="button" class="modal-close" id="btnLeaderboardClose" aria-label="关闭排行榜">✕</button>
+    <div class="leader-head">
+      <div class="leader-emoji" id="lbEmoji">🏆</div>
+      <div>
+        <h2 id="lbTitle">积分排行榜</h2>
+        <p id="lbSubtitle">只公布名次与玩家昵称，不公开具体积分</p>
+      </div>
+    </div>
+    <div class="leader-tabs" role="tablist" aria-label="排行榜分类">
+      <button type="button" class="leader-tab active" data-leader-tab="points" role="tab" aria-selected="true">🏆 积分排行榜</button>
+      <button type="button" class="leader-tab" data-leader-tab="market" role="tab" aria-selected="false">⚔️ 农贸市场排行榜</button>
+    </div>
+    <div id="leaderList" class="leader-list"><div class="leader-empty">正在加载排行榜…</div></div>
+    <div class="leader-foot">
+      <span id="leaderCount">共 0 位玩家</span>
+      <button type="button" id="btnLeaderboardRefresh" class="account-btn">↻ 刷新</button>
+    </div>
+  </div>
+</div>
+
+    <!-- 核心组件：所有用户弹窗（逻辑在 js/core/users.js） -->
+<div id="usersModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="usersTitle">
+  <div class="users-card">
+    <button type="button" class="modal-close" id="btnUsersClose" aria-label="关闭所有用户">✕</button>
+    <div class="users-head">
+      <div class="users-emoji">👥</div>
+      <div>
+        <h2 id="usersTitle">所有用户</h2>
+        <p id="usersSummary">正在加载所有用户…</p>
+      </div>
+    </div>
+    <div id="usersList" class="users-list"><div class="users-empty">正在加载用户列表…</div></div>
+    <div class="users-foot">
+      <span id="usersCount">共 0 位玩家</span>
+      <button type="button" id="btnUsersRefresh" class="account-btn">↻ 刷新</button>
+    </div>
+  </div>
+</div>
+
+    <!-- 核心组件：囧哥管理弹窗（逻辑在 js/core/pets.js） -->
+<div id="petModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="petTitle">
+  <div class="pet-modal-card">
+    <button type="button" class="modal-close" id="btnPetClose" aria-label="关闭囧哥管理">✕</button>
+    <div class="pet-head">
+      <div class="pet-head-emoji">🐣</div>
+      <div>
+        <h2 id="petTitle">囧哥管理</h2>
+        <p>统领C16（精灵背包）最多 6 只 · 隆昌厂房（精灵仓库）最多 40 只 · 每只囧哥技能独立</p>
+      </div>
+      <div class="pet-points">🏅 当前积分 <b id="petPoints">0</b></div>
+    </div>
+    <div class="pet-tabs" role="tablist" aria-label="囧哥存放位置">
+      <button type="button" class="pet-tab active" data-pet-tab="backpack" role="tab" aria-selected="true">🎒 统领C16 <span id="petBackpackCount">0/6</span></button>
+      <button type="button" class="pet-tab" data-pet-tab="warehouse" role="tab" aria-selected="false">🏭 隆昌厂房 <span id="petWarehouseCount">0/40</span></button>
+    </div>
+    <div id="petMsg" class="pet-msg" role="status" aria-live="polite"></div>
+    <div class="pet-body">
+      <div id="petList" class="pet-list"><div class="pet-empty">正在加载囧哥列表…</div></div>
+      <div id="petDetail" class="pet-detail"><div class="pet-detail-empty">选择一只囧哥查看基本信息</div></div>
+    </div>
+    <div class="pet-foot">
+      <span>系别克制：💧水克🔥火 · 🔥火克🌿草 · 🌿草克💧水 · 🍫可可系克制其他所有系（克制伤害 ×1.4）</span>
+      <button type="button" id="btnPetRefresh" class="account-btn">↻ 刷新</button>
+    </div>
+  </div>
+</div>
+
+    <!-- 核心组件：称号弹窗（逻辑在 js/core/titles.js） -->
+<div id="titleModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="titleModalTitle">
+  <div class="title-card">
+    <button type="button" class="modal-close" id="btnTitleClose" aria-label="关闭称号">✕</button>
+    <div class="title-head">
+      <div class="title-head-emoji">🏷️</div>
+      <div>
+        <h2 id="titleModalTitle">我的称号</h2>
+        <p>装配已获得的称号，展示在积分排行榜、农贸市场排行榜与对战房间中</p>
+      </div>
+      <div class="title-equipped-pill">当前称号：<b id="titleEquippedName">未装配</b></div>
+    </div>
+    <div class="title-tabs" role="tablist" aria-label="称号分类">
+      <button type="button" class="title-tab active" data-title-tab="obtained" role="tab" aria-selected="true">已获得 <span id="titleObtainedCount">0</span></button>
+      <button type="button" class="title-tab" data-title-tab="unobtained" role="tab" aria-selected="false">未获得 <span id="titleUnobtainedCount">0</span></button>
+    </div>
+    <div id="titleMsg" class="title-msg" role="status" aria-live="polite"></div>
+    <div id="titleList" class="title-list"><div class="title-empty">正在加载称号…</div></div>
+    <div class="title-foot">
+      <span>称号在达成条件后自动获得，可在本弹窗自由装配或卸下</span>
+      <button type="button" id="btnTitleRefresh" class="account-btn">↻ 刷新</button>
+    </div>
+  </div>
+</div>
+
+    <!-- 核心组件：版本校验更新提示（逻辑在 js/core/version.js） -->
+<div id="versionGate" class="version-gate hidden" role="alertdialog" aria-modal="true" aria-labelledby="versionTitle">
+  <div class="version-card">
+    <div class="version-emoji">🔄</div>
+    <h2 id="versionTitle">发现新版本</h2>
+    <p id="versionGateText">客户端版本校验失败，请更新版本后再进入游戏。</p>
+    <div class="version-version-row">
+      <span>当前客户端 <b id="versionGateMine">LSL_V0.3.5</b></span>
+      <span>服务器要求 <b id="versionGateNeed">—</b></span>
+    </div>
+    <button type="button" id="btnVersionReload" class="btn btn-primary btn-sm"><span class="btn-ico">↻</span> 刷新页面</button>
+    <p class="version-tip">如果刷新后仍无法进入，请向管理员获取最新客户端。</p>
+  </div>
+</div>
+
+    <!-- 子游戏屏幕由各自模块在首次进入时动态挂载到 #stage 下 -->
+  </div>
+</div>
+
+<!-- 核心脚本（按依赖顺序加载） -->
+<script src="js/core/namespace.js"></script>
+<script src="js/core/config.js"></script>
+<script src="js/core/sfx.js"></script>
+<script src="js/core/version.js"></script>
+<script src="js/core/api.js"></script>
+<script src="js/core/router.js"></script>
+<script src="js/core/auth.js"></script>
+<script src="js/core/presence.js"></script>
+<script src="js/core/leaderboard.js"></script>
+<script src="js/core/users.js"></script>
+<script src="js/core/pets.js"></script>
+<script src="js/core/titles.js"></script>
+<script src="js/core/lobby.js"></script>
+<!-- 子游戏客户端模块（新增子游戏时在 registry.js 之后追加自己的 script） -->
+<script src="js/core/battle_ui.js"></script>
+<script src="js/games/registry.js"></script>
+<script src="js/games/lol_ge.js"></script>
+<script src="js/games/market.js"></script>
+<script src="js/games/liushui_zhishang.js"></script>
+<script src="js/games/chat_runner_scene.js"></script>
+<script src="js/games/chat_runner_walls.js"></script>
+<script src="js/games/chat_runner_level.js"></script>
+<script src="js/games/chat_runner.js"></script>
+<!-- 启动入口 -->
+<script src="js/core/app.js"></script>
+</body>
+</html>
