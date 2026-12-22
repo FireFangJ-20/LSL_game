@@ -34,6 +34,7 @@ from ..skills import public_skill_catalog
 from ..titles import (
     TITLE_CE_JING_CHE_SI_JI,
     TITLE_LONG_CHANG_DA_SHU,
+    TITLE_UMEU_QUN_ZHU,
     TITLE_ZOU_CHU_CHU_ZU_WU,
     equipped_title_id,
     owned_title_ids,
@@ -701,7 +702,7 @@ STAGES = (
             "id": "xian_bei_guard", "name": "大专军士长", "emoji": "🍘",
             "element": "fire", "subtitle": "自称 UMEU 创始人之一",
             "description": "他把自己的名字写进了 UMEU 创始人一栏。旧档案室里，还留着改名之前的那一页。",
-            "stats": {"hp": 2100, "atk": 100, "def": 95, "spa": 90, "spd": 95, "spe": 95},
+            "stats": {"hp": 2600, "atk": 100, "def": 95, "spa": 90, "spd": 95, "spe": 95},
             "skills": (
                 {"id": "duo_quan", "name": "夺权", "emoji": "🔑", "type": "status",
                  "typeLabel": "属性技能", "ppInfinite": True,
@@ -847,15 +848,17 @@ STAGE_TITLE_REWARDS = {
     "stage_01": TITLE_ZOU_CHU_CHU_ZU_WU,
     "stage_02": TITLE_LONG_CHANG_DA_SHU,
     "stage_03": TITLE_CE_JING_CHE_SI_JI,
+    "stage_04": TITLE_UMEU_QUN_ZHU,
 }
 
 # 关卡通关积分奖励（每次获胜均发放）。战斗胜负完全由服务端状态机判定，
 # 因此直接入账，不经过 /api/score 的客户端上报反作弊额度校验
-# （小胖熊单局上限 12000 分，第二关 40000 分与第三关 100000 分奖励与其不冲突）。
+# （小胖熊单局上限 12000 分，第二关 40000 分、第三关 100000 分与第四关 150000 分奖励与其不冲突）。
 STAGE_CLEAR_POINTS = {
     "stage_01": 10000,
     "stage_02": 40000,
     "stage_03": 100000,
+    "stage_04": 150000,
 }
 
 # 未单独配置 choices 的关卡使用默认选择项（直接进入战斗 / 返回关卡选择）

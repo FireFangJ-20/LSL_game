@@ -11,6 +11,13 @@
     grass: { emoji: '🌿', label: '草系' },
     coco: { emoji: '🍫', label: '可可系' }
   };
+  var BOSS_ART = {
+    xian_bei_guard: 'boss-xian-bei',
+    leshan_ge: 'boss-leshan-ge',
+    zeng_yong: 'boss-zeng-yong',
+    zhou_chang_zhang: 'boss-zhou-chang-zhang',
+    lao_shi_fu_wo_ai_wo_jia: 'boss-wo-ai-wo-jia'
+  };
   var STAT_LABELS = {
     atk: '攻击', def: '防御', spa: '特攻', spd: '特防', spe: '速度'
   };
@@ -40,8 +47,8 @@
     opts = opts || {};
     var kind = opts.kind === 'boss' ? 'boss' : 'pet';
     var theme = themeOf(opts.element, kind);
-    var art = kind === 'boss' && opts.bossId === 'xian_bei_guard'
-      ? 'boss-xian-bei' : 'hero-' + theme;
+    var art = kind === 'boss' && BOSS_ART[opts.bossId]
+      ? BOSS_ART[opts.bossId] : 'hero-' + theme;
     var meta = ELEMENT_THEME[opts.element] || ELEMENT_THEME[theme] || { emoji: '❓', label: '' };
     var accent = opts.accent || meta.emoji || '✨';
     var name = opts.name || (kind === 'boss' ? 'BOSS' : '囧哥');
