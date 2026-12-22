@@ -213,6 +213,33 @@ class LolDropApiTests(unittest.TestCase):
     def set_time(self, moment):
         self.application.games.get("lol_ge")._now = lambda: moment
 
+    def test_runner_warehouse_score_and_drop_limits(self):
+        token = self.register("RunnerDrop")
+        game = self.application.games.get("chat_runner")
+        rng = SeqRng([0.1999, 0.95, 0.20])
+        self.addCleanup(setattr, game, "_rng", game._rng)
+        game._rng = rng
+        win = dict(gameId="chat_runner", success=True, points=1500, roundId="runner-good")
+        for invalid in (dict(success=False), dict(roundId=""), dict(points=1600), dict(points=0)):
+            status, _ = self.request("POST", "/api/score", {**win, **invalid}, token=token)
+            self.assertEqual(status, 400)
+        self.assertEqual(rng.index, 0)
+        status, data = self.request("POST", "/api/score", win, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["added"], 1500)
+        self.assertEqual(data["droppedPet"]["element"], "coco")
+        self.assertEqual(data["droppedPet"]["location"], "warehouse")
+        _, duplicate = self.request("POST", "/api/score", win, token=token)
+        self.assertTrue(duplicate["duplicate"])
+        self.assertIsNone(duplicate["droppedPet"])
+        self.assertEqual(rng.index, 2)
+        status, miss = self.request("POST", "/api/score", dict(win, roundId="runner-2", points=1380), token=token)
+        self.assertEqual(status, 200)
+        self.assertIsNone(miss["droppedPet"])
+        self.assertEqual(miss["user"]["totalPoints"], 2880)
+        _, pets = self.request("GET", "/api/pets", token=token)
+        self.assertEqual(pets["warehouseCount"], 1)
+
     def test_successful_completion_drop_persists_and_deduplicates(self):
         token = self.register("DropApiA")
         status, data = self.request("GET", "/api/pets", token=token)

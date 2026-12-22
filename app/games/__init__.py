@@ -10,7 +10,7 @@ from .base import BaseGame, PlaceholderGame
 from .liushui_zhishang import LiuShuiZhiShangGame
 from .lol_ge import LOLGeGame
 from .market import MarketGame
-from .slot4 import Slot4Game
+from .chat_runner import ChatRunnerGame
 
 REQUIRED_META_FIELDS = (
     "order", "name", "tag", "emoji", "description", "chips",
@@ -59,11 +59,11 @@ def build_game_registry(storage, anti_cheat=None):
     registry.register(LOLGeGame())
     registry.register(MarketGame(storage, anti_cheat=anti_cheat))
     registry.register(LiuShuiZhiShangGame(storage))
-    registry.register(Slot4Game())
+    registry.register(ChatRunnerGame())
     return registry
 
 
 __all__ = [
     "BaseGame", "PlaceholderGame", "GameRegistry", "build_game_registry",
-    "LOLGeGame", "MarketGame", "LiuShuiZhiShangGame", "Slot4Game",
+    "LOLGeGame", "MarketGame", "LiuShuiZhiShangGame", "ChatRunnerGame",
 ]

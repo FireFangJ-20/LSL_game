@@ -1,6 +1,6 @@
 # 流水啦！LSL_V0.3.4 —— 模块化联网游戏大厅
 
-LSL_V0.3.4 是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、称号系统（装配与展示）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 4 个子游戏席位（已上线 **LOL哥真胆大**、**八圣农贸市场大战**、**流水之殇**，另有 1 个预留席位）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
+LSL_V0.3.4 是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、称号系统（装配与展示）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 4 个子游戏席位（**LOL哥真胆大**、**八圣农贸市场大战**、**流水之殇**、**灵跑**）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
 
 > 协作开发请先阅读 **[docs/开发指南.md](docs/开发指南.md)**：其中写明了模块边界、HTTP 接口规范、新增接口/新增子游戏的完整步骤与客户端模块契约。
 
@@ -32,14 +32,14 @@ game/
 │       ├── market.py         八圣农贸市场大战元数据与接口
 │       ├── liushui_zhishang.py  流水之殇关卡目录、背景对话与接口
 │       ├── liushui_zhishang_battle.py  流水之殇 BOSS 战斗规则（支持单/多 BOSS）
-│       └── slot4.py          预留席位 4（coming_soon）
+│       └── chat_runner.py    灵跑（单人跑酷）
 ├── client/                   客户端（静态资源）
 │   ├── LSL_V0.3.4.html       客户端外壳（核心屏幕骨架 + 资源引用）
 │   ├── audio/                seer.mp3（战斗背景音乐）
-│   ├── css/                  base / auth / lobby / users / pets / titles / lol_ge / market / liushui_zhishang / battle_ui
+│   ├── css/                  base / auth / lobby / users / pets / titles / lol_ge / market / liushui_zhishang / battle_ui / chat_runner
 │   └── js/
 │       ├── core/             核心模块：namespace/config/sfx/version/api/router/auth/presence/leaderboard/users/pets/titles/lobby/battle_ui/app
-│       └── games/            子游戏模块：registry.js、lol_ge.js、market.js、liushui_zhishang.js
+│       └── games/            子游戏模块：registry.js、lol_ge.js、market.js、liushui_zhishang.js、chat_runner_scene.js、chat_runner_walls.js、chat_runner_level.js、chat_runner.js
 ├── tests/                    单元测试与接口集成测试（标准库 unittest）
 ├── docs/开发指南.md          模块与接口开发指南
 ├── admin.json                用户数据（/root/game 为真实数据；/root/LiuShuiLa 仅为虚构测试用户；不提交 Git）
@@ -102,7 +102,7 @@ python3 -m unittest discover -s tests -v
 - **登录 / 创建用户 / 修改密码 / 退出登录**：登录状态自动保持；退出登录会使当前登录凭证失效。
 - **用户名不能重复**：注册时在数据锁内检查，忽略大小写并去掉首尾空白（例如已有 `Alice`，则 `alice`、` ALICE ` 都不能再注册）。
 - **密码明文保存**：按需求直接存放在 `admin.json` 的 `password` 字段；请提醒玩家不要使用真实常用密码。
-- **累计积分**：`LOL哥真胆大` 每局结算得分、`八圣农贸市场大战` 胜者 10000 积分都会累加到 `totalPoints`。
+- **累计积分**：`LOL哥真胆大` 每局结算得分、`八圣农贸市场大战` 胜者 10000 积分都会累加到 `totalPoints`。《灵跑》正式通关同样计入累计积分。
 
 ### admin.json 格式
 
@@ -214,7 +214,7 @@ python3 -m unittest discover -s tests -v
 1. **LOL哥真胆大**：原版深夜潜行玩法，`Q` 喘气、`W` 抽纸、`E` 关耳机，坚持 60 秒到天亮；每局得分计入累计积分。**成功通关有 20% 概率掉落一只囧哥并直接进入隆昌厂房，每天 23:00-23:30 限时提升至 80%**（水系 30%、火系 30%、草系 30%、可可系 10%）。
 2. **八圣农贸市场大战**：在线 1V1 回合制对战（规则见下）。
 3. **流水之殇**：类似赛尔号 SPT BOSS 挑战的关卡制玩法，按顺序包含 8 个关卡；进入后先看背景对话，再选择是否进入战斗（前四关已开放战斗，见下）。
-4. **新游戏席位**：预留席位，暂不可进入。
+4. **[灵跑](docs/第四槽-灵跑-MVP制作方案.md)** 第一关「中午一起吃吗？」。从第四槽进入选关页，选择第一关，点“打个招呼”开跑，穿过整面绿色光屏，发出“诶对了”或“hello”。右上角可单独练习 20 秒。兴趣达到 45 时触发一次“流水啦！”，7.2 秒内涌来 18 排光屏，3.2 秒内发 4 个白色碎句就合成板砖。兴趣满且厌烦未满时通关，厌烦满则失败。每面普通墙发一条消息。兴趣越高，墙来得越快，兴趣到 88 时最快每秒一面。让整个身位穿过同一个绿屏。平跑占中下，跳跃占上中，滑铲只占下。电脑用 WASD 或方向键，手机左右滑换道、上滑跳跃、下滑滑铲，支持横屏和竖屏。Esc 暂停或继续。通关可在公司食堂发现“拼豆”，按账号保存在当前浏览器中。通关获得 1000 + 5 ×（100 − 厌烦）积分，全天 20% 概率掉落囧哥（水、火、草各 30%，可可 10%）。练习和失败无奖励。
 
 大厅还包含：
 
@@ -363,7 +363,7 @@ python3 -m unittest discover -s tests -v
 | GET | `/api/titles` | 是 | 称号目录与获取/装配状态：`titles`（含 `obtained`/`equipped`）、`unlockedTitles`、`equippedTitle`、`equippedTitleInfo`、`obtainedCount`、`total`、`user` |
 | POST | `/api/titles/equip` | 是 | `{"titleId": "liu_shui_la"}`：装配已获得的称号；未获得返回 409 `TITLE_NOT_OWNED` |
 | POST | `/api/titles/unequip` | 是 | `{}`：卸下当前称号 |
-| POST | `/api/score` | 是 | `points`, `roundId`, 可选 `gameId`/`success`：累加 LOL哥真胆大 得分（同一 `roundId` 只计一次）；`success: true` 时按规则判定囧哥掉落并在响应返回 `droppedPet` 与 `unlockedTitles`。服务器本地反外挂模块可能对异常上报返回 400 `SCORE_TOO_HIGH` 或 429 `SCORE_RATE_LIMITED` |
+| POST | `/api/score` | 是 | `points`, `roundId`, 可选 `gameId`/`success`：累加 LOL哥真胆大 或灵跑得分（同一 `roundId` 只计一次）；`success: true` 时按规则判定囧哥掉落并在响应返回 `droppedPet` 与 `unlockedTitles`。服务器本地反外挂模块可能对异常上报返回 400 `SCORE_TOO_HIGH` 或 429 `SCORE_RATE_LIMITED` |
 | GET | `/api/leaderboard` | 是 | 积分排行榜：`[{rank, username, title}]`，不含积分；`title` 为已装配称号公开信息或 `null` |
 | GET | `/api/market/leaderboard` | 是 | 农贸市场排行榜：`[{rank, username, wins, games, winRate, title}]` |
 | GET | `/api/games` | 是 | 大厅 4 个子游戏卡片的元数据列表 |
