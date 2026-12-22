@@ -535,6 +535,11 @@ class LiuShuiZhiShangBattle:
                     new_pet = self.active_pet
                     if (skill_id in new_pet["skills"]
                             and new_pet["pp"].get(skill_id, 0) > 0):
+                        # 先记录 BOSS 强制换宠帧，再结算新登场囧哥的后续行动帧
+                        self._record_timeline(
+                            "boss", "skill", boss_skill, boss_skill_name,
+                            {"target": "player", "forcedSwitch": True}
+                        )
                         # 新登场的囧哥携带同一技能：本回合直接用它完成玩家选择的行动
                         new_pet["pp"][skill_id] -= 1
                         self._apply_player_action(new_pet, skill_id)
@@ -542,10 +547,6 @@ class LiuShuiZhiShangBattle:
                             self._handle_boss_defeated()
                         if new_pet["hp"] <= 0 and not self.finished:
                             self._handle_active_faint()
-                        self._record_timeline(
-                            "boss", "skill", boss_skill, boss_skill_name,
-                            {"target": "player", "forcedSwitch": True}
-                        )
                         self._record_timeline("player", "skill", skill_id, player_skill_name,
                                               {"target": "boss"})
                         before = self._hp_signature()
@@ -621,7 +622,7 @@ class LiuShuiZhiShangBattle:
         self.round += 1
         old_name = self.active_pet["name"]
         if boss_skill == BOSS_SKILL_SHANG_KE_SHUA_QI:
-            # 必定先手：先强制随机切换，再结算玩家主动切换（消耗本回合）
+            # 必定先手：先记录强制换宠帧，再结算玩家主动切换（消耗本回合）
             switched = self._apply_boss_skill(boss_skill, self.active_pet)
             self._record_timeline(
                 "boss", "skill", boss_skill, boss_skill_name,

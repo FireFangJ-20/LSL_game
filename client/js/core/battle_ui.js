@@ -92,6 +92,12 @@
     return provided || root.querySelector('.btl-float-layer');
   }
 
+  function rosterHp(sideCap, key) {
+    if (!sideCap || !sideCap.roster || !key) return null;
+    if (!Object.prototype.hasOwnProperty.call(sideCap.roster, key)) return null;
+    return Number(sideCap.roster[key]);
+  }
+
   function pointOf(root, el, ratioY) {
     if (!root || !el) return null;
     var rr = root.getBoundingClientRect();
@@ -241,28 +247,35 @@
 
       if (options.onFrameStart) options.onFrameStart(frame, side);
 
-      // 1) 行动方前置动画
+      // 1) 行动方前置动画（特殊攻击等弹道命中后再进行状态更迭）
+      var tailWait = isSystem ? 400 : 430;
       if (!isSystem) {
         if (action === 'switch') {
           await w(120);
+          tailWait = 430;
         } else if (action === 'skip') {
           await w(220);
+          tailWait = 430;
         } else if (action === 'mimic') {
           addFxClass(actorSprite, 'anim-mimic', 620 / speed);
           await w(280);
           launchProjectile(root, layer, actorFigure, targetFigure, '#c39bff');
-          await w(220);
+          await w(300);
+          tailWait = 140;
         } else if (skillType === 'physical') {
           addFxClass(actorSprite, 'anim-lunge-' + side, 600 / speed);
-          await w(280);
+          await w(300);
+          tailWait = 300;
         } else if (skillType === 'special') {
           addFxClass(actorSprite, 'anim-cast', 560 / speed);
           await w(170);
           launchProjectile(root, layer, actorFigure, targetFigure, options.projectileColor || '#7de6ff');
           await w(300);
+          tailWait = 130;
         } else {
           addFxClass(actorSprite, 'anim-cast', 560 / speed);
           await w(230);
+          tailWait = 330;
         }
       }
 
@@ -276,7 +289,7 @@
 
       // 4) 前后状态差异动画（受击 / 回血 / 能力变化 / 换宠 / 倒下）
       var after = options.capture ? options.capture() : null;
-      if (!isSystem && targetSprite) {
+      if (!isSystem && targetSprite && action !== 'switch' && action !== 'skip') {
         ringAt(root, layer, targetFigure);
       }
       if (before && after) {
@@ -288,6 +301,16 @@
           if (!fig || !spr) return;
           var hpBefore = Number(b.hp) || 0;
           var hpAfter = Number(a.hp) || 0;
+          var keyChanged = !!(a.petKey && b.petKey && a.petKey !== b.petKey);
+          if (keyChanged) {
+            // 换宠 / 换 BOSS：旧角色可能倒下并由新角色满血接替，不能误判为回血
+            var oldAfterHp = rosterHp(a, b.petKey);
+            if (oldAfterHp != null && oldAfterHp <= 0) {
+              floatText(root, layer, fig, '击倒！', 'faint');
+            }
+            addFxClass(spr, 'anim-switch-in', 580 / speed);
+            return;
+          }
           if (hpAfter < hpBefore) {
             addFxClass(spr, 'anim-hit', 500 / speed);
             floatText(root, layer, fig, '-' + (hpBefore - hpAfter), 'dmg');
@@ -313,16 +336,14 @@
               STAT_LABELS[item.key] + (item.diff > 0 ? ' +' : ' ') + item.diff,
               hasUp ? 'buff' : 'debuff');
           }
-          // 换宠 / 倒下
+          // 倒下
           if (hpAfter <= 0 && hpBefore > 0) {
             addFxClass(spr, 'anim-faint', 700 / speed);
-          } else if (a.petKey && b.petKey && a.petKey !== b.petKey) {
-            addFxClass(spr, 'anim-switch-in', 580 / speed);
           }
         });
       }
 
-      await w(isSystem ? 400 : 430);
+      await w(tailWait);
       if (options.onFrameEnd) options.onFrameEnd(frame, side);
     }
   }

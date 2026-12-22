@@ -196,6 +196,7 @@
 .btl-float.heal{color:#8df3b1;}
 .btl-float.buff{color:#9be9ff;font-size:19px;}
 .btl-float.debuff{color:#cdb7ff;font-size:19px;}
+.btl-float.faint{color:#ffb0c2;font-size:23px;letter-spacing:1px;}
 .btl-projectile{position:absolute;z-index:16;width:26px;height:26px;border-radius:50%;pointer-events:none;background:radial-gradient(circle at 38% 35%,#fff,var(--p-color,#7de6ff) 42%,rgba(70,150,255,.15) 72%);box-shadow:0 0 18px var(--p-color,#7de6ff),0 0 36px var(--p-glow,rgba(90,200,255,.5));will-change:transform;}
 .btl-hit-ring{position:absolute;z-index:15;width:90px;height:90px;border-radius:50%;pointer-events:none;border:2px solid rgba(255,220,150,.8);box-shadow:0 0 22px rgba(255,180,90,.55);animation:btlRing .48s ease-out forwards;}
 
