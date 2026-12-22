@@ -33,6 +33,7 @@ from app.titles import (
     TITLE_LONG_CHANG_DA_SHU,
     TITLE_ORDER,
     TITLE_TONG_LING_KUAI_PAO,
+    TITLE_UMEU_QUN_ZHU,
     TITLE_ZOU_CHU_CHU_ZU_WU,
     equipped_title_id,
     public_title_for_user,
@@ -62,6 +63,7 @@ class TitleModelStorageTests(unittest.TestCase):
                 TITLE_ZOU_CHU_CHU_ZU_WU,
                 TITLE_LONG_CHANG_DA_SHU,
                 TITLE_CE_JING_CHE_SI_JI,
+                TITLE_UMEU_QUN_ZHU,
                 TITLE_KE_KE_XI_LI_DE_JIONG,
                 TITLE_TONG_LING_KUAI_PAO,
             ),
@@ -78,6 +80,8 @@ class TitleModelStorageTests(unittest.TestCase):
         self.assertEqual(by_id[TITLE_LONG_CHANG_DA_SHU]["description"], "通关流水之殇第二关「新厂房之战」即可获得")
         self.assertEqual(by_id[TITLE_CE_JING_CHE_SI_JI]["name"], "测井车司机")
         self.assertEqual(by_id[TITLE_CE_JING_CHE_SI_JI]["description"], "通关流水之殇第三关「测井之道」即可获得")
+        self.assertEqual(by_id[TITLE_UMEU_QUN_ZHU]["name"], "UMEU群主")
+        self.assertEqual(by_id[TITLE_UMEU_QUN_ZHU]["description"], "通关流水之殇第四关「仙贝的试炼」即可获得")
         self.assertEqual(by_id[TITLE_KE_KE_XI_LI_DE_JIONG]["name"], "可可吸李的囧")
         self.assertEqual(by_id[TITLE_KE_KE_XI_LI_DE_JIONG]["description"], "得到一只可可系的囧哥即可获得")
         self.assertEqual(by_id[TITLE_TONG_LING_KUAI_PAO]["name"], "统领快跑")
@@ -277,7 +281,7 @@ class TitleApiTests(unittest.TestCase):
         status, data = self.request("GET", "/api/titles", token=token)
         self.assertEqual(status, 200, data)
         self.assertEqual(data["obtainedCount"], 0)
-        self.assertEqual(data["total"], 7)
+        self.assertEqual(data["total"], 8)
         self.assertEqual(data["equippedTitle"], "")
         self.assertIsNone(data["equippedTitleInfo"])
         self.assertEqual(data["unlockedTitles"], [])
@@ -288,6 +292,7 @@ class TitleApiTests(unittest.TestCase):
             TITLE_ZOU_CHU_CHU_ZU_WU,
             TITLE_LONG_CHANG_DA_SHU,
             TITLE_CE_JING_CHE_SI_JI,
+            TITLE_UMEU_QUN_ZHU,
             TITLE_KE_KE_XI_LI_DE_JIONG,
             TITLE_TONG_LING_KUAI_PAO,
         })

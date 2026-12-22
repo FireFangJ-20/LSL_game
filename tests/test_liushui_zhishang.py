@@ -53,6 +53,7 @@ from app.storage import AdminStore
 from app.titles import (
     TITLE_CE_JING_CHE_SI_JI,
     TITLE_LONG_CHANG_DA_SHU,
+    TITLE_UMEU_QUN_ZHU,
     TITLE_ZOU_CHU_CHU_ZU_WU,
 )
 
@@ -1554,6 +1555,8 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         self.set_cleared(name, previous)
         status, data = self.request("POST", path + "start", {"stageId": "stage_04"}, token=token)
         self.assertEqual(status, 200, data)
+        self.assertEqual(data["battle"]["boss"]["maxHp"], 2600)
+        self.assertEqual(data["battle"]["boss"]["hp"], 2600)
         skills = {skill["id"] for skill in STAGES[3]["bosses"][0]["skills"]}
         for turn in range(60):
             battle = data["battle"]
@@ -1575,8 +1578,13 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
             self.assertEqual(status, 200, data)
         self.assertEqual(data["battle"]["winner"], "player")
         self.assertTrue(data["stageCleared"])
-        self.assertFalse(data["unlockedTitles"])
-        self.assertEqual(data["pointsReward"], 0)
+        self.assertEqual([title["id"] for title in data["unlockedTitles"]],
+                         [TITLE_UMEU_QUN_ZHU])
+        self.assertEqual(data["unlockedTitles"][0]["name"], "UMEU群主")
+        self.assertIn("UMEU群主", data["message"])
+        self.assertEqual(data["pointsReward"], 150000)
+        self.assertIn("150000 积分", data["message"])
+        self.assertEqual(data["user"]["totalPoints"], 150000)
         _, data = self.request("GET", "/api/liushui_zhishang/stages", token=token)
         self.assertTrue(data["stages"][3]["cleared"])
         self.assertTrue(data["stages"][4]["unlocked"])
