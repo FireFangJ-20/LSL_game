@@ -575,6 +575,14 @@ STAGE_TITLE_REWARDS = {
     "stage_02": TITLE_LONG_CHANG_DA_SHU,
 }
 
+# 关卡通关积分奖励（每次获胜均发放）。战斗胜负完全由服务端状态机判定，
+# 因此直接入账，不经过 /api/score 的客户端上报反作弊额度校验
+# （小胖熊单局上限 12000 分，第二关 40000 分奖励与其不冲突）。
+STAGE_CLEAR_POINTS = {
+    "stage_01": 10000,
+    "stage_02": 40000,
+}
+
 # 未单独配置 choices 的关卡使用默认选择项（直接进入战斗 / 返回关卡选择）
 DEFAULT_CHOICES = {
     "enter": {
@@ -955,6 +963,8 @@ class LiuShuiZhiShangGame(BaseGame):
         stage_cleared = False
         unlocked_titles = []
         cleared = []
+        points_reward = 0
+        user_data = None
         if finished:
             if self.storage is not None:
                 with self.storage.lock:
@@ -965,9 +975,13 @@ class LiuShuiZhiShangGame(BaseGame):
                         title_id = STAGE_TITLE_REWARDS.get(stage_id)
                         if title_id and unlock_title(user, title_id):
                             unlocked_titles.append(public_title(title_id))
+                        points_reward = int(STAGE_CLEAR_POINTS.get(stage_id, 0))
+                        if points_reward > 0:
+                            user["totalPoints"] = int(user.get("totalPoints", 0)) + points_reward
                         self.storage.save(db)
                         stage_cleared = True
                     cleared = cleared_stage_ids(user)
+                    user_data = self.storage.public_user(user)
             else:
                 cleared = []
         else:
@@ -976,12 +990,15 @@ class LiuShuiZhiShangGame(BaseGame):
                     db = self.storage.load()
                     user = self._require_user(db, ctx.username)
                     cleared = cleared_stage_ids(user)
+                    user_data = self.storage.public_user(user)
 
         now = time.time()
         message = ""
         if finished:
             if winner == "player":
                 message = "挑战成功！已通关「{}」".format(stage["name"] if stage else stage_id)
+                if points_reward > 0:
+                    message += "，获得 {} 积分".format(points_reward)
                 if unlocked_titles:
                     message += "，获得称号【{}】".format(unlocked_titles[0]["name"])
             else:
@@ -992,7 +1009,9 @@ class LiuShuiZhiShangGame(BaseGame):
             skillCatalog=public_skill_catalog(),
             stageCleared=stage_cleared,
             clearedStages=cleared,
+            pointsReward=points_reward,
             unlockedTitles=unlocked_titles,
             progress=progress_payload(cleared),
+            user=user_data,
             message=message,
         )

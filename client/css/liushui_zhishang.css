@@ -225,6 +225,7 @@
 .lszs-result-chip.cleared{color:#8df3b1;background:rgba(125,240,168,.14);border:1px solid rgba(125,240,168,.4);}
 .lszs-result-chip.title{color:#ffe7b8;background:linear-gradient(135deg,rgba(255,224,140,.2),rgba(255,150,90,.12));border:1px solid rgba(255,214,120,.5);}
 .lszs-result-chip.unlock{color:#c7f4ff;background:rgba(111,227,255,.13);border:1px solid rgba(111,227,255,.4);}
+.lszs-result-chip.points{color:#ffe08c;background:rgba(255,200,90,.14);border:1px solid rgba(255,200,90,.44);}
 .lszs-result-dialogues{margin-top:10px;display:flex;flex-direction:column;gap:5px;text-align:left;}
 .lszs-result-line{display:flex;align-items:flex-start;gap:8px;padding:6px 10px;border-radius:11px;background:rgba(255,255,255,.035);border:1px solid rgba(160,190,255,.12);font-size:12px;line-height:1.45;font-weight:700;color:#c7d1ee;}
 .lszs-result-line b{flex:none;color:#e8e2ff;font-weight:900;white-space:nowrap;}

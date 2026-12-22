@@ -854,6 +854,9 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
             "unlockedStages": ["stage_01", "stage_02"],
         })
         self.assertIn("走出出租屋", final["message"])
+        self.assertEqual(final["pointsReward"], 10000)
+        self.assertEqual(final["user"]["totalPoints"], 10000)
+        self.assertIn("10000 积分", final["message"])
 
         # 战斗结束后同一会话不能继续行动
         status, data = self.request("POST", "/api/liushui_zhishang/battle/action", {
@@ -887,6 +890,7 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         user = next(u for u in saved["users"] if u["username"] == "LiushuiClear")
         self.assertEqual(user["liushuiClearedStages"], ["stage_01"])
         self.assertIn(TITLE_ZOU_CHU_CHU_ZU_WU, user["unlockedTitles"])
+        self.assertEqual(user["totalPoints"], 10000)
 
         # 重复通关第一关不再重复发放称号
         status, data = self.request("POST", "/api/liushui_zhishang/battle/start", {
@@ -911,6 +915,9 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         self.assertTrue(replay["stageCleared"])
         self.assertEqual(replay["unlockedTitles"], [])
         self.assertEqual(replay["progress"]["clearedStages"], ["stage_01"])
+        # 重复通关仍发放积分奖励，但不再重复发放称号
+        self.assertEqual(replay["pointsReward"], 10000)
+        self.assertEqual(replay["user"]["totalPoints"], 20000)
 
     def test_clear_stage_two_unlocks_next_stage_and_awards_title(self):
         token = self.register("LiushuiStage2")
@@ -972,6 +979,9 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
                          [TITLE_LONG_CHANG_DA_SHU])
         self.assertEqual(final["unlockedTitles"][0]["name"], "隆昌大叔")
         self.assertIn("隆昌大叔", final["message"])
+        self.assertEqual(final["pointsReward"], 40000)
+        self.assertEqual(final["user"]["totalPoints"], 40000)
+        self.assertIn("40000 积分", final["message"])
         self.assertEqual(final["progress"], {
             "clearedStages": ["stage_01", "stage_02"],
             "unlockedStages": ["stage_01", "stage_02", "stage_03"],
@@ -1008,6 +1018,8 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         self.assertEqual(final["battle"]["winner"], "boss")
         self.assertFalse(final["stageCleared"])
         self.assertEqual(final["unlockedTitles"], [])
+        self.assertEqual(final["pointsReward"], 0)
+        self.assertEqual(final["user"]["totalPoints"], 0)
         self.assertEqual(final["progress"]["clearedStages"], [])
         self.assertEqual(final["progress"]["unlockedStages"], ["stage_01"])
         status, data = self.request("GET", "/api/liushui_zhishang/stages", token=token)
