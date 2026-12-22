@@ -604,9 +604,7 @@ def register_pet_routes(router, storage):
             pet["equippedSkills"] = effective_equipped_skills(pet)
             normalize_pet(pet)
             sync_pet_titles(user)
-            assembled_id = effective_assembled_id(user)
-            if pet.get("id") == assembled_id:
-                storage.save(db)
+            storage.save(db)
             payload = detail_payload(
                 storage, user, pet,
                 message="学习成功！这只囧哥已学会【{}】".format(definition["name"]),
@@ -649,9 +647,7 @@ def register_pet_routes(router, storage):
             pet["equippedSkills"] = normalized
             normalize_pet(pet)
             sync_pet_titles(user)
-            assembled_id = effective_assembled_id(user)
-            if pet.get("id") == assembled_id:
-                storage.save(db)
+            storage.save(db)
             payload = detail_payload(storage, user, pet, message="这只囧哥的携带技能已更新")
         return ok(**payload)
 

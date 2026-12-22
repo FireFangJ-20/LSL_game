@@ -705,6 +705,51 @@ class PetApiTests(unittest.TestCase):
         self.assertEqual(saved_fire["equippedSkills"], list(DEFAULT_EQUIPPED_SKILLS))
         _ = grass
 
+    def test_non_assembled_pet_learn_and_equip_are_persisted(self):
+        token = self.register("PetSkillPersist")
+        self.set_points("PetSkillPersist", 40000)
+        status, data = self.request("GET", "/api/pets", token=token)
+        water, fire, grass = [p["id"] for p in data["backpack"]]
+
+        # 对非首发（未装配）的火系囧哥学习技能，必须保存到 admin.json
+        status, data = self.request("POST", "/api/pets/learn", {
+            "petId": fire, "skillId": "tu_ran_hao_qi",
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["user"]["totalPoints"], 20000)
+        self.assertEqual(data["pet"]["learnedSkills"], list(DEFAULT_EQUIPPED_SKILLS) + ["tu_ran_hao_qi"])
+
+        # 重新读取详情仍能看到已学习技能与扣除后的积分
+        status, data = self.request("GET", "/api/pets/detail?petId=" + fire, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["pet"]["learnedSkills"], list(DEFAULT_EQUIPPED_SKILLS) + ["tu_ran_hao_qi"])
+        self.assertEqual(data["user"]["totalPoints"], 20000)
+
+        # 对非首发囧哥调整携带技能，也必须持久化
+        status, data = self.request("POST", "/api/pets/equip", {
+            "petId": fire, "skills": ["ai_dui_le", "po_jie", "pao_bu", "tu_ran_hao_qi"],
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        status, data = self.request("GET", "/api/pets/detail?petId=" + fire, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["pet"]["equippedSkills"],
+                         ["ai_dui_le", "po_jie", "pao_bu", "tu_ran_hao_qi"])
+
+        # 同时验证仍然只影响该只囧哥，其他囧哥未变化
+        status, data = self.request("GET", "/api/pets/detail?petId=" + water, token=token)
+        self.assertEqual(data["pet"]["learnedSkills"], list(DEFAULT_EQUIPPED_SKILLS))
+        status, data = self.request("GET", "/api/pets/detail?petId=" + grass, token=token)
+        self.assertEqual(data["pet"]["learnedSkills"], list(DEFAULT_EQUIPPED_SKILLS))
+
+        with open(self.admin_file, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        user = next(u for u in saved["users"] if u["username"] == "PetSkillPersist")
+        saved_fire = next(p for p in user["pets"] if p["id"] == fire)
+        self.assertEqual(saved_fire["learnedSkills"], list(DEFAULT_EQUIPPED_SKILLS) + ["tu_ran_hao_qi"])
+        self.assertEqual(saved_fire["equippedSkills"],
+                         ["ai_dui_le", "po_jie", "pao_bu", "tu_ran_hao_qi"])
+        self.assertEqual(user["totalPoints"], 20000)
+
     def test_market_battle_elements_switch_and_passive_switch(self):
         tok_a = self.register("PetBattleA")
         tok_b = self.register("PetBattleB")
