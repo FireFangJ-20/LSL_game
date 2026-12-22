@@ -1,0 +1,998 @@
+"""子游戏：流水之殇（类似赛尔号 SPT BOSS 挑战的关卡制玩法）。
+
+当前版本流程：
+  1. 进入游戏后展示 8 个按顺序排列的关卡；关卡依次解锁（通关上一关才能查看下一关）；
+  2. 目前前两关「突破出租屋」「新厂房之战」已开发战斗，后续关卡点开只显示「敬请期待」；
+  3. 第一关：BOSS 战（乐山哥）→ 通关获得称号「走出出租屋」；
+     第二关：双 BOSS 连战（曾勇 → 周厂长）→ 通关获得称号「隆昌大叔」；
+  4. 通关进度保存在用户数据的 ``liushuiClearedStages`` 字段中。
+
+关卡与背景对话集中在 STAGES 中维护；后续调整关卡名、剧情或新增关卡只需修改这里。
+接口列表（全部需要登录 + 版本校验）：
+  GET  /api/liushui_zhishang/stages             按顺序返回全部关卡摘要与解锁/通关进度
+  GET  /api/liushui_zhishang/stage?stageId=...  返回单个关卡详情（需已解锁）
+  POST /api/liushui_zhishang/battle/start       {"stageId": "..."} 开始已开放关卡的第一场战斗
+  POST /api/liushui_zhishang/battle/action      玩家释放技能或切换囧哥，推进一回合
+"""
+
+import random
+import threading
+import time
+
+from ..config import VERSION
+from ..errors import ApiError
+from ..pets import (
+    backpack_battle_pets,
+    element_emoji,
+    element_label,
+    ensure_pets,
+)
+from ..responses import ok
+from ..skills import public_skill_catalog
+from ..titles import (
+    TITLE_LONG_CHANG_DA_SHU,
+    TITLE_ZOU_CHU_CHU_ZU_WU,
+    public_title,
+    unlock_title,
+)
+from .base import BaseGame
+from .liushui_zhishang_battle import LiuShuiZhiShangBattle
+
+GAME_ID = "liushui_zhishang"
+
+STAGES = (
+    {
+        "id": "stage_01",
+        "order": 1,
+        "name": "突破出租屋",
+        "subtitle": "去找失联的火锅集",
+        "emoji": "🏠",
+        "difficulty": 1,
+        "implemented": True,
+        "description": "火锅集失联多年，囧哥决定去找他，却被合租室友乐山哥堵在出租屋门口。",
+        "bosses": (
+            {
+                "id": "leshan_ge",
+                "name": "乐山哥",
+                "emoji": "🛡️",
+                "element": "water",
+                "subtitle": "出租屋的拦路室友",
+                "description": "把守着出租屋大门的合租室友，嘴上不饶人，却也有自己的软肋。",
+                # 第一关平衡推演结论：4 只 1 级初始技能非克制系囧哥可勉强通关
+                "stats": {
+                    "hp": 1800,
+                    "atk": 90,
+                    "def": 90,
+                    "spa": 90,
+                    "spd": 90,
+                    "spe": 90,
+                },
+                "skills": (
+                    {
+                        "id": "zhen_ting_ji_ta_yin",
+                        "name": "侦听吉他音",
+                        "emoji": "🎸",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "减少对方防御等级 -1",
+                        "effect": {
+                            "kind": "stat_stage_change",
+                            "target": "opponent",
+                            "stat": "def",
+                            "delta": -1,
+                        },
+                    },
+                    {
+                        "id": "tiao_zheng_liu_shui_xian",
+                        "name": "调整流水线",
+                        "emoji": "⚙️",
+                        "type": "physical",
+                        "typeLabel": "普通攻击",
+                        "power": 1.6,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "普通攻击",
+                        "effect": {"kind": "attack"},
+                    },
+                    {
+                        "id": "xiu_jia",
+                        "name": "休假",
+                        "emoji": "🏖️",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "使对方攻击技能伤害减半",
+                        "effect": {
+                            "kind": "damage_halved",
+                            "target": "opponent",
+                            "scope": "attack_skills",
+                            "multiplier": 0.5,
+                            "turns": 2,
+                        },
+                    },
+                ),
+            },
+        ),
+        "background": (
+            "火锅集已经多年没回消息了。囧哥从最初的只看着，到疯狂刷新聊天界面，"
+            "最后盯着那个头像，做了一个决定：去找他。\n"
+            "然而，出租屋的大门，被合租室友乐山哥堵得严严实实。"
+        ),
+        "dialogues": (
+            {"speaker": "乐山哥", "emoji": "🛡️", "role": "boss",
+             "text": "站住。去哪儿？"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "……让开，乐山哥。火锅集失联了，我得去找他。"},
+            {"speaker": "乐山哥", "emoji": "🛡️", "role": "boss",
+             "text": "失联？我失联三年都没人找我。多大点事。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "他连消息都不回了。这不是他。"},
+            {"speaker": "乐山哥", "emoji": "🛡️", "role": "boss",
+             "text": "（沉默两秒）……那确实不太对。"},
+            {"speaker": "乐山哥", "emoji": "🛡️", "role": "boss",
+             "text": "但你出去也没用。外面现在乱得很，你这身板，出门就是送经验。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "你到底让不让？"},
+            {"speaker": "乐山哥", "emoji": "🛡️", "role": "boss",
+             "text": "不让。"},
+        ),
+        "choices": {
+            "enter": {
+                "label": "A. 「那对不起了。」（进入战斗）",
+                "next": "battle",
+                "dialogues": (
+                    {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                     "text": "那对不起了。"},
+                    {"speaker": "乐山哥", "emoji": "🛡️", "role": "boss",
+                     "text": "哟？想动手？我住了这么多年，还怕你个……等等，你真上啊？！"},
+                ),
+            },
+            "decline": {
+                "label": "B. 「行，我听你的，不走了。」（不进入战斗）",
+                "next": "return",
+                "dialogues": (
+                    {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                     "text": "……行，我听你的，不走了。"},
+                    {"speaker": "乐山哥", "emoji": "🛡️", "role": "boss",
+                     "text": "（愣了一下）这就对了嘛。"},
+                ),
+            },
+        },
+        "battleDialogues": {
+            "win": (
+                {"speaker": "乐山哥", "emoji": "🛡️", "role": "boss",
+                 "text": "囧哥...好厉害..."},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "少废话，让开！"},
+            ),
+            "lose": (
+                {"speaker": "乐山哥", "emoji": "🛡️", "role": "boss",
+                 "text": "垃圾，你只能看着！"},
+            ),
+        },
+    },
+    {
+        "id": "stage_02",
+        "order": 2,
+        "name": "新厂房之战",
+        "subtitle": "轰鸣流水线间的较量",
+        "emoji": "🏭",
+        "difficulty": 2,
+        "implemented": True,
+        "description": "深入刚落成的新厂房，在轰鸣的流水线间迎战曾勇与周厂长。",
+        "background": (
+            "囧哥走出出租屋。楼下街道的尽头，是一个老县城。可偏偏有一处不太一样——"
+            "新厂房，铁门崭新，灯火通明，门口还挂着“闲人免进”的牌子。\n"
+            "而厂房的窗户里，囧哥瞥见一个熟悉的侧影。"
+        ),
+        "dialogues": (
+            {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+             "text": "囧哥刚走到门卫室，一双手就从后面搭上了他的肩膀。"},
+            {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+             "text": "小囧啊，这是去哪儿？还没到下班时间呢。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "……厂长，我不干了。工资我不要了，让我走就行。"},
+            {"speaker": "曾勇", "emoji": "👷", "role": "boss",
+             "text": "想走？可以。先看看厂规第三十七条——员工离职，须提前三十天书面申请，并由厂长、副厂长双人签字批准。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "我写了。三天前就写了，压在你桌上了。"},
+            {"speaker": "曾勇", "emoji": "👷", "role": "boss",
+             "text": "（一顿）……我没看见。"},
+            {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+             "text": "小囧，你听我说。厂里现在正是用人之际，你这一走，产线谁来盯？"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "我入职两个月，一直在搬货。产线我连门都没进过。"},
+            {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+             "text": "那更说明你重要——搬货都搬得这么好，以后肯定能盯产线。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "……"},
+            {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+             "text": "囧哥深吸一口气，往前迈了一步。曾勇立刻抄起一根棍子横在身前，周厂长慢条斯理地摘下眼镜，擦了擦。"},
+            {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+             "text": "最后问一句——你是自己回工位，还是我们送你回工位？"},
+        ),
+        "choices": {
+            "enter": {
+                "label": "A. 「我自己走——走出这个门。」（进入战斗）",
+                "next": "battle",
+                "dialogues": (
+                    {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                     "text": "我自己走——走出这个门。"},
+                    {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                     "text": "（把眼镜重新戴上，叹了口气）现在的年轻人，怎么都听不懂人话呢。"},
+                    {"speaker": "曾勇", "emoji": "👷", "role": "boss",
+                     "text": "厂长，我来！这种人就得按厂规办！让他知道什么叫规章制度！"},
+                    {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                     "text": "曾勇，退后。……上吧，一起上。"},
+                ),
+            },
+            "decline": {
+                "label": "B. 「……行，我回去。」（不进入战斗）",
+                "next": "return",
+                "dialogues": (
+                    {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                     "text": "……行，我回去。"},
+                    {"speaker": "曾勇", "emoji": "👷", "role": "boss",
+                     "text": "（愣住）啊？这就回去了？你真胆小！"},
+                    {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                     "text": "（眯起眼，笑了）识相。"},
+                ),
+            },
+        },
+        "battleDialogues": {
+            "win": (
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "曾勇瘫坐在地上。周厂长揉着手腕，靠在门卫室的墙上，喘着粗气，忽然笑了。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "……行啊小囧。有点东西。"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "让开。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "让，让。不过我得提醒你一句——"},
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "周厂长侧过身，压低了声音。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "出了这个门，你可就不是我们厂的人了。出了事，没人给你兜着。"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "我在厂里两个月，也没见谁兜着我。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "（沉默两秒，摆摆手）……走吧走吧。"},
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "铁门缓缓打开。门外的光有点刺眼，囧哥眯了眯眼。"},
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "周厂长从抽屉深处摸出一部手机，拨了一个不在通讯录里的号码。响了很久才接通。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "测井总部吗？我是新厂房，周。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "……对，是我。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "跑了一个。刚入职两个月，搬货的。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "不，不是翻墙。他打赢了我和曾勇。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "……对，两个人一起。"},
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "电话那头沉默了很久。久到曾勇以为断线了。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "……明白。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "那就启动吧。"},
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "电话挂断。周厂长把听筒放回去，抬头看向窗外——囧哥的背影已经消失在街道尽头。"},
+            ),
+            "lose": (
+                {"speaker": "曾勇", "emoji": "👷", "role": "boss",
+                 "text": "（叉腰狂笑）就这？就这？？厂长你看到了吗，我还以为多能打呢！"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "（蹲下来，拍了拍囧哥的脸）小囧啊，不是我说你。你还是税费交的太少了啊！"},
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "囧哥被架起来，抬回了车间隔间。"},
+            ),
+        },
+        "bosses": (
+            {
+                "id": "zeng_yong",
+                "name": "曾勇",
+                "emoji": "👷",
+                "element": "water",
+                "ai": "zeng_yong",
+                "subtitle": "新厂房副厂长",
+                "description": "把厂规挂在嘴边的副厂长，先一步挡在新厂房门口。",
+                "stats": {
+                    "hp": 1600,
+                    "atk": 90,
+                    "def": 90,
+                    "spa": 90,
+                    "spd": 90,
+                    "spe": 90,
+                },
+                "skills": (
+                    {
+                        "id": "dun_ru_jing_guan_lou",
+                        "name": "遁入经管楼",
+                        "emoji": "🏢",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "回复自身最大体力的五分之一（每场战斗一次）",
+                        "effect": {
+                            "kind": "self_heal",
+                            "target": "self",
+                            "fraction": 0.2,
+                            "maxUses": 1,
+                            "triggerHpRatio": 0.55,
+                            "cooldown": 4,
+                        },
+                    },
+                    {
+                        "id": "xie_ren",
+                        "name": "卸任",
+                        "emoji": "🚪",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "清空自身体力，使接下来登场的周厂长获得防御、特防等级 +2",
+                        "effect": {
+                            "kind": "resign",
+                            "target": "self",
+                            "buffNext": {"def": 2, "spd": 2},
+                            "triggerHpRatio": 0.25,
+                        },
+                    },
+                    {
+                        "id": "qiao_dong_gang_gan",
+                        "name": "撬动杠杆",
+                        "emoji": "⚖️",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "必定先手，反弹本回合受到伤害的 2 倍",
+                        "effect": {
+                            "kind": "damage_reflect",
+                            "target": "self",
+                            "multiplier": 2.0,
+                            "priority": True,
+                            "cooldown": 3,
+                        },
+                    },
+                    {
+                        "id": "liu_shui_xian_hun_luan",
+                        "name": "流水线混乱",
+                        "emoji": "🌀",
+                        "type": "physical",
+                        "typeLabel": "普通攻击",
+                        "power": 1.6,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "普通攻击",
+                        "effect": {"kind": "attack"},
+                    },
+                ),
+            },
+            {
+                "id": "zhou_chang_zhang",
+                "name": "周厂长",
+                "emoji": "👔",
+                "element": "grass",
+                "ai": "zhou_chang_zhang",
+                "subtitle": "新厂房厂长",
+                "description": "慢条斯理的新厂房厂长，手握隆昌之心，深谙加班与厂规之道。",
+                "stats": {
+                    "hp": 1800,
+                    "atk": 90,
+                    "def": 90,
+                    "spa": 90,
+                    "spd": 90,
+                    "spe": 90,
+                },
+                "skills": (
+                    {
+                        "id": "long_chang_zhi_xin",
+                        "name": "隆昌之心",
+                        "emoji": "💗",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "使当前出战囧哥各技能 PP 减少上限的五分之一",
+                        "effect": {
+                            "kind": "pp_drain",
+                            "target": "opponent",
+                            "fraction": 0.2,
+                            "scope": "active_pet",
+                            "cooldown": 3,
+                        },
+                    },
+                    {
+                        "id": "chang_gui_wei_yan",
+                        "name": "厂规威严",
+                        "emoji": "📜",
+                        "type": "special",
+                        "typeLabel": "特殊攻击",
+                        "power": 1.2,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "对玩家场上、场下所有囧哥造成特殊伤害",
+                        "effect": {
+                            "kind": "aoe_special",
+                            "target": "all_player_pets",
+                            "power": 1.2,
+                            "cooldown": 3,
+                        },
+                    },
+                    {
+                        "id": "qiang_zhi_jia_ban",
+                        "name": "强制加班",
+                        "emoji": "🕒",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "使玩家所有囧哥的强化等级清零",
+                        "effect": {
+                            "kind": "clear_stat_stages",
+                            "target": "all_player_pets",
+                            "cooldown": 3,
+                        },
+                    },
+                    {
+                        "id": "chang_zhang_xi_shui",
+                        "name": "厂长吸水",
+                        "emoji": "🚰",
+                        "type": "physical",
+                        "typeLabel": "普通攻击",
+                        "power": 1.6,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "普通攻击",
+                        "effect": {"kind": "attack"},
+                    },
+                ),
+            },
+        ),
+    },
+    {
+        "id": "stage_03",
+        "order": 3,
+        "name": "测井之道",
+        "subtitle": "异常曲线背后的考验",
+        "emoji": "📈",
+        "difficulty": 3,
+        "description": "沿着异常曲线追查到底，走出属于自己的测井之道。",
+        "dialogues": (
+            {"speaker": "旁白", "emoji": "📈", "role": "narrator",
+             "text": "测井场的仪表疯狂摆动，曲线里混进了一段从未见过的异常信号。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "想读懂测井之道，光靠数据可不够，得亲自下去走一趟。"},
+            {"speaker": "旁白", "emoji": "🛠️", "role": "narrator",
+             "text": "井架投下长长的影子，测井之道的第一道考验就在前方。"},
+        ),
+    },
+    {
+        "id": "stage_04",
+        "order": 4,
+        "name": "仙贝的试炼",
+        "subtitle": "香气背后的守护者",
+        "emoji": "🍘",
+        "difficulty": 4,
+        "description": "穿过香气四溢的仙贝摊，接受守护者的试炼。",
+        "dialogues": (
+            {"speaker": "旁白", "emoji": "🍘", "role": "narrator",
+             "text": "香气四溢的仙贝摊后，藏着一处只有通过试炼才能进入的密室。"},
+            {"speaker": "仙贝守护者", "emoji": "🍘", "role": "boss",
+             "text": "想要带走仙贝，先过了我这一关再说！"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "为了仙贝……不对，为了证明自己，接受试炼吧！"},
+        ),
+    },
+    {
+        "id": "stage_05",
+        "order": 5,
+        "name": "再战水流音",
+        "subtitle": "旧敌重逢的对决",
+        "emoji": "💧",
+        "difficulty": 5,
+        "description": "旧敌重逢，与水流音再次交锋，分出真正的胜负。",
+        "dialogues": (
+            {"speaker": "旁白", "emoji": "💧", "role": "narrator",
+             "text": "熟悉的水声再次响起，水流音的旋律在空荡的走廊里回荡。"},
+            {"speaker": "水流音", "emoji": "🌊", "role": "boss",
+             "text": "上一次的胜负还没有真正分出，这一次，我们做个了断。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "水流音又出现了！这次一定要赢！"},
+        ),
+    },
+    {
+        "id": "stage_06",
+        "order": 6,
+        "name": "科大双雄",
+        "subtitle": "并肩而立的两道身影",
+        "emoji": "🎓",
+        "difficulty": 6,
+        "description": "面对并肩作战的科大双雄，逐一击破他们的攻势。",
+        "dialogues": (
+            {"speaker": "旁白", "emoji": "🎓", "role": "narrator",
+             "text": "科大深处，两道身影并肩而立，气势压得四周鸦雀无声。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "一个人面对双雄？没关系，一关一关打过去！"},
+            {"speaker": "旁白", "emoji": "⚔️", "role": "narrator",
+             "text": "科大双雄已经摆开阵势，这场对决考验的不只是实力。"},
+        ),
+    },
+    {
+        "id": "stage_07",
+        "order": 7,
+        "name": "冷战之剑",
+        "subtitle": "寂静战场上的锋芒",
+        "emoji": "🗡️",
+        "difficulty": 7,
+        "description": "在寂静无声的战场上，小心「冷战」的锋芒。",
+        "dialogues": (
+            {"speaker": "旁白", "emoji": "❄️", "role": "narrator",
+             "text": "没有硝烟的战场上，一柄名为「冷战」的剑静静悬在半空。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "越是安静，越要提防身后的锋芒。"},
+            {"speaker": "旁白", "emoji": "🗡️", "role": "narrator",
+             "text": "剑意悄然落下，冷战之剑的试炼正式开始。"},
+        ),
+    },
+    {
+        "id": "stage_08",
+        "order": 8,
+        "name": "哈工谜团",
+        "subtitle": "层层谜团的终点",
+        "emoji": "🏛️",
+        "difficulty": 8,
+        "description": "揭开哈工深处的层层谜团，迎接最终挑战。",
+        "dialogues": (
+            {"speaker": "旁白", "emoji": "🏛️", "role": "narrator",
+             "text": "哈工深处，层层谜团交织在一起，没有人知道尽头藏着什么。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "解开谜团之前，先击败眼前的守关者吧！"},
+            {"speaker": "旁白", "emoji": "✨", "role": "narrator",
+             "text": "最后的谜底就在前方，哈工谜团的挑战已经开启。"},
+        ),
+    },
+)
+
+STAGE_BY_ID = {stage["id"]: stage for stage in STAGES}
+
+STAGE_TITLE_REWARDS = {
+    "stage_01": TITLE_ZOU_CHU_CHU_ZU_WU,
+    "stage_02": TITLE_LONG_CHANG_DA_SHU,
+}
+
+# 未单独配置 choices 的关卡使用默认选择项（直接进入战斗 / 返回关卡选择）
+DEFAULT_CHOICES = {
+    "enter": {
+        "label": "⚔️ 进入战斗",
+        "dialogues": (),
+        "next": "battle",
+    },
+    "decline": {
+        "label": "暂不挑战，返回关卡选择",
+        "dialogues": (),
+        "next": "return",
+    },
+}
+
+
+def background_lines(stage):
+    """把关卡背景拆成可逐句展示的旁白行。"""
+    raw = stage.get("background")
+    if isinstance(raw, str):
+        return [part.strip() for part in raw.splitlines() if part.strip()]
+    if isinstance(raw, (list, tuple)):
+        return [str(part).strip() for part in raw if str(part).strip()]
+    return []
+
+
+def _public_lines(lines):
+    return [dict(line) for line in (lines or ())]
+
+
+def _public_choice(choice, default):
+    source = choice if isinstance(choice, dict) else {}
+    return {
+        "label": source.get("label") or default["label"],
+        "dialogues": _public_lines(source.get("dialogues")),
+        "next": source.get("next") or default["next"],
+    }
+
+
+def public_stage_choices(stage):
+    """返回进入/不进入战斗两个分支的标签与分支对话（未配置时使用默认值）。"""
+    choices = stage.get("choices")
+    if not isinstance(choices, dict):
+        choices = {}
+    return {
+        "enter": _public_choice(choices.get("enter"), DEFAULT_CHOICES["enter"]),
+        "decline": _public_choice(choices.get("decline"), DEFAULT_CHOICES["decline"]),
+    }
+
+
+def public_battle_dialogues(stage):
+    """战斗胜利/失败后的对话脚本（预留，后续战斗结算时展示）。"""
+    raw = stage.get("battleDialogues")
+    if not isinstance(raw, dict):
+        raw = {}
+    return {
+        "win": _public_lines(raw.get("win")),
+        "lose": _public_lines(raw.get("lose")),
+    }
+
+
+BOSS_STAT_KEYS = ("hp", "atk", "def", "spa", "spd", "spe")
+
+
+def _public_boss_skill(skill):
+    effect = skill.get("effect")
+    return {
+        "id": skill.get("id", ""),
+        "name": skill.get("name", ""),
+        "emoji": skill.get("emoji", ""),
+        "type": skill.get("type", "status"),
+        "typeLabel": skill.get("typeLabel", ""),
+        "power": skill.get("power"),
+        "pp": skill.get("pp"),
+        "ppInfinite": bool(skill.get("ppInfinite", False)),
+        "description": skill.get("description", ""),
+        "effect": dict(effect) if isinstance(effect, dict) else None,
+    }
+
+
+def public_boss(boss):
+    """单个 BOSS 的公开数据；未填写的数值字段返回 None（表示待定）。"""
+    stats = boss.get("stats")
+    if not isinstance(stats, dict):
+        stats = {}
+    skills = boss.get("skills")
+    if not isinstance(skills, (list, tuple)):
+        skills = ()
+    element = boss.get("element", "")
+    return {
+        "id": boss.get("id", ""),
+        "name": boss.get("name", ""),
+        "emoji": boss.get("emoji", "👹"),
+        "element": element,
+        "elementLabel": element_label(element) if element else "",
+        "elementEmoji": element_emoji(element) if element else "",
+        "subtitle": boss.get("subtitle", ""),
+        "description": boss.get("description", ""),
+        "stats": {key: stats.get(key) for key in BOSS_STAT_KEYS},
+        "skills": [_public_boss_skill(skill) for skill in skills if isinstance(skill, dict)],
+    }
+
+
+def public_bosses(stage):
+    """关卡 BOSS 列表（当前第一关为乐山哥；支持一个关卡配置多个 BOSS）。"""
+    raw = stage.get("bosses")
+    if not isinstance(raw, (list, tuple)):
+        return []
+    return [public_boss(boss) for boss in raw if isinstance(boss, dict)]
+
+
+def stage_implemented(stage):
+    """该关卡是否已开放可玩内容（当前前两关）。"""
+    return bool(stage.get("implemented", False))
+
+
+def public_stage_summary(stage):
+    """关卡摘要（供关卡选择页面按顺序展示）。"""
+    bosses = public_bosses(stage)
+    implemented = stage_implemented(stage)
+    return {
+        "id": stage["id"],
+        "order": stage["order"],
+        "name": stage["name"],
+        "subtitle": stage["subtitle"],
+        "emoji": stage["emoji"],
+        "difficulty": stage["difficulty"],
+        "description": stage["description"],
+        "dialogueCount": len(background_lines(stage)) + len(stage["dialogues"]),
+        "bossCount": len(bosses),
+        "bossNames": [boss["name"] for boss in bosses if boss.get("name")],
+        "implemented": implemented,
+        "status": "available" if implemented else "coming_soon",
+        "battleReserved": not implemented,
+    }
+
+
+def public_stage_detail(stage):
+    """关卡详情：包含关卡背景、对话、分支选择、BOSS 信息与战后对话脚本。"""
+    data = public_stage_summary(stage)
+    data["background"] = stage.get("background", "")
+    data["dialogues"] = _public_lines(stage["dialogues"])
+    data["choices"] = public_stage_choices(stage)
+    data["bosses"] = public_bosses(stage)
+    data["battleDialogues"] = public_battle_dialogues(stage)
+    return data
+
+
+def find_stage(stage_id):
+    return STAGE_BY_ID.get(stage_id)
+
+
+def require_stage_id(raw):
+    stage_id = raw.strip() if isinstance(raw, str) else ""
+    if not stage_id:
+        raise ApiError(400, "INVALID_STAGE", "请选择一个关卡")
+    stage = find_stage(stage_id)
+    if stage is None:
+        raise ApiError(404, "STAGE_NOT_FOUND", "关卡不存在")
+    return stage
+
+
+def cleared_stage_ids(user):
+    """返回用户已通关的关卡 id（按关卡顺序，忽略无效/未知 id）。"""
+    raw = user.get("liushuiClearedStages") if isinstance(user, dict) else None
+    if not isinstance(raw, list):
+        return []
+    cleared = {stage_id for stage_id in raw if isinstance(stage_id, str)}
+    return [stage["id"] for stage in STAGES if stage["id"] in cleared]
+
+
+def unlocked_stage_ids(cleared):
+    """按顺序解锁：第一关始终解锁，后续关卡需要之前全部关卡均已通关。"""
+    cleared_set = set(cleared or ())
+    unlocked = []
+    for index, stage in enumerate(STAGES):
+        if index == 0 or all(item["id"] in cleared_set for item in STAGES[:index]):
+            unlocked.append(stage["id"])
+        else:
+            break
+    return unlocked
+
+
+def previous_stage(stage):
+    order_ids = [item["id"] for item in STAGES]
+    try:
+        index = order_ids.index(stage["id"])
+    except ValueError:
+        return None
+    return STAGES[index - 1] if index > 0 else None
+
+
+def mark_stage_cleared(user, stage_id):
+    """记录关卡通关进度并保存为有序列表。"""
+    cleared = set(cleared_stage_ids(user))
+    cleared.add(stage_id)
+    user["liushuiClearedStages"] = [stage["id"] for stage in STAGES if stage["id"] in cleared]
+    return user["liushuiClearedStages"]
+
+
+def progress_payload(cleared):
+    cleared = list(cleared or [])
+    return {
+        "clearedStages": cleared,
+        "unlockedStages": unlocked_stage_ids(cleared),
+    }
+
+
+class LiuShuiZhiShangGame(BaseGame):
+    id = GAME_ID
+    meta = {
+        "order": 3,
+        "name": "流水之殇",
+        "tag": "SPT BOSS 挑战",
+        "emoji": "🌊",
+        "description": "踏入流水之殇的 8 个关卡：先看背景剧情，再决定是否迎战守关 BOSS！",
+        "chips": ["🗺️ 8 大关卡", "💬 背景对话", "👹 BOSS 挑战"],
+        "footer_note": "🎬 前两关已开放 · 后续关卡敬请期待",
+        "action_label": "进入流水之殇",
+        "action_icon": "🌊",
+        "status": "available",
+        "theme": "violet",
+    }
+
+    def __init__(self, storage=None, rng=None):
+        self.storage = storage
+        self._rng = rng or random.SystemRandom()
+        self._lock = threading.RLock()
+        self._battles = {}
+
+    def register_routes(self, router):
+        router.add("GET", "/api/liushui_zhishang/stages", self._handle_stages, auth=True)
+        router.add("GET", "/api/liushui_zhishang/stage", self._handle_stage, auth=True)
+        router.add("POST", "/api/liushui_zhishang/battle/start", self._handle_battle_start, auth=True)
+        router.add("POST", "/api/liushui_zhishang/battle/action", self._handle_battle_action, auth=True)
+
+    @staticmethod
+    def _response(ctx, now, **data):
+        payload = ok(
+            version=VERSION,
+            serverTime=now,
+            me=ctx.username,
+            gameId=GAME_ID,
+            gameName="流水之殇",
+        )
+        payload.update(data)
+        return 200, payload
+
+    def _require_user(self, db, username):
+        if self.storage is None:
+            raise ApiError(500, "DATA_ERROR", "用户数据存储未初始化")
+        user = self.storage.find_user(db, username)
+        if not user:
+            raise ApiError(401, "UNAUTHORIZED", "登录已过期，请重新登录")
+        return user
+
+    def _handle_stages(self, ctx):
+        with self.storage.lock:
+            db = self.storage.load()
+            user = self._require_user(db, ctx.username)
+            cleared = cleared_stage_ids(user)
+        unlocked = unlocked_stage_ids(cleared)
+        stages = []
+        for stage in STAGES:
+            item = public_stage_summary(stage)
+            item["unlocked"] = stage["id"] in unlocked
+            item["cleared"] = stage["id"] in cleared
+            stages.append(item)
+        now = time.time()
+        progress = progress_payload(cleared)
+        return self._response(
+            ctx, now,
+            stages=stages,
+            total=len(stages),
+            stageCount=len(stages),
+            progress=progress,
+            clearedStages=progress["clearedStages"],
+            unlockedStages=progress["unlockedStages"],
+        )
+
+    def _handle_stage(self, ctx):
+        raw = ctx.query.get("stageId")
+        if isinstance(raw, list):
+            raw = raw[0] if raw else ""
+        stage = require_stage_id(raw)
+        with self.storage.lock:
+            db = self.storage.load()
+            user = self._require_user(db, ctx.username)
+            cleared = cleared_stage_ids(user)
+        unlocked = unlocked_stage_ids(cleared)
+        if stage["id"] not in unlocked:
+            prev = previous_stage(stage)
+            if prev is not None:
+                message = "请先通关上一关「{}」解锁本关".format(prev["name"])
+            else:
+                message = "该关卡尚未解锁"
+            raise ApiError(403, "STAGE_LOCKED", message)
+        detail = public_stage_detail(stage)
+        detail["unlocked"] = True
+        detail["cleared"] = stage["id"] in cleared
+        now = time.time()
+        return self._response(ctx, now, stage=detail)
+
+    def _handle_battle_start(self, ctx):
+        body = ctx.json()
+        stage = require_stage_id(body.get("stageId"))
+        with self.storage.lock:
+            db = self.storage.load()
+            user = self._require_user(db, ctx.username)
+            cleared = cleared_stage_ids(user)
+            unlocked = unlocked_stage_ids(cleared)
+            if stage["id"] not in unlocked:
+                prev = previous_stage(stage)
+                if prev is not None:
+                    message = "请先通关上一关「{}」解锁本关".format(prev["name"])
+                else:
+                    message = "该关卡尚未解锁"
+                raise ApiError(403, "STAGE_LOCKED", message)
+            if not stage_implemented(stage):
+                raise ApiError(409, "STAGE_COMING_SOON", "「{}」尚未开放，敬请期待".format(stage["name"]))
+            if ensure_pets(user):
+                self.storage.save(db)
+            team = backpack_battle_pets(user)
+            if not team:
+                raise ApiError(409, "NO_PETS", "统领C16里没有可出战的囧哥，请先从隆昌厂房带进背包")
+            bosses = stage.get("bosses") or ()
+            if not bosses:
+                raise ApiError(409, "STAGE_NOT_READY", "该关卡暂无可挑战的 BOSS")
+            try:
+                battle = LiuShuiZhiShangBattle(list(bosses), team, rng=self._rng)
+            except ValueError as exc:
+                raise ApiError(500, "DATA_ERROR", "BOSS 数据异常：{}".format(exc))
+            with self._lock:
+                self._battles[ctx.username] = {"stageId": stage["id"], "battle": battle}
+        detail = public_stage_detail(stage)
+        detail["unlocked"] = True
+        detail["cleared"] = stage["id"] in cleared
+        now = time.time()
+        return self._response(
+            ctx, now,
+            stage=detail,
+            battle=battle.snapshot(),
+            skillCatalog=public_skill_catalog(),
+            stageCleared=False,
+            clearedStages=cleared_stage_ids(user),
+            unlockedTitles=[],
+            progress=progress_payload(cleared_stage_ids(user)),
+            message="战斗开始！",
+        )
+
+    def _handle_battle_action(self, ctx):
+        body = ctx.json()
+        skill_id = body.get("skill")
+        action = body.get("action") or body.get("type")
+        pet_id = body.get("petId") or body.get("switchPetId")
+        is_switch = action in ("switch", "switch_pet") or (
+            not isinstance(skill_id, str) and isinstance(pet_id, str) and bool(pet_id.strip())
+        )
+        with self._lock:
+            session = self._battles.get(ctx.username)
+            if session is None:
+                raise ApiError(409, "NO_BATTLE", "当前没有进行中的战斗，请重新开始挑战")
+            battle = session["battle"]
+            stage_id = session["stageId"]
+            if is_switch:
+                if not isinstance(pet_id, str) or not pet_id.strip():
+                    raise ApiError(400, "INVALID_PET", "请选择要切换的囧哥")
+                snapshot = battle.player_switch(pet_id.strip())
+            else:
+                if not isinstance(skill_id, str) or not skill_id.strip():
+                    raise ApiError(400, "INVALID_SKILL", "请选择要使用的技能")
+                snapshot = battle.player_use_skill(skill_id.strip())
+            finished = battle.finished
+            winner = battle.winner
+            if finished:
+                self._battles.pop(ctx.username, None)
+
+        stage = find_stage(stage_id)
+        stage_cleared = False
+        unlocked_titles = []
+        cleared = []
+        if finished:
+            if self.storage is not None:
+                with self.storage.lock:
+                    db = self.storage.load()
+                    user = self._require_user(db, ctx.username)
+                    if winner == "player":
+                        mark_stage_cleared(user, stage_id)
+                        title_id = STAGE_TITLE_REWARDS.get(stage_id)
+                        if title_id and unlock_title(user, title_id):
+                            unlocked_titles.append(public_title(title_id))
+                        self.storage.save(db)
+                        stage_cleared = True
+                    cleared = cleared_stage_ids(user)
+            else:
+                cleared = []
+        else:
+            if self.storage is not None:
+                with self.storage.lock:
+                    db = self.storage.load()
+                    user = self._require_user(db, ctx.username)
+                    cleared = cleared_stage_ids(user)
+
+        now = time.time()
+        message = ""
+        if finished:
+            if winner == "player":
+                message = "挑战成功！已通关「{}」".format(stage["name"] if stage else stage_id)
+                if unlocked_titles:
+                    message += "，获得称号【{}】".format(unlocked_titles[0]["name"])
+            else:
+                message = "挑战失败，再接再厉！"
+        return self._response(
+            ctx, now,
+            battle=snapshot,
+            skillCatalog=public_skill_catalog(),
+            stageCleared=stage_cleared,
+            clearedStages=cleared,
+            unlockedTitles=unlocked_titles,
+            progress=progress_payload(cleared),
+            message=message,
+        )

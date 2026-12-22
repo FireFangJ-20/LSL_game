@@ -2,9 +2,10 @@
 
 当前版本流程：
   1. 进入游戏后展示 8 个按顺序排列的关卡；关卡依次解锁（通关上一关才能查看下一关）；
-  2. 目前前两关「突破出租屋」「新厂房之战」已开发战斗，后续关卡点开只显示「敬请期待」；
+  2. 目前前三关「突破出租屋」「新厂房之战」「测井之道」已开发战斗，后续关卡点开只显示「敬请期待」；
   3. 第一关：BOSS 战（乐山哥）→ 通关获得称号「走出出租屋」；
      第二关：双 BOSS 连战（曾勇 → 周厂长）→ 通关获得称号「隆昌大叔」；
+     第三关：称号检测（需装配「隆昌大叔」）→ BOSS 战（老师傅我爱我家）；
   4. 通关进度保存在用户数据的 ``liushuiClearedStages`` 字段中。
 
 关卡与背景对话集中在 STAGES 中维护；后续调整关卡名、剧情或新增关卡只需修改这里。
@@ -30,8 +31,11 @@ from ..pets import (
 from ..responses import ok
 from ..skills import public_skill_catalog
 from ..titles import (
+    TITLE_CE_JING_CHE_SI_JI,
     TITLE_LONG_CHANG_DA_SHU,
     TITLE_ZOU_CHU_CHU_ZU_WU,
+    equipped_title_id,
+    owned_title_ids,
     public_title,
     unlock_title,
 )
@@ -471,14 +475,217 @@ STAGES = (
         "subtitle": "异常曲线背后的考验",
         "emoji": "📈",
         "difficulty": 3,
-        "description": "沿着异常曲线追查到底，走出属于自己的测井之道。",
+        "implemented": True,
+        "description": "老县城的街灯下，一声点名，牵出通往测井总部的道路。",
+        "background": (
+            "铁门在身后合上。\n"
+            "囧哥走出新厂房，站在老县城的街道上。天还没黑透，路边的小卖部亮着灯，老板正在收摊。\n"
+            "他刚走出十几步，身后忽然传来一个声音——不大，但穿透力极强，像是喊惯了工地的人。\n"
+            "「有隆昌大叔吗？」"
+        ),
         "dialogues": (
-            {"speaker": "旁白", "emoji": "📈", "role": "narrator",
-             "text": "测井场的仪表疯狂摆动，曲线里混进了一段从未见过的异常信号。"},
-            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
-             "text": "想读懂测井之道，光靠数据可不够，得亲自下去走一趟。"},
-            {"speaker": "旁白", "emoji": "🛠️", "role": "narrator",
-             "text": "井架投下长长的影子，测井之道的第一道考验就在前方。"},
+            {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+             "text": "囧哥停下脚步。声音是从街对面传来的——一个穿着旧工装的中老，正站在路灯下，手里捏着一张皱巴巴的纸条。"},
+            {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+             "text": "（又喊了一遍）有隆昌大叔吗？"},
+            {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+             "text": "他喊得很认真，像是点名，又像是接头。"},
+            {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+             "text": "囧哥站在原地，没有动。"},
+        ),
+        # 系统检测：当前装配称号是否为「隆昌大叔」，决定进入通过 / 未通过分支
+        "titleGate": {
+            "titleId": TITLE_LONG_CHANG_DA_SHU,
+            "titleName": "隆昌大叔",
+            "pass": (
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "囧哥张了张嘴，声音不大，但很清楚。"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "有"},
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "街对面安静了两秒。"},
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "然后那个老头转过身来，脸上慢慢裂开一个笑——笑得很和气，和气得让人后背发凉。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "哎哟，真有啊。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "我还以为早就跑了呢。"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "……你是谁？"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "我？我是老师傅。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "也叫我爱我家。"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "这是什么名字？"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "干我们这行的，讲究一个包工包料、终身售后。你住的房子，从头到脚，哪一样不是我给弄的？我爱我家，不爱不行啊。"},
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "他一边说，一边慢条斯理地卷起袖子，小臂上全是旧疤。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "新厂房那个周，给你打了电话。"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "……你认识他？"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "认识三十年了。他刚进厂的时候，连扳手都拿反。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "他跟我说——有个搬货的，打赢了他和曾勇两个人。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "我说，那不可能。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "他说，你来看看就知道了。"},
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "老师傅抬起头，路灯的光正好落在他脸上。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "我一看，果然。你这不叫打赢，你这叫还没被人好好教过。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "来，隆昌大叔。我这个人有个毛病——见不得人装修到一半就跑。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "你这身本事，毛坯都算不上，得从头改。"},
+            ),
+            "fail": (
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "老师傅的目光扫过整条街，在囧哥身上停了半秒，又移开了。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "（把纸条折好，塞回口袋，嘟囔）……不是啊。"},
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "他转过身，慢悠悠地往街尾走，工具包在腰上一晃一晃的。走出去十几米，忽然又停下来，回头补了一句——"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "小伙子，你要是哪天成了隆昌大叔，记得回来一趟。我就在这儿等着。"},
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "路灯“滋”地闪了一下。人已经不见了。"},
+            ),
+        },
+        "battleDialogues": {
+            "win": (
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "老师傅一屁股坐在马路牙子上，倒在一边，就那么坐着，喘了半天。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "……三十年了。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "上一个把我打成这样的，现在还在测井总部坐着呢。"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "测井总部。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "（抬眼看他）哟，你知道啊。"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "周厂长打过电话。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "那你就该知道——你走出那个门，只是第一件事。"},
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "老师傅弯腰，忽然笑了一下。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "对了，隆昌大叔。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "你这身本事，我给你改到这儿了。剩下的，得你自己砌。"},
+                {"speaker": "老师傅", "emoji": "👴", "role": "boss",
+                 "text": "记住一句话——房子是给人住的，不是给人看的。"},
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "路灯又“滋”地闪了一下。人不见了。"},
+            ),
+            "lose": (
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "囧哥醒来的时候，闻到一股熟悉的食堂剩饭味。"},
+                {"speaker": "旁白", "emoji": "🌆", "role": "narrator",
+                 "text": "车间隔间。床头放着他的塑料袋，摆得整整齐齐。"},
+                {"speaker": "老师傅（画外音）", "emoji": "👴", "role": "boss",
+                 "text": "醒了？醒了就搬货吧。"},
+                {"speaker": "老师傅（画外音）", "emoji": "👴", "role": "boss",
+                 "text": "放心，包工包料，送回原厂，这一单我给你免了运费。"},
+                {"speaker": "周厂长（画外音）", "emoji": "👔", "role": "boss",
+                 "text": "……师傅，您这话说得，我心里怪不落忍的。"},
+                {"speaker": "老师傅（画外音）", "emoji": "👴", "role": "boss",
+                 "text": "你少来。下回他自己能走出来，你别再打电话了。"},
+            ),
+        },
+        "bosses": (
+            {
+                "id": "lao_shi_fu_wo_ai_wo_jia",
+                "name": "老师傅我爱我家",
+                "emoji": "👴",
+                "element": "fire",
+                "ai": "lao_shi_fu",
+                "subtitle": "测井总部的老前辈",
+                "description": "把「有！」看得比什么都重的测井老前辈，测井车与项目部都是他的拿手好戏。",
+                "stats": {
+                    "hp": 2640,
+                    "atk": 90,
+                    "def": 90,
+                    "spa": 90,
+                    "spd": 90,
+                    "spe": 90,
+                },
+                "skills": (
+                    {
+                        "id": "you",
+                        "name": "有！",
+                        "emoji": "🙋",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "必定后手，模仿囧哥本回合使用的技能效果",
+                        "effect": {
+                            "kind": "mimic_player_skill",
+                            "target": "opponent",
+                            "priority": -1,
+                        },
+                    },
+                    {
+                        "id": "ce_jing_che_chu_ji_shu",
+                        "name": "测井车出击输",
+                        "emoji": "🚚",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "50% 概率随机击杀一名玩家场下的囧哥",
+                        "effect": {
+                            "kind": "bench_kill",
+                            "target": "random_benched_pet",
+                            "chance": 0.5,
+                            "cooldown": 6,
+                        },
+                    },
+                    {
+                        "id": "shang_ke_shua_qi",
+                        "name": "商可耍起",
+                        "emoji": "🌀",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "必定先手，强制随机切换一只玩家囧哥登场，新登场的囧哥本回合仍可攻击",
+                        "effect": {
+                            "kind": "force_random_switch",
+                            "target": "random_player_pet",
+                            "priority": 1,
+                            "allowAttack": True,
+                            "cooldown": 6,
+                        },
+                    },
+                    {
+                        "id": "xiang_mu_bu_qi_xi",
+                        "name": "项目部栖息",
+                        "emoji": "🏕️",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "增加自身防御、特防等级 +1",
+                        "effect": {
+                            "kind": "stat_stage_change",
+                            "target": "self",
+                            "stats": {"def": 1, "spd": 1},
+                            "cooldown": 6,
+                        },
+                    },
+                ),
+            },
         ),
     },
     {
@@ -573,14 +780,16 @@ STAGE_BY_ID = {stage["id"]: stage for stage in STAGES}
 STAGE_TITLE_REWARDS = {
     "stage_01": TITLE_ZOU_CHU_CHU_ZU_WU,
     "stage_02": TITLE_LONG_CHANG_DA_SHU,
+    "stage_03": TITLE_CE_JING_CHE_SI_JI,
 }
 
 # 关卡通关积分奖励（每次获胜均发放）。战斗胜负完全由服务端状态机判定，
 # 因此直接入账，不经过 /api/score 的客户端上报反作弊额度校验
-# （小胖熊单局上限 12000 分，第二关 40000 分奖励与其不冲突）。
+# （小胖熊单局上限 12000 分，第二关 40000 分与第三关 100000 分奖励与其不冲突）。
 STAGE_CLEAR_POINTS = {
     "stage_01": 10000,
     "stage_02": 40000,
+    "stage_03": 100000,
 }
 
 # 未单独配置 choices 的关卡使用默认选择项（直接进入战斗 / 返回关卡选择）
@@ -694,14 +903,42 @@ def public_bosses(stage):
 
 
 def stage_implemented(stage):
-    """该关卡是否已开放可玩内容（当前前两关）。"""
+    """该关卡是否已开放可玩内容（当前前三关）。"""
     return bool(stage.get("implemented", False))
+
+
+def stage_title_gate(stage):
+    """关卡称号检测配置（当前第三关要求装配称号「隆昌大叔」）。"""
+    gate = stage.get("titleGate")
+    return gate if isinstance(gate, dict) else None
+
+
+def required_stage_title(stage):
+    """返回关卡前置称号 id；没有称号检测时返回空字符串。"""
+    gate = stage_title_gate(stage)
+    if not gate:
+        return ""
+    title_id = gate.get("titleId")
+    return title_id if isinstance(title_id, str) else ""
+
+
+def stage_title_passed(stage, user):
+    """当前用户是否通过关卡的称号检测（无检测的关卡始终通过）。"""
+    gate = stage_title_gate(stage)
+    if not gate:
+        return True
+    title_id = gate.get("titleId")
+    return bool(title_id and equipped_title_id(user) == title_id)
 
 
 def public_stage_summary(stage):
     """关卡摘要（供关卡选择页面按顺序展示）。"""
     bosses = public_bosses(stage)
     implemented = stage_implemented(stage)
+    dialogue_count = len(background_lines(stage)) + len(stage["dialogues"])
+    gate = stage_title_gate(stage)
+    if gate:
+        dialogue_count += len(gate.get("pass") or ())
     return {
         "id": stage["id"],
         "order": stage["order"],
@@ -710,7 +947,7 @@ def public_stage_summary(stage):
         "emoji": stage["emoji"],
         "difficulty": stage["difficulty"],
         "description": stage["description"],
-        "dialogueCount": len(background_lines(stage)) + len(stage["dialogues"]),
+        "dialogueCount": dialogue_count,
         "bossCount": len(bosses),
         "bossNames": [boss["name"] for boss in bosses if boss.get("name")],
         "implemented": implemented,
@@ -719,11 +956,49 @@ def public_stage_summary(stage):
     }
 
 
-def public_stage_detail(stage):
-    """关卡详情：包含关卡背景、对话、分支选择、BOSS 信息与战后对话脚本。"""
+def public_stage_detail(stage, user=None):
+    """关卡详情：包含关卡背景、对话、分支选择、BOSS 信息与战后对话脚本。
+
+    带 ``titleGate`` 的关卡会根据用户当前装配称号选择通过 / 未通过分支对话；
+    未通过时 ``titleGate.passed = False`` 且 ``battleAvailable = False``。
+    """
     data = public_stage_summary(stage)
     data["background"] = stage.get("background", "")
-    data["dialogues"] = _public_lines(stage["dialogues"])
+    dialogues = list(stage["dialogues"])
+    gate = stage_title_gate(stage)
+    if gate:
+        # 未传入用户信息时（直接查看关卡数据）默认展示完整主线（通过分支）；
+        # 接口层始终传入用户对象，按当前装配称号选择通过 / 未通过分支。
+        if user is None:
+            passed = True
+            equipped_id = ""
+            title_owned = True
+        else:
+            passed = stage_title_passed(stage, user)
+            equipped_id = equipped_title_id(user)
+            title_owned = bool(
+                isinstance(gate.get("titleId"), str)
+                and gate.get("titleId") in owned_title_ids(user)
+            )
+        branch = gate.get("pass") if passed else gate.get("fail")
+        if isinstance(branch, (list, tuple)):
+            dialogues.extend(branch)
+        title_id = gate.get("titleId") if isinstance(gate.get("titleId"), str) else ""
+        title_name = gate.get("titleName")
+        if not isinstance(title_name, str) or not title_name:
+            title_meta = public_title(title_id) if title_id else None
+            title_name = title_meta["name"] if title_meta else ""
+        data["titleGate"] = {
+            "requiredTitleId": title_id,
+            "requiredTitleName": title_name,
+            "passed": passed,
+            "equippedTitleId": equipped_id,
+            "titleOwned": title_owned,
+        }
+        data["battleAvailable"] = passed
+    else:
+        data["battleAvailable"] = True
+    data["dialogues"] = _public_lines(dialogues)
     data["choices"] = public_stage_choices(stage)
     data["bosses"] = public_bosses(stage)
     data["battleDialogues"] = public_battle_dialogues(stage)
@@ -799,7 +1074,7 @@ class LiuShuiZhiShangGame(BaseGame):
         "emoji": "🌊",
         "description": "踏入流水之殇的 8 个关卡：先看背景剧情，再决定是否迎战守关 BOSS！",
         "chips": ["🗺️ 8 大关卡", "💬 背景对话", "👹 BOSS 挑战"],
-        "footer_note": "🎬 前两关已开放 · 后续关卡敬请期待",
+        "footer_note": "🎬 前三关已开放 · 后续关卡敬请期待",
         "action_label": "进入流水之殇",
         "action_icon": "🌊",
         "status": "available",
@@ -879,7 +1154,7 @@ class LiuShuiZhiShangGame(BaseGame):
             else:
                 message = "该关卡尚未解锁"
             raise ApiError(403, "STAGE_LOCKED", message)
-        detail = public_stage_detail(stage)
+        detail = public_stage_detail(stage, user)
         detail["unlocked"] = True
         detail["cleared"] = stage["id"] in cleared
         now = time.time()
@@ -902,6 +1177,14 @@ class LiuShuiZhiShangGame(BaseGame):
                 raise ApiError(403, "STAGE_LOCKED", message)
             if not stage_implemented(stage):
                 raise ApiError(409, "STAGE_COMING_SOON", "「{}」尚未开放，敬请期待".format(stage["name"]))
+            required_title = required_stage_title(stage)
+            if required_title and equipped_title_id(user) != required_title:
+                title_meta = public_title(required_title)
+                title_name = title_meta["name"] if title_meta else required_title
+                raise ApiError(
+                    403, "STAGE_TITLE_REQUIRED",
+                    "请先装配称号「{}」后再挑战本关".format(title_name),
+                )
             if ensure_pets(user):
                 self.storage.save(db)
             team = backpack_battle_pets(user)
@@ -916,7 +1199,7 @@ class LiuShuiZhiShangGame(BaseGame):
                 raise ApiError(500, "DATA_ERROR", "BOSS 数据异常：{}".format(exc))
             with self._lock:
                 self._battles[ctx.username] = {"stageId": stage["id"], "battle": battle}
-        detail = public_stage_detail(stage)
+        detail = public_stage_detail(stage, user)
         detail["unlocked"] = True
         detail["cleared"] = stage["id"] in cleared
         now = time.time()

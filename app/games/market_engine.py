@@ -255,6 +255,7 @@ class MarketEngine:
             old_desc = next((pet for pet in team if pet["id"] == active_id), None)
             self._switch_active(match, username, pet_id)
             old_name = old_desc["name"] if old_desc else active_id
+            log_start = len(match["log"])
             self._log(
                 match,
                 "🔄 {} 主动切换囧哥：【{}】→【{}】（消耗本回合行动）".format(
@@ -263,6 +264,10 @@ class MarketEngine:
                 "switch",
             )
             self._advance_turn(match, username, now)
+            self._record_animation(
+                match, username, "switch", "", "切换囧哥", log_start,
+                {"petId": pet_id, "petName": target["name"], "fromPetName": old_name},
+            )
             return self._snapshot(username, now)
 
     # ============================================================
@@ -532,6 +537,8 @@ class MarketEngine:
             "awarded": False,
             "logSeq": 0,
             "log": [],
+            "animSeq": 0,
+            "animations": [],
         }
         first = self._first_actor(match)
         match["turn"] = first
@@ -558,6 +565,7 @@ class MarketEngine:
         if skill not in SKILL_IDS:
             raise ApiError(400, "INVALID_SKILL", "技能不存在")
         definition = SKILL_BY_ID[skill]
+        log_start = len(match["log"])
         order = match["order"]
         target_name = order[1] if order[0] == actor_name else order[0]
         actor = match["stats"][actor_name]
@@ -622,6 +630,10 @@ class MarketEngine:
                 if self._handle_faint(match, target_name, actor_name, now):
                     # 被动切换后对局继续；本次技能不再对刚上场的替补囧哥追加效果
                     self._advance_turn(match, actor_name, now)
+                self._record_animation(
+                    match, actor_name, "skill", skill, definition["name"], log_start,
+                    {"target": target_name, "auto": bool(auto)},
+                )
                 return
 
             # 附带概率/持续效果
@@ -732,6 +744,10 @@ class MarketEngine:
                 self._log(match, "{} 使用【{}】".format(actor_name, definition["name"]), "status")
 
         self._advance_turn(match, actor_name, now)
+        self._record_animation(
+            match, actor_name, "skill", skill, definition["name"], log_start,
+            {"target": target_name, "auto": bool(auto)},
+        )
 
     def _advance_turn(self, match, actor_name, now):
         if match.get("phase") != "battle":
@@ -848,8 +864,12 @@ class MarketEngine:
                     skill = self._rng.choice(choices)
                     self._apply_skill(match, actor, skill, now, auto=True)
                 else:
+                    log_start = len(match["log"])
                     self._log(match, "⏰ {} 已没有可用技能，跳过本回合".format(actor), "system")
                     self._advance_turn(match, actor, now)
+                    self._record_animation(
+                        match, actor, "skip", "", "跳过行动", log_start
+                    )
             else:
                 self._match = None
 
@@ -869,6 +889,98 @@ class MarketEngine:
                 result[name] = dict(value)
         return result
 
+    def _build_stats_view(self, match):
+        stats_view = {}
+        for name, state in match["stats"].items():
+            stages = state["stages"]
+            effects = state["effects"]
+            stats_view[name] = {
+                "hp": state["hp"],
+                "maxHp": state["maxHp"],
+                "level": state.get("level", PET_LEVEL_MIN),
+                "atk": effective_stat("atk", stages["atk"]),
+                "def": effective_stat("def", stages["def"]),
+                "spa": effective_stat("spa", stages["spa"]),
+                "spd": effective_stat("spd", stages["spd"]),
+                "spe": effective_stat("spe", stages["spe"]),
+                "stages": dict(stages),
+                "pp": dict(state["pp"]),
+                "effects": {
+                    "guaranteedCrit": self._is_crit_guaranteed(match, name),
+                    "specialHalfTurns": effects["specialHalfTurns"],
+                    "physicalHalfTurns": effects["physicalHalfTurns"],
+                    "regenTurns": effects["regenTurns"],
+                    "dotTurns": effects["dotTurns"],
+                },
+                "alive": state["hp"] > 0,
+                "petId": state.get("petId"),
+                "petName": state.get("petName", "囧哥"),
+                "element": state.get("element"),
+                "skills": list(state.get("skills", [])),
+            }
+        return stats_view
+
+    def _build_team_view(self, match):
+        team_view = {}
+        for name in match["order"]:
+            active_id = match["activePet"].get(name)
+            rows = []
+            for pet in match.get("teams", {}).get(name, []):
+                pet_state = match["petStates"][name][pet["id"]]
+                rows.append({
+                    "id": pet["id"],
+                    "name": pet["name"],
+                    "element": pet.get("element"),
+                    "level": pet.get("level", PET_LEVEL_MIN),
+                    "assembled": bool(pet.get("assembled")),
+                    "active": pet["id"] == active_id,
+                    "hp": pet_state["hp"],
+                    "maxHp": pet_state["maxHp"],
+                    "alive": pet_state["hp"] > 0,
+                    "skills": list(pet.get("skills", [])),
+                    "pp": dict(pet_state.get("pp", {})),
+                })
+            team_view[name] = rows
+        return team_view
+
+    def _animation_state(self, match):
+        return {
+            "phase": match["phase"],
+            "order": list(match["order"]),
+            "round": match["round"],
+            "turn": match["turn"],
+            "winner": match["winner"],
+            "reason": match["reason"],
+            "activePet": dict(match.get("activePet", {})),
+            "stats": self._build_stats_view(match),
+            "team": self._build_team_view(match),
+            "skills": {
+                name: list(match.get("skills", {}).get(name, DEFAULT_SKILLS))
+                for name in match["order"]
+            },
+        }
+
+    def _record_animation(self, match, actor, action, skill_id, skill_name, log_start,
+                          extra=None):
+        new_logs = [dict(item) for item in match["log"][log_start:]]
+        match["animSeq"] = int(match.get("animSeq", 0)) + 1
+        frame = {
+            "seq": match["animSeq"],
+            "actor": actor,
+            "action": action,
+            "skillId": skill_id or "",
+            "skillName": skill_name or "",
+            "logs": new_logs,
+            "state": self._animation_state(match),
+        }
+        if isinstance(extra, dict):
+            frame.update(extra)
+        animations = match.setdefault("animations", [])
+        animations.append(frame)
+        if len(animations) > 16:
+            del animations[:-16]
+        return frame
+
     def _snapshot(self, username, now):
         self._housekeeping(now)
         in_market = any(p["username"] == username for p in self._players)
@@ -886,54 +998,8 @@ class MarketEngine:
             time_left = 0.0
             if match["phase"] == "battle" and match.get("turnStartedAt"):
                 time_left = max(0.0, min(float(TURN_SECONDS), TURN_SECONDS - (now - match["turnStartedAt"])))
-            stats_view = {}
-            for name, state in match["stats"].items():
-                stages = state["stages"]
-                effects = state["effects"]
-                stats_view[name] = {
-                    "hp": state["hp"],
-                    "maxHp": state["maxHp"],
-                    "level": state.get("level", PET_LEVEL_MIN),
-                    "atk": effective_stat("atk", stages["atk"]),
-                    "def": effective_stat("def", stages["def"]),
-                    "spa": effective_stat("spa", stages["spa"]),
-                    "spd": effective_stat("spd", stages["spd"]),
-                    "spe": effective_stat("spe", stages["spe"]),
-                    "stages": dict(stages),
-                    "pp": dict(state["pp"]),
-                    "effects": {
-                        "guaranteedCrit": self._is_crit_guaranteed(match, name),
-                        "specialHalfTurns": effects["specialHalfTurns"],
-                        "physicalHalfTurns": effects["physicalHalfTurns"],
-                        "regenTurns": effects["regenTurns"],
-                        "dotTurns": effects["dotTurns"],
-                    },
-                    "alive": state["hp"] > 0,
-                    "petId": state.get("petId"),
-                    "petName": state.get("petName", "囧哥"),
-                    "element": state.get("element"),
-                    "skills": list(state.get("skills", [])),
-                }
-            team_view = {}
-            for name in match["order"]:
-                active_id = match["activePet"].get(name)
-                rows = []
-                for pet in match.get("teams", {}).get(name, []):
-                    pet_state = match["petStates"][name][pet["id"]]
-                    rows.append({
-                        "id": pet["id"],
-                        "name": pet["name"],
-                        "element": pet.get("element"),
-                        "level": pet.get("level", PET_LEVEL_MIN),
-                        "assembled": bool(pet.get("assembled")),
-                        "active": pet["id"] == active_id,
-                        "hp": pet_state["hp"],
-                        "maxHp": pet_state["maxHp"],
-                        "alive": pet_state["hp"] > 0,
-                        "skills": list(pet.get("skills", [])),
-                        "pp": dict(pet_state.get("pp", {})),
-                    })
-                team_view[name] = rows
+            stats_view = self._build_stats_view(match)
+            team_view = self._build_team_view(match)
             match_view = {
                 "phase": match["phase"],
                 "order": list(match["order"]),
@@ -955,6 +1021,10 @@ class MarketEngine:
                     for name in match["order"]
                 },
                 "log": [dict(item) for item in match["log"][-40:]],
+                "animSeq": int(match.get("animSeq", 0)),
+                "animations": [
+                    dict(frame) for frame in match.get("animations", [])[-16:]
+                ],
             }
         return {
             "inMarket": in_market,

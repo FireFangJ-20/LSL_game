@@ -39,6 +39,14 @@
     renderedSkillsKey: null,
     renderedTeamKey: null,
     renderedTeamTurn: '',
+    displayData: null,
+    animating: false,
+    pendingData: null,
+    lastAnimSeq: 0,
+    battlePanel: 'skills',
+    currentSkillId: '',
+    figureLeftKey: '',
+    figureRightKey: ''
   };
 
   function showMarketToast(text, isError){
@@ -62,6 +70,9 @@
     if(countdownTimer){ clearInterval(countdownTimer); countdownTimer = null; }
     market.polling = false;
     market.acting = false;
+    market.animating = false;
+    market.pendingData = null;
+    if (LSL.battleUI && LSL.battleUI.music) LSL.battleUI.music.stop();
     hideMarketToast();
   }
 
@@ -81,6 +92,15 @@
     market.renderedSkillsKey = null;
     market.renderedTeamKey = null;
     market.renderedTeamTurn = '';
+    market.displayData = null;
+    market.animating = false;
+    market.pendingData = null;
+    market.lastAnimSeq = 0;
+    market.battlePanel = 'skills';
+    market.currentSkillId = '';
+    market.figureLeftKey = '';
+    market.figureRightKey = '';
+    rootEl.classList.remove('market-battle-mode');
     ui.marketMeName.textContent = user.username;
     hideMarketToast();
     ui.marketBattle.classList.add('hidden');
@@ -108,7 +128,7 @@
   }
 
   async function pollMarket(){
-    if(!market.active || market.polling) return;
+    if(!market.active || market.polling || market.acting) return;
     market.polling = true;
     try {
       const data = await LSL.api.get('/api/market/state', { token: LSL.auth.getToken() });
@@ -210,10 +230,11 @@
 
   async function useMarketSkill(skill){
     const st = market.state;
-    if(!st || market.acting) return;
+    if(!st || market.acting || market.animating) return;
     const match = st.market.match;
     const me = LSL.auth.getUser() ? LSL.auth.getUser().username : '';
     if(!match || match.phase !== 'battle' || !st.inMarket || match.turn !== me) return;
+    market.currentSkillId = skill;
     market.acting = true;
     updateBattleControls();
     try {
@@ -231,10 +252,11 @@
 
   async function useMarketSwitch(petId){
     const st = market.state;
-    if(!st || market.acting) return;
+    if(!st || market.acting || market.animating) return;
     const match = st.market.match;
     const me = LSL.auth.getUser() ? LSL.auth.getUser().username : '';
     if(!match || match.phase !== 'battle' || !st.inMarket || match.turn !== me) return;
+    market.battlePanel = 'skills';
     market.acting = true;
     updateBattleControls();
     try {
@@ -250,55 +272,6 @@
     }
   }
 
-  function updateBattleControls(){
-    const st = market.state;
-    const match = st && st.market ? st.market.match : null;
-    if(!match) return;
-    const me = LSL.auth.getUser() ? LSL.auth.getUser().username : '';
-    const inMarket = !!st.inMarket;
-    const myTurn = !!(inMarket && match.phase === 'battle' && match.turn === me);
-    const canAct = myTurn && !market.acting;
-    ui.battleSkills.querySelectorAll('.skill-btn').forEach(btn => {
-      const pp = Number(btn.getAttribute('data-pp'));
-      btn.disabled = !canAct || !(pp > 0);
-    });
-    if(ui.battleSwitch){
-      ui.battleSwitch.querySelectorAll('.pet-switch-btn').forEach(btn => {
-        const isActive = btn.getAttribute('data-active') === '1';
-        const alive = btn.getAttribute('data-alive') === '1';
-        btn.disabled = !canAct || isActive || !alive;
-      });
-    }
-    if(match.phase !== 'battle'){ ui.battleControlHint.textContent = ''; return; }
-    if(!inMarket){
-      ui.battleControlHint.textContent = '👀 观战中：人满了，你只能看着';
-    } else if(market.acting){
-      ui.battleControlHint.textContent = '⏳ 行动处理中…';
-    } else if(myTurn){
-      ui.battleControlHint.textContent = '⚡ 轮到你出手！选择技能，或切换囧哥（主动切换消耗本回合行动）';
-    } else {
-      ui.battleControlHint.textContent = '等待 ' + (match.turn || '对手') + ' 行动…（超时将自动随机释放技能）';
-    }
-  }
-
-  function updateBattleCountdown(){
-    if(!market.active) return;
-    const st = market.state;
-    const match = st && st.market ? st.market.match : null;
-    if(!match || match.phase !== 'battle') return;
-    const total = Number(match.turnSeconds) || 15;
-    const left = Math.max(0, (Number(market.anchorLeft) || 0) - (performance.now() - market.anchorAt) / 1000);
-    const urgent = left <= 3.0;
-    ui.battleTimerText.textContent = left.toFixed(1);
-    ui.battleTimerFill.style.width = clamp(left / total * 100, 0, 100).toFixed(1) + '%';
-    ui.battleTimerFill.classList.toggle('urgent', urgent);
-    ui.battleTimerTextBox.classList.toggle('urgent', urgent);
-    if(left <= 0 && !market.timeoutPolled){
-      market.timeoutPolled = true;
-      pollMarket();
-    }
-  }
-
   function syncMarketGamePresence(data){
     if(!LSL.presence) return;
     const match = data && data.market ? data.market.match : null;
@@ -308,47 +281,235 @@
     LSL.presence.setGame(playing ? 'market' : '');
   }
 
-  function formatBattleStat(value, stage){
-    const s = Number(stage) || 0;
-    return String(value) + (s ? ' (' + (s > 0 ? '+' : '') + s + ')' : '');
+  function marketSideNames(match, me, inMarket) {
+    const order = (match && match.order) || [];
+    const isParticipant = !!(inMarket && me && order.indexOf(me) >= 0);
+    if (isParticipant) {
+      const opp = order.find(function (n) { return n !== me; }) || '';
+      return { left: me, right: opp, isParticipant: true };
+    }
+    return {
+      left: order[0] || '',
+      right: order[1] || order[0] || '',
+      isParticipant: false
+    };
   }
 
-  function renderBattleSkills(skillIds, ppMap, skillMeta){
+  function marketSideLabel(sideNames, side) {
+    return side === 'left' ? sideNames.left : sideNames.right;
+  }
+
+  function cloneMarketMatchForDisplay(match, log) {
+    return Object.assign({}, match, {
+      log: (log || (match && match.log) || []).slice(),
+      animations: []
+    });
+  }
+
+  function makeMarketDisplayData(data) {
+    const copy = Object.assign({}, data);
+    copy.market = Object.assign({}, data.market);
+    copy.market.match = cloneMarketMatchForDisplay(
+      data.market.match,
+      data.market.match && data.market.match.log
+    );
+    return copy;
+  }
+
+  function mergeLogList(base, extra) {
+    const out = (base || []).slice();
+    const seen = {};
+    out.forEach(function (item) { if (item && item.id != null) seen[item.id] = true; });
+    (extra || []).forEach(function (item) {
+      if (!item) return;
+      if (item.id != null && seen[item.id]) return;
+      if (item.id != null) seen[item.id] = true;
+      out.push(item);
+    });
+    if (out.length > 80) out.splice(0, out.length - 80);
+    return out;
+  }
+
+  function renderMarketBattleLog(match) {
+    if (!ui.battleLog) return;
+    const log = (match && match.log) || [];
+    if (!log.length) {
+      ui.battleLog.innerHTML = '<div class="btl-log-empty">等待对战消息…</div>';
+      return;
+    }
+    ui.battleLog.innerHTML = log.map(function (item) {
+      const kind = String(item.kind || 'system').replace(/[^a-z]/g, '');
+      return '<div class="btl-log-line kind-' + kind + '">' + escHtml(item.text || '') + '</div>';
+    }).join('');
+    ui.battleLog.scrollTop = ui.battleLog.scrollHeight;
+  }
+
+  function updateMarketSkillPreview(meta, pp, maxPp) {
+    if (!ui.currentName) return;
+    if (!meta) {
+      ui.currentIco.textContent = '✨';
+      ui.currentName.textContent = '选择技能';
+      ui.currentMeta.textContent = '—';
+      return;
+    }
+    ui.currentIco.textContent = meta.emoji || '✨';
+    ui.currentName.textContent = meta.name || '';
+    const parts = [];
+    if (meta.power != null) parts.push('威力 ' + meta.power);
+    if (maxPp) parts.push('PP ' + (pp == null ? maxPp : pp) + '/' + maxPp);
+    if (meta.typeLabel) parts.push(meta.typeLabel);
+    ui.currentMeta.textContent = parts.join(' · ') || '—';
+  }
+
+  function renderMarketSkillPreview(skillIds, ppMap, skillMeta) {
+    const list = skillIds || [];
+    if (!list.length) { updateMarketSkillPreview(null); return; }
+    let sid = market.currentSkillId;
+    if (list.indexOf(sid) < 0) {
+      sid = list[0];
+      market.currentSkillId = sid;
+    }
+    const meta = (skillMeta || {})[sid] || { name: sid, emoji: '✨', type: 'status', typeLabel: '' };
+    const maxPp = Number(meta.pp) || 0;
+    const pp = ppMap && ppMap[sid] != null ? Number(ppMap[sid]) : 0;
+    updateMarketSkillPreview(meta, pp, maxPp);
+  }
+
+  function syncMarketPanelUI() {
+    if (!ui.skillPanel) return;
+    const panel = market.battlePanel || 'skills';
+    ui.skillPanel.classList.toggle('hidden', panel !== 'skills');
+    ui.itemPanel.classList.toggle('hidden', panel !== 'item');
+    ui.petPanel.classList.toggle('hidden', panel !== 'pets');
+    (ui.cmdButtons || []).forEach(function (btn) {
+      const cmd = btn.getAttribute('data-market-command');
+      const activeCmd = panel === 'pets' ? 'pet' : panel;
+      btn.classList.toggle('active', cmd === activeCmd);
+    });
+    if (panel === 'skills') {
+      ui.panelTitle.textContent = '⚔️ 选择技能';
+      ui.panelHint.textContent = '点击技能立即释放 · 超时自动随机释放';
+    } else if (panel === 'item') {
+      ui.panelTitle.textContent = '🎒 道具';
+      ui.panelHint.textContent = '暂未开放 · 接口已预留';
+    } else {
+      ui.panelTitle.textContent = '🐣 精灵 · 切换囧哥';
+      ui.panelHint.textContent = '主动切换消耗本回合行动';
+    }
+  }
+
+  function setMarketPanel(panel) {
+    market.battlePanel = panel;
+    syncMarketPanelUI();
+    if (panel === 'pets') renderMarketBattle(market.displayData || market.state);
+  }
+
+  function renderBattleSkills(skillIds, ppMap, skillMeta, options) {
+    options = options || {};
     const list = (skillIds || []).slice();
     const pp = ppMap || {};
     const metaMap = skillMeta || {};
-    const key = list.map(function(id){
-      const m = metaMap[id] || {};
-      return id + ':' + (Number(pp[id]) || 0) + ':' + (m.name || '') + ':' + (m.short || '');
-    }).join(',');
-    if(market.renderedSkillsKey === key) return;
-    market.renderedSkillsKey = key;
-    ui.battleSkills.innerHTML = list.map(function(id){
-      const meta = metaMap[id] || { name: id, emoji: '✨', short: '', pp: 0, type: 'status' };
+    const canAct = !!options.canAct;
+    const finished = !!options.finished;
+    if (!ui.battleSkills) return;
+    if (!list.length) {
+      ui.battleSkills.style.setProperty('--skill-cols', '1');
+      ui.battleSkills.innerHTML = '<div class="btl-empty-panel" style="grid-column:1/-1"><b>' +
+        (options.emptyTitle || '没有可用技能') + '</b><small>' +
+        escHtml(options.emptySub || '') + '</small></div>';
+      updateMarketSkillPreview(null);
+      return;
+    }
+    if (market.currentSkillId && list.indexOf(market.currentSkillId) < 0) {
+      market.currentSkillId = '';
+    }
+    if (!market.currentSkillId) market.currentSkillId = list[0];
+    ui.battleSkills.style.setProperty('--skill-cols', String(Math.min(4, Math.max(1, list.length))));
+    ui.battleSkills.innerHTML = list.map(function (id) {
+      const meta = metaMap[id] || { name: id, emoji: '✨', short: '', pp: 0, type: 'status', typeLabel: '', power: null, description: '' };
       const left = Number(pp[id]) || 0;
       const typeCls = ['physical', 'special', 'status'].indexOf(meta.type) >= 0 ? meta.type : 'status';
-      return '<button type="button" class="skill-btn skill-' + typeCls + '" data-skill="' + escHtml(id) +
-        '" data-pp="' + left + '">' +
-        '<span class="skill-ico">' + escHtml(meta.emoji || '✨') + '</span>' +
-        '<span class="skill-info"><b>' + escHtml(meta.name || id) + '</b><small>PP ' + left + '/' +
-        (Number(meta.pp) || 0) + ' · ' + escHtml(meta.short || meta.description || '') + '</small></span></button>';
+      const disabled = !canAct || left <= 0 || finished;
+      const powerText = meta.power != null ? String(meta.power) : '—';
+      return '<button type="button" class="btl-skill-card ' + typeCls +
+        (market.currentSkillId === id ? ' current' : '') + '"' +
+        ' data-skill="' + escHtml(id) + '" data-pp="' + left + '"' +
+        ' title="' + escHtml(meta.description || meta.short || '') + '"' +
+        (disabled ? ' disabled' : '') + '>' +
+        '<div class="btl-skill-top">' +
+          '<span class="btl-skill-ico">' + escHtml(meta.emoji || '✨') + '</span>' +
+          '<span class="btl-skill-name">' + escHtml(meta.name || id) + '</span>' +
+          '<span class="btl-skill-type">' + escHtml(meta.typeLabel || '') + '</span>' +
+        '</div>' +
+        '<div class="btl-skill-stats"><span>PP <b>' + left + '/' + (Number(meta.pp) || 0) + '</b></span>' +
+          '<span>威力 <b>' + escHtml(powerText) + '</b></span></div>' +
+        '<div class="btl-skill-desc">' + escHtml(meta.short || meta.description || '') + '</div>' +
+        '</button>';
     }).join('');
-    ui.battleSkills.style.gridTemplateColumns = 'repeat(' + Math.max(1, list.length) + ',minmax(0,1fr))';
+    renderMarketSkillPreview(list, pp, metaMap);
   }
 
-  function renderMarket(data){
+  function renderBattleTeam(match, me, isParticipant, data, canAct, finished) {
+    if (!ui.battleSwitch) return;
+    const team = (isParticipant && match.team && match.team[me]) ? match.team[me] : [];
+    if (!isParticipant) {
+      ui.battleSwitch.innerHTML = '<div class="btl-empty-panel" style="grid-column:1/-1"><b>👀 观战中</b><small>只能在观战视角查看对局</small></div>';
+      return;
+    }
+    if (!team.length) {
+      ui.battleSwitch.innerHTML = '<div class="btl-empty-panel" style="grid-column:1/-1"><b>没有可出战的囧哥</b></div>';
+      return;
+    }
+    const elems = elementMetaMap(data);
+    ui.battleSwitch.innerHTML = team.map(function (pet) {
+      const el = elementOf(elems, pet.element);
+      const active = !!(match.activePet && match.activePet[me] === pet.id);
+      const alive = pet.alive !== false && Number(pet.hp) > 0;
+      const disabled = !canAct || finished || active || !alive;
+      const hpMax = Number(pet.maxHp) || 1;
+      const hpPct = Math.max(0, Math.min(100, Number(pet.hp) / hpMax * 100));
+      return '<button type="button" class="btl-pet-card' + (active ? ' active' : '') + (alive ? '' : ' dead') + '"' +
+        ' data-pet-switch="' + escHtml(pet.id) + '"' +
+        ' data-active="' + (active ? '1' : '0') + '" data-alive="' + (alive ? '1' : '0') + '"' +
+        (disabled ? ' disabled' : '') + '>' +
+        '<span class="btl-pet-ico">' + escHtml(el.emoji || '❓') + '</span>' +
+        '<span class="btl-pet-info"><b>' + escHtml(pet.name || '囧哥') + '</b>' +
+          '<small>' + (Number(pet.level) || 1) + '级 · ' + (active ? '当前出战' : (alive ? ('HP ' + pet.hp + '/' + pet.maxHp) : '已倒下')) + '</small>' +
+          '<span class="btl-pet-hp"><i style="width:' + hpPct.toFixed(1) + '%"></i></span></span>' +
+        '</button>';
+    }).join('');
+  }
+
+  function renderMarket(data) {
     market.state = data;
     syncMarketGamePresence(data);
     const m = data.market;
     const me = data.me || (LSL.auth.getUser() ? LSL.auth.getUser().username : '');
     ui.marketMeName.textContent = me;
     const match = m.match;
-    // 参与者始终进入对战/结算视图；旁观者只有场内满员时才能观战
     const showBattle = !!(match && (data.inMarket || m.isFull));
+    rootEl.classList.toggle('market-battle-mode', showBattle);
     ui.marketRoom.classList.toggle('hidden', showBattle);
     ui.marketBattle.classList.toggle('hidden', !showBattle);
-    if(showBattle) renderMarketBattle(data);
-    else renderMarketRoomView(data);
+    if (showBattle && match && match.phase === 'battle') {
+      if (LSL.battleUI && LSL.battleUI.music) LSL.battleUI.music.start();
+    } else if (LSL.battleUI && LSL.battleUI.music) {
+      LSL.battleUI.music.stop();
+    }
+    if (showBattle) {
+      handleMarketBattleData(data);
+    } else {
+      market.displayData = null;
+      market.animating = false;
+      market.pendingData = null;
+      market.lastAnimSeq = 0;
+      market.battlePanel = 'skills';
+      market.currentSkillId = '';
+      market.figureLeftKey = '';
+      market.figureRightKey = '';
+      ui.battleResult.classList.add('hidden');
+      renderMarketRoomView(data);
+    }
   }
 
   function renderMarketRoomView(data){
@@ -412,158 +573,346 @@
     if(market.acting) setMarketActionButtonsDisabled(true);
   }
 
-  function elementMetaMap(data){
+  function elementMetaMap(data) {
     const map = {};
     const list = (data && data.elementMeta && data.elementMeta.elements) || [];
-    list.forEach(function(item){ if(item && item.id) map[item.id] = item; });
+    list.forEach(function (item) { if (item && item.id) map[item.id] = item; });
     return map;
   }
 
-  function elementOf(map, elementId){
+  function elementOf(map, elementId) {
     return map[elementId] || { id: elementId || '', label: '', emoji: '❓', counters: [] };
   }
 
-  function renderBattleTeam(match, me, isParticipant, data){
-    if(!ui.battleSwitchBox || !ui.battleSwitch) return;
-    const team = (isParticipant && match.team && match.team[me]) ? match.team[me] : [];
-    const show = isParticipant && match.phase === 'battle' && team.length > 1;
-    ui.battleSwitchBox.classList.toggle('hidden', !show);
-    if(!show){
-      ui.battleSwitch.innerHTML = '';
-      market.renderedTeamKey = '';
-      return;
-    }
-    const myTurn = match.turn === me;
-    const key = team.map(function(p){
-      return [p.id, p.name, p.element || '', p.level || 1, p.hp, p.alive ? 1 : 0,
-        (match.activePet && match.activePet[me] === p.id) ? 1 : 0].join(':');
-    }).join(',') + '|' + (myTurn ? '1' : '0') + '|' + (market.acting ? '1' : '0');
-    if(market.renderedTeamKey === key) return;
-    market.renderedTeamKey = key;
-    const elems = elementMetaMap(data);
-    ui.battleSwitch.innerHTML = team.map(function(pet){
-      const el = elementOf(elems, pet.element);
-      const active = !!(match.activePet && match.activePet[me] === pet.id);
-      const alive = pet.alive !== false && Number(pet.hp) > 0;
-      const disabled = !myTurn || market.acting || active || !alive;
-      const stateText = (Number(pet.level) || 1) + '级 · ' + (active ? '当前出战' : (alive ? ('HP ' + pet.hp + '/' + pet.maxHp) : '已倒下'));
-      return '<button type="button" class="pet-switch-btn' + (active ? ' active' : '') + (alive ? '' : ' dead') + '"' +
-        ' data-pet-switch="' + escHtml(pet.id) + '" data-active="' + (active ? '1' : '0') + '" data-alive="' + (alive ? '1' : '0') + '"' +
-        (disabled ? ' disabled' : '') + '>' +
-        '<span class="pst-ico">' + escHtml(el.emoji || '❓') + '</span>' +
-        '<span class="pst-info"><b>' + escHtml(pet.name || '囧哥') + '</b><small>' + escHtml(stateText) + '</small></span>' +
-        '</button>';
-    }).join('');
+  function isMarketParticipant(data) {
+    const match = data && data.market ? data.market.match : null;
+    const me = data && data.me;
+    return !!(data && data.inMarket && match && match.order && match.order.indexOf(me) >= 0);
   }
 
-  function renderMarketBattle(data){
-    const m = data.market;
-    const match = m.match;
+  function renderMarketBattle(data) {
+    data = data || market.displayData || market.state;
+    if (!data || !data.market || !data.market.match) return;
+    const match = data.market.match;
     const me = data.me || (LSL.auth.getUser() ? LSL.auth.getUser().username : '');
     const inMarket = !!data.inMarket;
-    const isParticipant = inMarket && (match.order || []).indexOf(me) !== -1;
+    const isParticipant = inMarket && (match.order || []).indexOf(me) >= 0;
     const isSpectator = !isParticipant;
     const finished = match.phase === 'finished';
-    const order = match.order || [];
-    const matchTitles = match.titles || {};
-    const mySkills = (isParticipant && match.skills && match.skills[me]) ? match.skills[me] : [];
-    const myState = (isParticipant && match.stats && match.stats[me]) ? match.stats[me] : {};
+    const sideNames = marketSideNames(match, me, inMarket);
     const elems = elementMetaMap(data);
-    renderBattleSkills(mySkills, myState.pp || {}, data.skillMeta || {});
-    renderBattleTeam(match, me, isParticipant, data);
+    const matchTitles = match.titles || {};
+    const canAct = !!(isParticipant && !finished && !market.acting && !market.animating && match.turn === me);
 
-    for(let i = 0; i < 2; i++){
-      const name = order[i] || '';
+    function fillSideHud(side, name) {
       const stat = (match.stats && match.stats[name]) || {
-        hp: 0, maxHp: 150, level: 1, atk: 0, def: 0, spa: 0, spd: 0, spe: 0, stages: {}, alive: false
+        hp: 0, maxHp: 150, level: 1, atk: 80, def: 80, spa: 100, spd: 90, spe: 100,
+        stages: {}, effects: {}, petName: '囧哥', element: '', alive: false
       };
-      const stages = stat.stages || {};
-      const f = ui.fighters[i];
-      const isWinner = finished && match.winner === name;
-      const isTurn = !finished && match.turn === name;
+      const isLeft = side === 'left';
       const el = elementOf(elems, stat.element);
-      const teamRows = (match.team && match.team[name]) || [];
-      const aliveCount = teamRows.filter(function(p){ return p.alive !== false && Number(p.hp) > 0; }).length;
-      const teamText = teamRows.length > 1 ? (' · 队伍 ' + aliveCount + '/' + teamRows.length) : '';
-      f.name.textContent = name || '—';
-      f.title.innerHTML = LSL.util.titleBadge(matchTitles[name]);
-      f.avatar.textContent = stat.element ? (el.emoji || '❓') : firstChar(name || '?');
-      f.sub.textContent = (name === me ? '你' : (isParticipant ? '对手' : '选手')) + ' · ' +
-        (Number(stat.level) || 1) + '级 · ' + (stat.petName || '囧哥') + teamText;
-      f.turn.classList.toggle('hidden', !isTurn);
-      f.root.classList.toggle('turn-active', isTurn);
-      f.root.classList.toggle('winner', isWinner);
-      f.root.classList.toggle('dead', stat.hp <= 0);
-      const pct = stat.maxHp > 0 ? clamp(stat.hp / stat.maxHp * 100, 0, 100) : 0;
-      f.hpFill.style.width = pct.toFixed(1) + '%';
-      f.hpFill.classList.toggle('low', pct <= 35);
-      f.hpText.textContent = stat.hp + ' / ' + stat.maxHp;
-      f.atk.textContent = formatBattleStat(stat.atk, stages.atk);
-      f.def.textContent = formatBattleStat(stat.def, stages.def);
-      f.spa.textContent = formatBattleStat(stat.spa, stages.spa);
-      f.spd.textContent = formatBattleStat(stat.spd, stages.spd);
-      f.spe.textContent = formatBattleStat(stat.spe, stages.spe);
+      const prefix = isLeft ? 'left' : 'right';
+      const uiStart = isLeft ? ui.left : ui.right;
+      uiStart.avatar.textContent = stat.element ? (el.emoji || '❓') : firstChar(name || '?');
+      uiStart.lv.textContent = 'Lv.' + (Number(stat.level) || 1);
+      const nameText = name || '—';
+      const thin = (stat.petName || '囧哥') + (el.label ? ' · ' + el.label : '') + (name === me ? ' · 你' : '');
+      uiStart.name.innerHTML = escHtml(nameText) + '<span class="btl-thin">' + escHtml(thin) + '</span>';
+      uiStart.title.innerHTML = LSL.util.titleBadge ? LSL.util.titleBadge(matchTitles[name]) : '';
+      const hp = Math.max(0, Number(stat.hp) || 0);
+      const maxHp = Number(stat.maxHp) || 1;
+      const pct = Math.max(0, Math.min(100, hp / maxHp * 100));
+      uiStart.hpFill.style.width = pct.toFixed(1) + '%';
+      uiStart.hpFill.classList.toggle('low', pct <= 35);
+      uiStart.hpText.textContent = hp + ' / ' + maxHp;
+      uiStart.stats.innerHTML = LSL.battleUI.statChipsHtml(stat, stat.stages || {});
+      const chips = [];
+      const eff = stat.effects || {};
+      if (eff.guaranteedCrit) chips.push(LSL.battleUI.statusChip('💥 必定暴击', 'red'));
+      if (Number(eff.specialHalfTurns) > 0) chips.push(LSL.battleUI.statusChip('✨ 特攻减半 ' + eff.specialHalfTurns, 'blue'));
+      if (Number(eff.physicalHalfTurns) > 0) chips.push(LSL.battleUI.statusChip('⚔️ 物攻减半 ' + eff.physicalHalfTurns, 'blue'));
+      if (Number(eff.regenTurns) > 0) chips.push(LSL.battleUI.statusChip('💚 喘息回复 ' + eff.regenTurns, 'green'));
+      if (Number(eff.dotTurns) > 0) chips.push(LSL.battleUI.statusChip('🌬️ 逆风尿 ' + eff.dotTurns, 'purple'));
+      if (finished && match.winner === name) chips.push(LSL.battleUI.statusChip('🏆 本局获胜', 'green'));
+      if (hp <= 0) chips.push(LSL.battleUI.statusChip('💀 已倒下', 'red'));
+      uiStart.status.innerHTML = chips.join('');
+      const figKey = [name, stat.petId || stat.petName || '', stat.element || '', stat.level || 1].join('|');
+      if (market['figure' + (isLeft ? 'Left' : 'Right') + 'Key'] !== figKey) {
+        market['figure' + (isLeft ? 'Left' : 'Right') + 'Key'] = figKey;
+        uiStart.figure.innerHTML = LSL.battleUI.spriteHtml({
+          element: stat.element,
+          name: stat.petName || name || '囧哥',
+          kind: 'pet',
+          side: side
+        });
+      }
     }
+
+    fillSideHud('left', sideNames.left);
+    fillSideHud('right', sideNames.right);
 
     ui.battleRound.textContent = finished ? '对局结束' : ('第 ' + match.round + ' 回合');
-    ui.battleTurnText.classList.remove('mine');
-    if(finished){
-      ui.battleTurnText.textContent = match.winner ? (match.winner + ' 获胜！') : '对局结束';
-    } else if(isSpectator){
-      ui.battleTurnText.textContent = '👀 观战中 · 轮到 ' + match.turn;
-    } else if(match.turn === me){
-      ui.battleTurnText.textContent = '⚡ 轮到你出手！';
-      ui.battleTurnText.classList.add('mine');
+    ui.battleLogRound.textContent = finished ? '对局结束' : ('第 ' + match.round + ' 回合');
+    if (finished) {
+      ui.battleTurn.textContent = match.winner ? (match.winner + ' 获胜！') : '对局结束';
+      ui.battleTurn.className = 'btl-turn-text';
+    } else if (market.animating || market.acting) {
+      ui.battleTurn.textContent = '⏳ 行动结算中…';
+      ui.battleTurn.className = 'btl-turn-text';
+    } else if (isSpectator) {
+      ui.battleTurn.textContent = '👀 观战中 · 轮到 ' + (match.turn || '选手');
+      ui.battleTurn.className = 'btl-turn-text';
+    } else if (match.turn === me) {
+      ui.battleTurn.textContent = '⚡ 轮到你出手！';
+      ui.battleTurn.className = 'btl-turn-text mine';
     } else {
-      ui.battleTurnText.textContent = '等待 ' + match.turn + ' 出手…';
+      ui.battleTurn.textContent = '等待 ' + (match.turn || '对手') + ' 出手…';
+      ui.battleTurn.className = 'btl-turn-text enemy';
     }
+    const subParts = [];
+    if (sideNames.left) subParts.push(sideNames.left);
+    if (sideNames.right) subParts.push(sideNames.right);
+    ui.battleSub.textContent = (isSpectator ? '观战席 · ' : '') + subParts.join(' vs ') +
+      (match.phase === 'battle' ? '' : ' · 对局结束');
 
     ui.battleTimerBox.classList.toggle('hidden', finished);
-    if(!finished){
+    if (!finished) {
       const turnKey = (match.turn || '') + ':' + match.round;
-      if(market.turnKey !== turnKey){
+      if (market.turnKey !== turnKey) {
         market.turnKey = turnKey;
         market.timeoutPolled = false;
       }
       market.anchorAt = performance.now();
-      market.anchorLeft = Number(match.turnTimeLeft) || 0;
+      market.anchorLeft = Number(match.turnLeft != null ? match.turnLeft : match.turnTimeLeft) || 0;
     }
 
-    const log = match.log || [];
-    const lastId = log.length ? log[log.length - 1].id : 0;
-    let logHtml = '';
-    if(!log.length){
-      logHtml = '<div class="log-empty">等待对战消息…</div>';
+    renderMarketBattleLog(match);
+
+    const mySkills = (isParticipant && match.skills && match.skills[me]) ? match.skills[me] : [];
+    const myState = (isParticipant && match.stats && match.stats[me]) ? match.stats[me] : {};
+    if (isSpectator) {
+      renderBattleSkills([], {}, data.skillMeta || {}, {
+        canAct: false,
+        finished: finished,
+        emptyTitle: '👀 观战中',
+        emptySub: '人满了，你只能看着'
+      });
     } else {
-      log.forEach(item => {
-        const kind = String(item.kind || 'system').replace(/[^a-z]/g, '');
-        logHtml += '<div class="log-line kind-' + kind + '">' + escHtml(item.text) + '</div>';
+      renderBattleSkills(mySkills, myState.pp || {}, data.skillMeta || {}, {
+        canAct: canAct,
+        finished: finished,
+        emptyTitle: '没有可用技能',
+        emptySub: '请检查这只囧哥的携带技能'
       });
     }
-    ui.battleLog.innerHTML = logHtml;
-    if(lastId !== market.lastLogId){
-      market.lastLogId = lastId;
-      ui.battleLog.scrollTop = ui.battleLog.scrollHeight;
-    }
+    renderBattleTeam(match, me, isParticipant, data, canAct, finished);
 
-    if(!finished){
-      market.accountRefreshed = false;
-      ui.battleResult.classList.add('hidden');
-      ui.battleControls.classList.remove('hidden');
-      ui.btnBattleLeave.classList.toggle('hidden', !inMarket);
-      updateBattleControls();
-      updateBattleCountdown();
-    } else {
-      ui.battleControls.classList.add('hidden');
-      renderBattleResult(data, isParticipant);
-      if(!market.accountRefreshed){
-        market.accountRefreshed = true;
-        LSL.auth.refresh();
+    ui.battleControls.classList.toggle('hidden', finished);
+    if (finished) {
+      ui.battleTimerBox.classList.add('hidden');
+    }
+    syncMarketPanelUI();
+    if (!finished) ui.battleResult.classList.add('hidden');
+  }
+
+  function captureMarketSides() {
+    const data = market.displayData;
+    if (!data || !data.market || !data.market.match) return null;
+    const match = data.market.match;
+    const me = data.me || (LSL.auth.getUser() ? LSL.auth.getUser().username : '');
+    const sideNames = marketSideNames(match, me, data.inMarket);
+    const sideInfo = function (name) {
+      const stat = (match.stats && match.stats[name]) || {};
+      return {
+        hp: Number(stat.hp) || 0,
+        maxHp: Number(stat.maxHp) || 0,
+        stages: stat.stages || {},
+        petKey: String(stat.petId || stat.petName || name || '')
+      };
+    };
+    return { left: sideInfo(sideNames.left), right: sideInfo(sideNames.right) };
+  }
+
+  function mergeMarketFrameState(frameState) {
+    if (!market.displayData || !frameState) return;
+    const current = market.displayData.market.match;
+    market.displayData.market.match = Object.assign({}, current, frameState, {
+      log: (current.log || []).slice(),
+      animations: [],
+      titles: current.titles || {}
+    });
+  }
+
+  function appendMarketDisplayLogs(logs) {
+    if (!market.displayData || !logs || !logs.length) return;
+    const current = market.displayData.market.match;
+    current.log = mergeLogList(current.log, logs);
+  }
+
+  function resetMarketBattleDisplay(data) {
+    market.displayData = makeMarketDisplayData(data);
+    const match = data.market.match;
+    market.lastAnimSeq = Number(match.animSeq) || 0;
+    market.battlePanel = 'skills';
+    market.currentSkillId = '';
+    market.figureLeftKey = '';
+    market.figureRightKey = '';
+    market.pendingData = null;
+    market.animating = false;
+    ui.battleResult.classList.add('hidden');
+    renderMarketBattle(market.displayData);
+  }
+
+  async function playMarketAnimations(data, frames) {
+    market.animating = true;
+    market.pendingData = null;
+    const match = data.market.match;
+    let maxSeq = market.lastAnimSeq;
+    frames.forEach(function (f) { maxSeq = Math.max(maxSeq, Number(f.seq) || 0); });
+    market.lastAnimSeq = maxSeq;
+    market.currentSkillId = '';
+    renderMarketBattle(market.displayData);
+    const sideNames = marketSideNames(match, data.me, data.inMarket);
+    await LSL.battleUI.playTimeline({
+      frames: frames,
+      root: ui.btlScene,
+      leftFigure: ui.leftFigure,
+      rightFigure: ui.rightFigure,
+      bannerEl: ui.battleBanner,
+      floatLayer: ui.floatLayer,
+      speed: 1,
+      isAlive: function () { return !!market.active; },
+      sideOf: function (frame) {
+        if (frame.actor === sideNames.left) return 'left';
+        if (frame.actor === sideNames.right) return 'right';
+        return 'system';
+      },
+      actorLabel: function (frame, side) {
+        if (side === 'left') return sideNames.left || '选手';
+        if (side === 'right') return sideNames.right || '对手';
+        return frame.actor || '';
+      },
+      skillMetaOf: function (frame) {
+        const meta = (data.skillMeta || {})[frame.skillId];
+        if (meta) return meta;
+        return {
+          name: frame.skillName || frame.skillId || '',
+          emoji: '✨',
+          type: 'status',
+          typeLabel: '',
+          power: null,
+          pp: 0,
+          short: '',
+          description: ''
+        };
+      },
+      capture: captureMarketSides,
+      applyState: function (frameState) {
+        mergeMarketFrameState(frameState);
+        renderMarketBattle(market.displayData);
+      },
+      appendLogs: function (logs) {
+        appendMarketDisplayLogs(logs);
+        renderMarketBattle(market.displayData);
       }
+    });
+    market.animating = false;
+    if (!market.active) return;
+    market.lastAnimSeq = Math.max(market.lastAnimSeq, Number(match.animSeq) || 0);
+    market.displayData = makeMarketDisplayData(data);
+    market.currentSkillId = '';
+    renderMarketBattle(market.displayData);
+    if (data.market.match.phase === 'finished') {
+      renderBattleResult(data, isMarketParticipant(data));
+    } else {
+      ui.battleResult.classList.add('hidden');
+    }
+    if (market.pendingData) {
+      const pending = market.pendingData;
+      market.pendingData = null;
+      handleMarketBattleData(pending);
     }
   }
 
-  function renderBattleResult(data, isParticipant){
+  function handleMarketBattleData(data) {
+    const match = data && data.market ? data.market.match : null;
+    if (!match) return;
+    if (market.animating) {
+      market.pendingData = data;
+      return;
+    }
+    const prevMatch = market.displayData && market.displayData.market
+      ? market.displayData.market.match : null;
+    const isNewBattle = !prevMatch || prevMatch.phase !== 'battle' ||
+      (Number(match.animSeq) || 0) < market.lastAnimSeq;
+    if (isNewBattle) {
+      resetMarketBattleDisplay(data);
+      if (match.phase === 'finished') {
+        renderBattleResult(data, isMarketParticipant(data));
+      }
+      return;
+    }
+    const frames = (match.animations || []).filter(function (f) {
+      return (Number(f.seq) || 0) > market.lastAnimSeq;
+    });
+    if (frames.length) {
+      playMarketAnimations(data, frames);
+      return;
+    }
+    market.displayData = makeMarketDisplayData(data);
+    market.lastAnimSeq = Number(match.animSeq) || market.lastAnimSeq;
+    renderMarketBattle(market.displayData);
+    if (match.phase === 'finished') {
+      renderBattleResult(data, isMarketParticipant(data));
+    } else {
+      ui.battleResult.classList.add('hidden');
+    }
+  }
+
+  function updateBattleControls() {
+    const st = market.displayData || market.state;
+    const match = st && st.market ? st.market.match : null;
+    if (!match) return;
+    const me = LSL.auth.getUser() ? LSL.auth.getUser().username : '';
+    const inMarket = !!st.inMarket;
+    const myTurn = !!(inMarket && match.phase === 'battle' && match.turn === me);
+    const canAct = myTurn && !market.acting && !market.animating;
+    if (ui.battleSkills) {
+      ui.battleSkills.querySelectorAll('.btl-skill-card').forEach(function (btn) {
+        const pp = Number(btn.getAttribute('data-pp'));
+        btn.disabled = !canAct || !(pp > 0);
+      });
+    }
+    if (ui.battleSwitch) {
+      ui.battleSwitch.querySelectorAll('.btl-pet-card').forEach(function (btn) {
+        const isActive = btn.getAttribute('data-active') === '1';
+        const alive = btn.getAttribute('data-alive') === '1';
+        btn.disabled = !canAct || isActive || !alive;
+      });
+    }
+  }
+
+  function updateBattleCountdown() {
+    if (!market.active) return;
+    const st = market.state;
+    const match = st && st.market ? st.market.match : null;
+    if (!match || match.phase !== 'battle') return;
+    const total = Number(match.turnSeconds) || 15;
+    const left = Math.max(0, (Number(market.anchorLeft) || 0) - (performance.now() - market.anchorAt) / 1000);
+    const urgent = left <= 3.0;
+    if (ui.battleTimerText) ui.battleTimerText.textContent = left.toFixed(1);
+    if (ui.battleTimerFill) {
+      ui.battleTimerFill.style.width = clamp(left / total * 100, 0, 100).toFixed(1) + '%';
+      ui.battleTimerFill.classList.toggle('urgent', urgent);
+    }
+    if (ui.battleTimerTextBox) ui.battleTimerTextBox.classList.toggle('urgent', urgent);
+    if (left <= 0 && !market.timeoutPolled) {
+      market.timeoutPolled = true;
+      pollMarket();
+    }
+  }
+
+  function renderBattleResult(data, isParticipant) {
     const match = data.market.match;
     const me = data.me || (LSL.auth.getUser() ? LSL.auth.getUser().username : '');
     const won = match.winner === me;
@@ -571,10 +920,10 @@
     ui.battleResult.classList.remove('hidden');
     card.classList.toggle('lose', isParticipant && !won);
     ui.btnBattleAgain.disabled = false;
-    if(isParticipant){
+    if (isParticipant) {
       ui.battleResultEmoji.textContent = won ? '🏆' : '💔';
       ui.battleResultTitle.textContent = won ? '胜利！' : '惜败…';
-      if(won){
+      if (won) {
         ui.battleResultSub.textContent = match.awarded ? ('获得 ' + match.reward + ' 积分，已计入累计积分！') : '本局获胜！';
         ui.battleResultReason.textContent = '获胜原因：' + (match.reason || '击败了对手');
       } else {
@@ -582,15 +931,23 @@
         ui.battleResultReason.textContent = '落败原因：' + (match.reason || '对手更胜一筹');
       }
       ui.battleResultActions.classList.remove('hidden');
+      ui.btnBattleAgain.classList.remove('hidden');
+      ui.btnBattleLeaveResult.textContent = '离开农贸市场';
       ui.battleResultWait.classList.add('hidden');
     } else {
       ui.battleResultEmoji.textContent = '👀';
       ui.battleResultTitle.textContent = match.winner ? (match.winner + ' 获胜') : '对局结束';
       ui.battleResultSub.textContent = '人满了，你只能看着 · 本局已结束';
       ui.battleResultReason.textContent = match.reason ? ('获胜原因：' + match.reason) : '';
-      ui.battleResultActions.classList.add('hidden');
-      ui.battleResultWait.textContent = '可以留在观战等待下一局开始，或点击左上角返回大厅。';
+      ui.battleResultActions.classList.remove('hidden');
+      ui.btnBattleAgain.classList.add('hidden');
+      ui.btnBattleLeaveResult.textContent = '返回大厅';
+      ui.battleResultWait.textContent = '可以留在观战等待下一局开始，或点击下方按钮返回大厅。';
       ui.battleResultWait.classList.remove('hidden');
+    }
+    if (!market.accountRefreshed && match.phase === 'finished') {
+      market.accountRefreshed = true;
+      LSL.auth.refresh();
     }
   }
 
@@ -645,62 +1002,110 @@
           </aside>
         </div>
 
-        <!-- 对战 / 结算 / 旁观 -->
+        <!-- 对战 / 结算 / 旁观（赛尔号风格重制） -->
         <div id="marketBattle" class="market-battle hidden">
-          <div class="battle-arena">
-            <div class="battle-fighters">
-              <div class="fighter-card" id="fighter0">
-                <div class="fighter-head">
-                  <span class="fighter-avatar" id="fighterAvatar0">囧</span>
-                  <div>
-                    <div class="fighter-name-row"><div class="fighter-name" id="fighterName0">—</div><span class="fighter-title" id="fighterTitle0"></span></div>
-                    <div class="fighter-sub" id="fighterSub0">—</div>
+          <div class="btl-scene" id="marketBtlScene">
+            <div class="btl-topbar">
+              <div class="btl-hud btl-hud-left">
+                <div class="btl-avatar-frame">
+                  <div class="btl-avatar" id="marketLeftAvatar">🐣</div>
+                  <span class="btl-lv-badge" id="marketLeftLv">Lv.1</span>
+                </div>
+                <div class="btl-hud-main">
+                  <div class="btl-hud-name-wrap">
+                    <div class="btl-name" id="marketLeftName">—</div>
+                    <div class="btl-hud-title" id="marketLeftTitle"></div>
                   </div>
-                  <span class="turn-badge hidden" id="fighterTurn0">出手</span>
-                </div>
-                <div class="hp-row"><span>HP</span><div class="hp-track"><div class="hp-fill" id="fighterHpFill0"></div></div><b id="fighterHpText0">150 / 150</b></div>
-                <div class="fighter-stats"><span>⚔️ 攻击 <b id="fighterAtk0">80</b></span><span>🛡️ 防御 <b id="fighterDef0">80</b></span><span>✨ 特攻 <b id="fighterSpa0">100</b></span><span>🔮 特防 <b id="fighterSpd0">90</b></span><span>💨 速度 <b id="fighterSpe0">100</b></span></div>
-              </div>
-              <div class="battle-vs">VS</div>
-              <div class="fighter-card" id="fighter1">
-                <div class="fighter-head">
-                  <span class="fighter-avatar" id="fighterAvatar1">囧</span>
-                  <div>
-                    <div class="fighter-name-row"><div class="fighter-name" id="fighterName1">—</div><span class="fighter-title" id="fighterTitle1"></span></div>
-                    <div class="fighter-sub" id="fighterSub1">—</div>
+                  <div class="btl-hpbar">
+                    <div class="btl-hp-fill player" id="marketLeftHpFill"></div>
+                    <span class="btl-hp-text" id="marketLeftHpText">0 / 0</span>
                   </div>
-                  <span class="turn-badge hidden" id="fighterTurn1">出手</span>
-                </div>
-                <div class="hp-row"><span>HP</span><div class="hp-track"><div class="hp-fill" id="fighterHpFill1"></div></div><b id="fighterHpText1">150 / 150</b></div>
-                <div class="fighter-stats"><span>⚔️ 攻击 <b id="fighterAtk1">80</b></span><span>🛡️ 防御 <b id="fighterDef1">80</b></span><span>✨ 特攻 <b id="fighterSpa1">100</b></span><span>🔮 特防 <b id="fighterSpd1">90</b></span><span>💨 速度 <b id="fighterSpe1">100</b></span></div>
-              </div>
-            </div>
-
-            <div class="battle-center">
-              <div class="battle-status">
-                <div class="battle-round" id="battleRound">第 1 回合</div>
-                <div class="battle-turn" id="battleTurnText">等待开始…</div>
-                <div class="battle-timer-box" id="battleTimerBox">
-                  <div class="battle-timer"><div class="battle-timer-fill" id="battleTimerFill"></div></div>
-                  <div class="battle-timer-text" id="battleTimerTextBox"><span id="battleTimerText">15.0</span><small>s</small></div>
+                  <div class="btl-stat-chips" id="marketLeftStats"></div>
+                  <div class="btl-status-row" id="marketLeftStatus"></div>
                 </div>
               </div>
-              <div class="battle-log" id="battleLog"></div>
+              <div class="btl-topcenter">
+                <div class="btl-round-badge" id="marketBattleRound">第 1 回合</div>
+                <div class="btl-turn-text" id="marketBattleTurn">—</div>
+                <div class="btl-turn-sub" id="marketBattleSub">—</div>
+                <div class="btl-timer" id="marketTimerBox">
+                  <div class="btl-timer-track"><div class="btl-timer-fill" id="marketTimerFill"></div></div>
+                  <div class="btl-timer-text" id="marketTimerTextBox"><span id="marketTimerText">15.0</span><small>s</small></div>
+                </div>
+              </div>
+              <div class="btl-hud btl-hud-right">
+                <div class="btl-avatar-frame">
+                  <div class="btl-avatar" id="marketRightAvatar">🐣</div>
+                  <span class="btl-lv-badge" id="marketRightLv">Lv.1</span>
+                </div>
+                <div class="btl-hud-main">
+                  <div class="btl-hud-name-wrap">
+                    <div class="btl-name" id="marketRightName">—</div>
+                    <div class="btl-hud-title" id="marketRightTitle"></div>
+                  </div>
+                  <div class="btl-hpbar">
+                    <div class="btl-hp-fill" id="marketRightHpFill"></div>
+                    <span class="btl-hp-text" id="marketRightHpText">0 / 0</span>
+                  </div>
+                  <div class="btl-stat-chips" id="marketRightStats"></div>
+                  <div class="btl-status-row" id="marketRightStatus"></div>
+                </div>
+              </div>
             </div>
 
-            <div class="battle-controls" id="battleControls">
-              <div id="battleSwitchBox" class="battle-switch-box hidden">
-                <div class="battle-switch-head"><span>🔄 切换囧哥</span><small>主动切换消耗本回合行动 · 倒下时自动被动切换（不消耗回合）</small></div>
-                <div class="battle-switch" id="battleSwitch"></div>
+            <div class="btl-arena">
+              <div class="btl-side left">
+                <div class="btl-side-base"></div>
+                <div class="btl-figure" id="marketLeftFigure"></div>
               </div>
-              <div class="battle-skills" id="battleSkills"></div>
-              <div class="battle-controls-foot">
-                <span id="battleControlHint">等待对手选择技能…</span>
-                <button type="button" id="btnBattleLeave" class="account-btn battle-leave-btn">离开农贸市场</button>
+              <div class="btl-log-wrap">
+                <div class="btl-log-head"><span>⚔️ 战报</span><span id="marketLogRound">第 1 回合</span></div>
+                <div class="btl-log" id="marketBattleLog"></div>
+              </div>
+              <div class="btl-side right">
+                <div class="btl-side-base"></div>
+                <div class="btl-figure" id="marketRightFigure"></div>
               </div>
             </div>
 
-            <div id="battleResult" class="battle-result hidden">
+            <div class="btl-bottom" id="marketBattleControls">
+              <div class="btl-command-main">
+                <div class="btl-current-skill" id="marketCurrentSkill">
+                  <span class="btl-current-ico" id="marketCurrentIco">✨</span>
+                  <span class="btl-current-name" id="marketCurrentName">选择技能</span>
+                  <span class="btl-current-meta" id="marketCurrentMeta">—</span>
+                </div>
+                <div class="btl-command-body">
+                  <div class="btl-panel-head">
+                    <span id="marketPanelTitle">⚔️ 选择技能</span>
+                    <small id="marketPanelHint">点击技能立即释放</small>
+                  </div>
+                  <div class="btl-panel" id="marketSkillPanel">
+                    <div class="btl-skill-grid" id="marketBattleSkills"></div>
+                  </div>
+                  <div class="btl-panel hidden" id="marketItemPanel">
+                    <div class="btl-empty-panel">
+                      <b>🎒 道具暂未开放</b>
+                      <small>道具系统已预留接口，后续版本开放。</small>
+                    </div>
+                  </div>
+                  <div class="btl-panel hidden" id="marketPetPanel">
+                    <div class="btl-pet-grid" id="marketBattleSwitch"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="btl-cmd-grid">
+                <button type="button" class="btl-cmd-btn active" data-market-command="fight">⚔️ 战斗<small>选择技能</small></button>
+                <button type="button" class="btl-cmd-btn item" data-market-command="item">🎒 道具<small>暂未开放</small></button>
+                <button type="button" class="btl-cmd-btn pet" data-market-command="pet">🐣 精灵<small>切换囧哥</small></button>
+                <button type="button" class="btl-cmd-btn run" data-market-command="run">🏃 逃跑<small>离开农贸市场</small></button>
+              </div>
+            </div>
+
+            <div class="btl-skill-banner" id="marketBattleBanner"></div>
+            <div class="btl-float-layer" id="marketFloatLayer"></div>
+
+            <div id="battleResult" class="battle-result btl-result-overlay hidden">
               <div class="battle-result-card" id="battleResultCard">
                 <div class="battle-result-emoji" id="battleResultEmoji">🏆</div>
                 <h3 id="battleResultTitle">胜利！</h3>
@@ -725,15 +1130,29 @@
       marketRoom: $('#marketRoom'), marketRoomSub: $('#marketRoomSub'), marketCount: $('#marketCount'),
       marketSlots: [$('#marketSlot0'), $('#marketSlot1')], marketRoomActions: $('#marketRoomActions'),
       marketBattle: $('#marketBattle'),
-      fighters: [
-        { root: $('#fighter0'), avatar: $('#fighterAvatar0'), name: $('#fighterName0'), title: $('#fighterTitle0'), sub: $('#fighterSub0'), turn: $('#fighterTurn0'), hpFill: $('#fighterHpFill0'), hpText: $('#fighterHpText0'), atk: $('#fighterAtk0'), def: $('#fighterDef0'), spa: $('#fighterSpa0'), spd: $('#fighterSpd0'), spe: $('#fighterSpe0') },
-        { root: $('#fighter1'), avatar: $('#fighterAvatar1'), name: $('#fighterName1'), title: $('#fighterTitle1'), sub: $('#fighterSub1'), turn: $('#fighterTurn1'), hpFill: $('#fighterHpFill1'), hpText: $('#fighterHpText1'), atk: $('#fighterAtk1'), def: $('#fighterDef1'), spa: $('#fighterSpa1'), spd: $('#fighterSpd1'), spe: $('#fighterSpe1') },
-      ],
-      battleRound: $('#battleRound'), battleTurnText: $('#battleTurnText'), battleTimerBox: $('#battleTimerBox'),
-      battleTimerTextBox: $('#battleTimerTextBox'), battleTimerText: $('#battleTimerText'), battleTimerFill: $('#battleTimerFill'),
-      battleLog: $('#battleLog'), battleControls: $('#battleControls'), battleSkills: $('#battleSkills'),
-      battleSwitchBox: $('#battleSwitchBox'), battleSwitch: $('#battleSwitch'),
-      battleControlHint: $('#battleControlHint'), btnBattleLeave: $('#btnBattleLeave'),
+      btlScene: $('#marketBtlScene'),
+      left: {
+        avatar: $('#marketLeftAvatar'), lv: $('#marketLeftLv'), name: $('#marketLeftName'), title: $('#marketLeftTitle'),
+        hpFill: $('#marketLeftHpFill'), hpText: $('#marketLeftHpText'), stats: $('#marketLeftStats'), status: $('#marketLeftStatus'),
+        figure: $('#marketLeftFigure')
+      },
+      right: {
+        avatar: $('#marketRightAvatar'), lv: $('#marketRightLv'), name: $('#marketRightName'), title: $('#marketRightTitle'),
+        hpFill: $('#marketRightHpFill'), hpText: $('#marketRightHpText'), stats: $('#marketRightStats'), status: $('#marketRightStatus'),
+        figure: $('#marketRightFigure')
+      },
+      leftFigure: $('#marketLeftFigure'), rightFigure: $('#marketRightFigure'),
+      battleRound: $('#marketBattleRound'), battleTurn: $('#marketBattleTurn'), battleSub: $('#marketBattleSub'),
+      battleTimerBox: $('#marketTimerBox'), battleTimerTextBox: $('#marketTimerTextBox'),
+      battleTimerText: $('#marketTimerText'), battleTimerFill: $('#marketTimerFill'),
+      battleLogRound: $('#marketLogRound'), battleLog: $('#marketBattleLog'),
+      battleControls: $('#marketBattleControls'),
+      currentIco: $('#marketCurrentIco'), currentName: $('#marketCurrentName'), currentMeta: $('#marketCurrentMeta'),
+      panelTitle: $('#marketPanelTitle'), panelHint: $('#marketPanelHint'),
+      skillPanel: $('#marketSkillPanel'), itemPanel: $('#marketItemPanel'), petPanel: $('#marketPetPanel'),
+      battleSkills: $('#marketBattleSkills'), battleSwitch: $('#marketBattleSwitch'),
+      battleBanner: $('#marketBattleBanner'), floatLayer: $('#marketFloatLayer'),
+      cmdButtons: Array.prototype.slice.call(rootEl.querySelectorAll('[data-market-command]')),
       battleResult: $('#battleResult'), battleResultCard: $('#battleResultCard'), battleResultEmoji: $('#battleResultEmoji'),
       battleResultTitle: $('#battleResultTitle'), battleResultSub: $('#battleResultSub'), battleResultReason: $('#battleResultReason'),
       battleResultActions: $('#battleResultActions'), btnBattleAgain: $('#btnBattleAgain'),
@@ -743,8 +1162,17 @@
 
   function bindMarketEvents(){
     ui.btnMarketBack.addEventListener('click', () => { playClick(); leaveMarketAndGoLobby(); });
-    ui.btnBattleLeave.addEventListener('click', () => { playClick(); leaveMarketAndGoLobby(); });
     ui.btnBattleLeaveResult.addEventListener('click', () => { playClick(); leaveMarketAndGoLobby(); });
+    rootEl.querySelector('.btl-cmd-grid').addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-market-command]') : null;
+      if(!btn || btn.disabled) return;
+      playClick();
+      const cmd = btn.getAttribute('data-market-command');
+      if(cmd === 'fight') setMarketPanel('skills');
+      else if(cmd === 'item') setMarketPanel('item');
+      else if(cmd === 'pet') setMarketPanel('pets');
+      else if(cmd === 'run') leaveMarketAndGoLobby();
+    });
     ui.btnBattleAgain.addEventListener('click', () => { playClick(); rematchMarket(); });
     ui.marketRoomActions.addEventListener('click', (e) => {
       const btn = e.target && e.target.closest ? e.target.closest('[data-market-action]') : null;
@@ -756,14 +1184,28 @@
       else if(action === 'unready') setMarketReady(false);
       else if(action === 'leave') leaveMarketAndGoLobby();
     });
+    ui.battleSkills.addEventListener('mouseover', (e) => {
+      const card = e.target && e.target.closest ? e.target.closest('[data-skill]') : null;
+      if(!card || card.disabled) return;
+      const data = market.displayData || market.state;
+      const match = data && data.market ? data.market.match : null;
+      const me = data ? data.me : '';
+      if(!match || !data.skillMeta) return;
+      const sid = card.getAttribute('data-skill');
+      const stat = (match.stats && match.stats[me]) || {};
+      const meta = data.skillMeta[sid];
+      if(!meta) return;
+      const pp = stat.pp && stat.pp[sid] != null ? Number(stat.pp[sid]) : 0;
+      updateMarketSkillPreview(meta, pp, Number(meta.pp) || 0);
+    });
     ui.battleSkills.addEventListener('click', (e) => {
-      const btn = e.target && e.target.closest ? e.target.closest('.skill-btn') : null;
+      const btn = e.target && e.target.closest ? e.target.closest('[data-skill]') : null;
       if(!btn || btn.disabled) return;
       playClick();
       useMarketSkill(btn.getAttribute('data-skill'));
     });
     ui.battleSwitch.addEventListener('click', (e) => {
-      const btn = e.target && e.target.closest ? e.target.closest('.pet-switch-btn') : null;
+      const btn = e.target && e.target.closest ? e.target.closest('[data-pet-switch]') : null;
       if(!btn || btn.disabled) return;
       playClick();
       useMarketSwitch(btn.getAttribute('data-pet-switch'));

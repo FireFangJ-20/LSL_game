@@ -24,6 +24,7 @@ CONTENT_TYPES = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
     ".ico": "image/x-icon",
+    ".mp3": "audio/mpeg",
 }
 
 
@@ -114,47 +115,104 @@ class GameRequestHandler(BaseHTTPRequestHandler):
         client_dir = os.path.realpath(self.server.application.client_dir)
         if path in config.CLIENT_PATHS:
             full = os.path.realpath(os.path.join(client_dir, config.CLIENT_FILE_NAME))
-        elif path.startswith("/css/") or path.startswith("/js/"):
+        else:
+            matched_prefix = next(
+                (prefix for prefix in config.STATIC_PREFIXES if path.startswith(prefix)),
+                None,
+            )
+            if matched_prefix is None:
+                return None
             rel = path.lstrip("/")
             parts = rel.split("/")
             if ".." in parts or "" in parts or "\x00" in rel:
                 return None
             full = os.path.realpath(os.path.join(client_dir, *parts))
-            css_dir = os.path.join(client_dir, "css") + os.sep
-            js_dir = os.path.join(client_dir, "js") + os.sep
-            if not (full.startswith(css_dir) or full.startswith(js_dir)):
+            allowed_dir = os.path.realpath(
+                os.path.join(client_dir, matched_prefix.strip("/"))
+            ) + os.sep
+            if not full.startswith(allowed_dir):
                 return None
             if os.path.splitext(full)[1].lower() not in CONTENT_TYPES:
                 return None
-        else:
-            return None
         if not os.path.isfile(full):
             return None
         return full
+
+    @staticmethod
+    def _parse_range_header(raw, file_size):
+        """解析单段 Range 请求；返回 (start, end) 或 None（不合法/不可满足）。"""
+        if not raw or not raw.startswith("bytes=") or file_size <= 0:
+            return None
+        spec = raw[6:].split(",", 1)[0].strip()
+        if "-" not in spec:
+            return None
+        start_text, end_text = spec.split("-", 1)
+        try:
+            if start_text == "":
+                # bytes=-N：最后 N 字节
+                length = int(end_text)
+                if length <= 0:
+                    return None
+                start = max(0, file_size - length)
+                end = file_size - 1
+            else:
+                start = int(start_text)
+                end = int(end_text) if end_text else file_size - 1
+        except ValueError:
+            return None
+        if start < 0 or start >= file_size:
+            return None
+        end = min(end, file_size - 1)
+        if end < start:
+            return None
+        return start, end
 
     def _try_serve_static(self, path, head_only=False):
         full = self._resolve_static(path)
         if full is None:
             return False
         try:
-            with open(full, "rb") as f:
-                body = f.read()
+            file_size = os.path.getsize(full)
         except OSError as exc:
             self.log_error("无法读取静态文件 %s: %s", full, exc)
             self._send_json(500, {"ok": False, "code": "CLIENT_MISSING", "message": "客户端文件不存在"})
             return True
         ctype = CONTENT_TYPES.get(os.path.splitext(full)[1].lower(), "application/octet-stream")
-        self.send_response(200)
+        range_header = self.headers.get("Range")
+        range_info = self._parse_range_header(range_header, file_size) if range_header else None
+        if range_header and range_info is None:
+            self.send_response(416)
+            self.send_header("Content-Range", "bytes */{}".format(file_size))
+            self.send_header("Content-Length", "0")
+            self._cors_headers()
+            self.end_headers()
+            return True
+        start, end = range_info if range_info is not None else (0, max(0, file_size - 1))
+        length = (end - start + 1) if file_size > 0 else 0
+        self.send_response(206 if range_info is not None else 200)
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        if range_info is not None:
+            self.send_header("Content-Range", "bytes {}-{}/{}".format(start, end, file_size))
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        if not head_only:
+        if not head_only and length > 0:
             try:
-                self.wfile.write(body)
+                with open(full, "rb") as f:
+                    f.seek(start)
+                    remaining = length
+                    while remaining > 0:
+                        chunk = f.read(min(65536, remaining))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+            except OSError as exc:
+                self.log_error("读取静态文件失败 %s: %s", full, exc)
         return True
 
     # ============================================================
