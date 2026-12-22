@@ -2,9 +2,9 @@
 
 当前版本流程：
   1. 进入游戏后展示 8 个按顺序排列的关卡；关卡依次解锁（通关上一关才能查看下一关）；
-  2. 目前仅第一关「突破出租屋」已开发战斗，后续关卡点开只显示「敬请期待」；
-  3. 第一关：选择关卡播放背景对话 → 交互选择是否进入战斗 → BOSS 战（乐山哥）→
-     胜利后记录通关进度并解锁下一关，同时获得称号「走出出租屋」；
+  2. 目前前两关「突破出租屋」「新厂房之战」已开发战斗，后续关卡点开只显示「敬请期待」；
+  3. 第一关：BOSS 战（乐山哥）→ 通关获得称号「走出出租屋」；
+     第二关：双 BOSS 连战（曾勇 → 周厂长）→ 通关获得称号「隆昌大叔」；
   4. 通关进度保存在用户数据的 ``liushuiClearedStages`` 字段中。
 
 关卡与背景对话集中在 STAGES 中维护；后续调整关卡名、剧情或新增关卡只需修改这里。
@@ -29,7 +29,12 @@ from ..pets import (
 )
 from ..responses import ok
 from ..skills import public_skill_catalog
-from ..titles import TITLE_ZOU_CHU_CHU_ZU_WU, public_title, unlock_title
+from ..titles import (
+    TITLE_LONG_CHANG_DA_SHU,
+    TITLE_ZOU_CHU_CHU_ZU_WU,
+    public_title,
+    unlock_title,
+)
 from .base import BaseGame
 from .liushui_zhishang_battle import LiuShuiZhiShangBattle
 
@@ -178,14 +183,285 @@ STAGES = (
         "subtitle": "轰鸣流水线间的较量",
         "emoji": "🏭",
         "difficulty": 2,
-        "description": "深入刚落成的新厂房，在轰鸣的流水线间迎战拦路者。",
+        "implemented": True,
+        "description": "深入刚落成的新厂房，在轰鸣的流水线间迎战曾勇与周厂长。",
+        "background": (
+            "囧哥走出出租屋。楼下街道的尽头，是一个老县城。可偏偏有一处不太一样——"
+            "新厂房，铁门崭新，灯火通明，门口还挂着“闲人免进”的牌子。\n"
+            "而厂房的窗户里，囧哥瞥见一个熟悉的侧影。"
+        ),
         "dialogues": (
             {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
-             "text": "隆昌新厂房刚刚落成，流水线上却传来不合时宜的轰鸣声。"},
+             "text": "囧哥刚走到门卫室，一双手就从后面搭上了他的肩膀。"},
+            {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+             "text": "小囧啊，这是去哪儿？还没到下班时间呢。"},
             {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
-             "text": "新厂房里藏着什么？机器后面好像有人在盯着我们。"},
-            {"speaker": "旁白", "emoji": "⚙️", "role": "narrator",
-             "text": "警报灯骤然亮起，想要查明真相，就必须先赢下新厂房之战。"},
+             "text": "……厂长，我不干了。工资我不要了，让我走就行。"},
+            {"speaker": "曾勇", "emoji": "👷", "role": "boss",
+             "text": "想走？可以。先看看厂规第三十七条——员工离职，须提前三十天书面申请，并由厂长、副厂长双人签字批准。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "我写了。三天前就写了，压在你桌上了。"},
+            {"speaker": "曾勇", "emoji": "👷", "role": "boss",
+             "text": "（一顿）……我没看见。"},
+            {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+             "text": "小囧，你听我说。厂里现在正是用人之际，你这一走，产线谁来盯？"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "我入职两个月，一直在搬货。产线我连门都没进过。"},
+            {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+             "text": "那更说明你重要——搬货都搬得这么好，以后肯定能盯产线。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "……"},
+            {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+             "text": "囧哥深吸一口气，往前迈了一步。曾勇立刻抄起一根棍子横在身前，周厂长慢条斯理地摘下眼镜，擦了擦。"},
+            {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+             "text": "最后问一句——你是自己回工位，还是我们送你回工位？"},
+        ),
+        "choices": {
+            "enter": {
+                "label": "A. 「我自己走——走出这个门。」（进入战斗）",
+                "next": "battle",
+                "dialogues": (
+                    {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                     "text": "我自己走——走出这个门。"},
+                    {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                     "text": "（把眼镜重新戴上，叹了口气）现在的年轻人，怎么都听不懂人话呢。"},
+                    {"speaker": "曾勇", "emoji": "👷", "role": "boss",
+                     "text": "厂长，我来！这种人就得按厂规办！让他知道什么叫规章制度！"},
+                    {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                     "text": "曾勇，退后。……上吧，一起上。"},
+                ),
+            },
+            "decline": {
+                "label": "B. 「……行，我回去。」（不进入战斗）",
+                "next": "return",
+                "dialogues": (
+                    {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                     "text": "……行，我回去。"},
+                    {"speaker": "曾勇", "emoji": "👷", "role": "boss",
+                     "text": "（愣住）啊？这就回去了？你真胆小！"},
+                    {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                     "text": "（眯起眼，笑了）识相。"},
+                ),
+            },
+        },
+        "battleDialogues": {
+            "win": (
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "曾勇瘫坐在地上。周厂长揉着手腕，靠在门卫室的墙上，喘着粗气，忽然笑了。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "……行啊小囧。有点东西。"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "让开。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "让，让。不过我得提醒你一句——"},
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "周厂长侧过身，压低了声音。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "出了这个门，你可就不是我们厂的人了。出了事，没人给你兜着。"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "我在厂里两个月，也没见谁兜着我。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "（沉默两秒，摆摆手）……走吧走吧。"},
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "铁门缓缓打开。门外的光有点刺眼，囧哥眯了眯眼。"},
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "周厂长从抽屉深处摸出一部手机，拨了一个不在通讯录里的号码。响了很久才接通。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "测井总部吗？我是新厂房，周。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "……对，是我。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "跑了一个。刚入职两个月，搬货的。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "不，不是翻墙。他打赢了我和曾勇。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "……对，两个人一起。"},
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "电话那头沉默了很久。久到曾勇以为断线了。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "……明白。"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "那就启动吧。"},
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "电话挂断。周厂长把听筒放回去，抬头看向窗外——囧哥的背影已经消失在街道尽头。"},
+            ),
+            "lose": (
+                {"speaker": "曾勇", "emoji": "👷", "role": "boss",
+                 "text": "（叉腰狂笑）就这？就这？？厂长你看到了吗，我还以为多能打呢！"},
+                {"speaker": "周厂长", "emoji": "👔", "role": "boss",
+                 "text": "（蹲下来，拍了拍囧哥的脸）小囧啊，不是我说你。你还是税费交的太少了啊！"},
+                {"speaker": "旁白", "emoji": "🏭", "role": "narrator",
+                 "text": "囧哥被架起来，抬回了车间隔间。"},
+            ),
+        },
+        "bosses": (
+            {
+                "id": "zeng_yong",
+                "name": "曾勇",
+                "emoji": "👷",
+                "element": "water",
+                "ai": "zeng_yong",
+                "subtitle": "新厂房副厂长",
+                "description": "把厂规挂在嘴边的副厂长，先一步挡在新厂房门口。",
+                "stats": {
+                    "hp": 1600,
+                    "atk": 90,
+                    "def": 90,
+                    "spa": 90,
+                    "spd": 90,
+                    "spe": 90,
+                },
+                "skills": (
+                    {
+                        "id": "dun_ru_jing_guan_lou",
+                        "name": "遁入经管楼",
+                        "emoji": "🏢",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "回复自身最大体力的五分之一（每场战斗一次）",
+                        "effect": {
+                            "kind": "self_heal",
+                            "target": "self",
+                            "fraction": 0.2,
+                            "maxUses": 1,
+                            "triggerHpRatio": 0.55,
+                            "cooldown": 4,
+                        },
+                    },
+                    {
+                        "id": "xie_ren",
+                        "name": "卸任",
+                        "emoji": "🚪",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "清空自身体力，使接下来登场的周厂长获得防御、特防等级 +2",
+                        "effect": {
+                            "kind": "resign",
+                            "target": "self",
+                            "buffNext": {"def": 2, "spd": 2},
+                            "triggerHpRatio": 0.25,
+                        },
+                    },
+                    {
+                        "id": "qiao_dong_gang_gan",
+                        "name": "撬动杠杆",
+                        "emoji": "⚖️",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "必定先手，反弹本回合受到伤害的 2 倍",
+                        "effect": {
+                            "kind": "damage_reflect",
+                            "target": "self",
+                            "multiplier": 2.0,
+                            "priority": True,
+                            "cooldown": 3,
+                        },
+                    },
+                    {
+                        "id": "liu_shui_xian_hun_luan",
+                        "name": "流水线混乱",
+                        "emoji": "🌀",
+                        "type": "physical",
+                        "typeLabel": "普通攻击",
+                        "power": 1.6,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "普通攻击",
+                        "effect": {"kind": "attack"},
+                    },
+                ),
+            },
+            {
+                "id": "zhou_chang_zhang",
+                "name": "周厂长",
+                "emoji": "👔",
+                "element": "grass",
+                "ai": "zhou_chang_zhang",
+                "subtitle": "新厂房厂长",
+                "description": "慢条斯理的新厂房厂长，手握隆昌之心，深谙加班与厂规之道。",
+                "stats": {
+                    "hp": 1800,
+                    "atk": 90,
+                    "def": 90,
+                    "spa": 90,
+                    "spd": 90,
+                    "spe": 90,
+                },
+                "skills": (
+                    {
+                        "id": "long_chang_zhi_xin",
+                        "name": "隆昌之心",
+                        "emoji": "💗",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "使当前出战囧哥各技能 PP 减少上限的五分之一",
+                        "effect": {
+                            "kind": "pp_drain",
+                            "target": "opponent",
+                            "fraction": 0.2,
+                            "scope": "active_pet",
+                            "cooldown": 3,
+                        },
+                    },
+                    {
+                        "id": "chang_gui_wei_yan",
+                        "name": "厂规威严",
+                        "emoji": "📜",
+                        "type": "special",
+                        "typeLabel": "特殊攻击",
+                        "power": 1.2,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "对玩家场上、场下所有囧哥造成特殊伤害",
+                        "effect": {
+                            "kind": "aoe_special",
+                            "target": "all_player_pets",
+                            "power": 1.2,
+                            "cooldown": 3,
+                        },
+                    },
+                    {
+                        "id": "qiang_zhi_jia_ban",
+                        "name": "强制加班",
+                        "emoji": "🕒",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "使玩家所有囧哥的强化等级清零",
+                        "effect": {
+                            "kind": "clear_stat_stages",
+                            "target": "all_player_pets",
+                            "cooldown": 3,
+                        },
+                    },
+                    {
+                        "id": "chang_zhang_xi_shui",
+                        "name": "厂长吸水",
+                        "emoji": "🚰",
+                        "type": "physical",
+                        "typeLabel": "普通攻击",
+                        "power": 1.6,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "普通攻击",
+                        "effect": {"kind": "attack"},
+                    },
+                ),
+            },
         ),
     },
     {
@@ -293,6 +569,11 @@ STAGES = (
 )
 
 STAGE_BY_ID = {stage["id"]: stage for stage in STAGES}
+
+STAGE_TITLE_REWARDS = {
+    "stage_01": TITLE_ZOU_CHU_CHU_ZU_WU,
+    "stage_02": TITLE_LONG_CHANG_DA_SHU,
+}
 
 # 未单独配置 choices 的关卡使用默认选择项（直接进入战斗 / 返回关卡选择）
 DEFAULT_CHOICES = {
@@ -405,7 +686,7 @@ def public_bosses(stage):
 
 
 def stage_implemented(stage):
-    """该关卡是否已开放可玩内容（当前仅第一关）。"""
+    """该关卡是否已开放可玩内容（当前前两关）。"""
     return bool(stage.get("implemented", False))
 
 
@@ -510,7 +791,7 @@ class LiuShuiZhiShangGame(BaseGame):
         "emoji": "🌊",
         "description": "踏入流水之殇的 8 个关卡：先看背景剧情，再决定是否迎战守关 BOSS！",
         "chips": ["🗺️ 8 大关卡", "💬 背景对话", "👹 BOSS 挑战"],
-        "footer_note": "🎬 第一关已开放 · 后续关卡敬请期待",
+        "footer_note": "🎬 前两关已开放 · 后续关卡敬请期待",
         "action_label": "进入流水之殇",
         "action_icon": "🌊",
         "status": "available",
@@ -621,9 +902,8 @@ class LiuShuiZhiShangGame(BaseGame):
             bosses = stage.get("bosses") or ()
             if not bosses:
                 raise ApiError(409, "STAGE_NOT_READY", "该关卡暂无可挑战的 BOSS")
-            boss = bosses[0]
             try:
-                battle = LiuShuiZhiShangBattle(boss, team, rng=self._rng)
+                battle = LiuShuiZhiShangBattle(list(bosses), team, rng=self._rng)
             except ValueError as exc:
                 raise ApiError(500, "DATA_ERROR", "BOSS 数据异常：{}".format(exc))
             with self._lock:
@@ -682,8 +962,9 @@ class LiuShuiZhiShangGame(BaseGame):
                     user = self._require_user(db, ctx.username)
                     if winner == "player":
                         mark_stage_cleared(user, stage_id)
-                        if stage_id == "stage_01" and unlock_title(user, TITLE_ZOU_CHU_CHU_ZU_WU):
-                            unlocked_titles.append(public_title(TITLE_ZOU_CHU_CHU_ZU_WU))
+                        title_id = STAGE_TITLE_REWARDS.get(stage_id)
+                        if title_id and unlock_title(user, title_id):
+                            unlocked_titles.append(public_title(title_id))
                         self.storage.save(db)
                         stage_cleared = True
                     cleared = cleared_stage_ids(user)

@@ -2,7 +2,7 @@
  *
  * 流程：
  *   关卡选择页（8 个关卡按顺序排列，依次解锁） → 选择已解锁且已开放关卡加载详情并播放背景对话 →
- *   对话结束/跳过后交互选择「进入战斗」或「暂不挑战」 → 进入 BOSS 战（当前第一关已开放，
+ *   对话结束/跳过后交互选择「进入战斗」或「暂不挑战」 → 进入 BOSS 战（当前前两关已开放，
  *   后续关卡点开显示「敬请期待」）→ 胜利后记录通关进度、解锁下一关并获得称号。
  *
  * 服务端接口（app/games/liushui_zhishang.py）：
@@ -69,7 +69,7 @@
           <div class="lszs-stages-head">
             <div class="lszs-stages-title">
               <b>🗺️ 关卡选择</b>
-              <span>按顺序排列的 8 个关卡，依次解锁；当前仅第一关开放战斗</span>
+              <span>按顺序排列的 8 个关卡，依次解锁；当前前两关开放战斗</span>
             </div>
             <div class="lszs-total-chip" id="lszsStageTotal">共 8 关</div>
           </div>
@@ -583,8 +583,15 @@
     var battle = state.battle;
     if (!battle) return;
     var stage = state.stage || {};
-    var bossMeta = (stage.bosses && stage.bosses[0]) || {};
+    var bossList = stage.bosses || [];
     var boss = battle.boss || {};
+    var bossIndex = Number(battle.bossIndex) || 0;
+    var bossCount = Number(battle.bossCount) || bossList.length || 1;
+    var bossMeta = null;
+    for (var bi = 0; bi < bossList.length; bi++) {
+      if (bossList[bi].id === boss.id) { bossMeta = bossList[bi]; break; }
+    }
+    if (!bossMeta) bossMeta = bossList[bossIndex] || {};
     var team = battle.team || [];
     var activePet = activePetOf(battle);
     var finished = !!battle.finished;
@@ -596,15 +603,20 @@
     var bossElement = elementMeta(bossMeta.element || boss.element);
     ui.bossBattleEmoji.textContent = bossMeta.emoji || '🛡️';
     ui.bossBattleName.textContent = boss.name || bossMeta.name || '守关 BOSS';
-    ui.bossBattleElement.textContent = (bossElement.emoji ? bossElement.emoji + ' ' : '') +
-      (bossElement.label || '') + ' · 守关 BOSS';
+    var bossSub = (bossElement.label || '') + ' · 守关 BOSS';
+    if (bossCount > 1) bossSub += ' · ' + (bossIndex + 1) + '/' + bossCount;
+    ui.bossBattleElement.textContent = (bossElement.emoji ? bossElement.emoji + ' ' : '') + bossSub;
     var bossMax = Number(boss.maxHp) || 1;
     var bossHp = Math.max(0, Number(boss.hp) || 0);
     var bossPct = Math.max(0, Math.min(100, bossHp / bossMax * 100));
     ui.bossHpFill.style.width = bossPct.toFixed(1) + '%';
     ui.bossHpFill.classList.toggle('low', bossPct <= 30);
     ui.bossHpText.textContent = bossHp + ' / ' + bossMax;
-    ui.bossStages.innerHTML = formatStages(boss.stages);
+    var bossChips = formatStages(boss.stages);
+    if (boss.reflectActive) {
+      bossChips += '<span class="lszs-stage-chip reflect">⚖️ 本回合反伤</span>';
+    }
+    ui.bossStages.innerHTML = bossChips;
     ui.bossSkillChips.innerHTML = ((bossMeta.skills) || []).map(function (skill) {
       return '<span class="lszs-boss-skill-chip" title="' + escHtml(skill.description || '') + '">' +
         escHtml((skill.emoji ? skill.emoji + ' ' : '') + (skill.name || '')) + ' · PP∞</span>';
@@ -725,8 +737,11 @@
     ui.battleResultCard.classList.toggle('lose', !won);
     ui.resultEmoji.textContent = won ? '🏆' : '💔';
     ui.resultTitle.textContent = won ? '通关成功！' : '挑战失败…';
+    var defeatedNames = (stage.bossNames && stage.bossNames.length)
+      ? stage.bossNames.join('、')
+      : ((battle.boss && battle.boss.name) || '守关 BOSS');
     ui.resultSub.textContent = won
-      ? ('你击败了「' + ((battle.boss && battle.boss.name) || '守关 BOSS') + '」，成功通关「' + (stage.name || '') + '」！')
+      ? ('你击败了「' + defeatedNames + '」，成功通关「' + (stage.name || '') + '」！')
       : ('「' + (stage.name || '') + '」挑战失败，调整状态后再来挑战吧。');
 
     var rewards = [];

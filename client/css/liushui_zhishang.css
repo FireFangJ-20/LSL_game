@@ -113,7 +113,7 @@
 #lszsStagesView.hidden,#lszsDialogueView.hidden,#lszsBattleView.hidden,#lszsChoiceBox.hidden,#lszsToast.hidden,#btnLszsNextLine.hidden,#btnLszsSkipDialogue.hidden{display:none !important;}
 
 /* ============================================================
-   v0.3.0 关卡解锁状态 / 后续关卡敬请期待 / 第一关 BOSS 战
+   v0.3.2 关卡解锁状态 / 后续关卡敬请期待 / 多 BOSS 战斗
    ============================================================ */
 .lszs-stage-card.locked{opacity:.6;border-style:dashed;border-color:rgba(160,180,220,.23);background:linear-gradient(155deg,rgba(24,24,52,.88),rgba(11,12,30,.94));cursor:not-allowed;}
 .lszs-stage-card.locked:hover{transform:none;border-color:rgba(160,180,220,.35);box-shadow:0 10px 26px rgba(0,0,0,.28);}
@@ -159,6 +159,7 @@
 .lszs-stage-chip{display:inline-flex;align-items:center;padding:2px 6px;border-radius:999px;font-size:9.5px;font-weight:900;white-space:nowrap;background:rgba(255,255,255,.05);border:1px solid rgba(160,190,255,.16);color:#b7c5e6;}
 .lszs-stage-chip.up{color:#8df3b1;border-color:rgba(125,240,168,.36);background:rgba(125,240,168,.1);}
 .lszs-stage-chip.down{color:#ffd0a0;border-color:rgba(255,170,90,.36);background:rgba(255,170,90,.1);}
+.lszs-stage-chip.reflect{color:#ffd0c2;border-color:rgba(255,120,120,.45);background:rgba(255,100,100,.14);}
 .lszs-hp-row{display:flex;align-items:center;gap:8px;}
 .lszs-hp-row > span{flex:none;font-size:11px;font-weight:900;letter-spacing:.5px;color:#ff9bb0;}
 .lszs-hp-track{flex:1;height:13px;border-radius:999px;background:rgba(255,255,255,.09);overflow:hidden;box-shadow:inset 0 2px 4px rgba(0,0,0,.35);}
