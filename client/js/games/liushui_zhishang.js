@@ -716,6 +716,7 @@
     if (data && data.battle) state.battle = data.battle;
     if (data && data.skillCatalog) state.skillCatalog = data.skillCatalog;
     if (data && data.progress) state.progress = data.progress;
+    if (data && data.user && LSL.auth.updateUser) LSL.auth.updateUser(data.user);
     if (state.battle && state.battle.finished) {
       showBattleResult(data || {});
     } else {
@@ -747,6 +748,9 @@
     var rewards = [];
     if (won && data.stageCleared) {
       rewards.push('<span class="lszs-result-chip cleared">✅ 已通关「' + escHtml(stage.name || '') + '」</span>');
+    }
+    if (won && Number(data.pointsReward) > 0) {
+      rewards.push('<span class="lszs-result-chip points">💰 获得 ' + Number(data.pointsReward) + ' 积分</span>');
     }
     (data.unlockedTitles || []).forEach(function (title) {
       rewards.push('<span class="lszs-result-chip title">🏷️ 获得新称号「' + escHtml(title.name || '') + '」</span>');
