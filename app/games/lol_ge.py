@@ -13,9 +13,26 @@
 import random
 import time
 
+from ..items import ITEM_DOU_ER_DUN, add_item, item_state_payload, user_item_counts
+from ..errors import ApiError
+from ..responses import ok
 from ..pets import DROP_ELEMENT_TABLE, roll_pet_element, store_pet_drop
 from ..titles import TITLE_LIU_SHUI_LA, unlock_title
 from .base import BaseGame
+
+DOU_ER_DUN_STORY = (
+    'LOL哥在发现辣件事情之后没有做声，而是偷偷的找到了他的朋友小马哥。',
+    '听完LOL哥的描述， 小马哥笑的直不起身，直言：',
+    '“这囧哥扎啤吧， 流水这么大声， 耳机还不关， 等下回寝室有的笑了”',
+    '小马哥回到寝室，发现室友正好准备睡觉',
+    '“那个， 你是不是认识***啊”',
+    '“对啊，我和他一个协会的，这人怎么了”',
+    '“我有个好笑的你听不听”',
+    '“来来来，讲一下”',
+    '……于是乎，囧哥的故事开始流传，最开始是两三个人，然后扩大到了十几二十个人，这是后话',
+    '小马哥的室友在这之后，往军协大群直球发送了一个文件，引起了轩然大波，然而数年之后的今天，这个文件早已失传',
+    '不知为何如今的你的面前，出现了一个奇特的蓝色脸谱',
+)
 
 COMPLETION_DROP_CHANCE = 0.20
 BOOSTED_DROP_CHANCE = 0.80
@@ -74,7 +91,8 @@ class LOLGeGame(BaseGame):
         "theme": "cool",
     }
 
-    def __init__(self, rng=None, now=None):
+    def __init__(self, rng=None, now=None, storage=None):
+        self.storage = storage
         self._rng = rng or random.SystemRandom()
         self._now = now
 
@@ -95,8 +113,52 @@ class LOLGeGame(BaseGame):
         return self.current_drop_chance(now)
 
     def register_routes(self, router):
-        # 单机积分统一走核心接口 /api/score，通关掉落由 on_score_recorded 钩子处理
-        return None
+        if self.storage is not None:
+            router.add("GET", "/api/lol_ge/special_story", self._story_get, auth=True)
+            router.add("POST", "/api/lol_ge/special_story/advance", self._story_advance, auth=True)
+
+    def on_failure_recorded(self, user, db=None):
+        if ("stage_03" in user.get("liushuiClearedStages", [])
+                and not user_item_counts(user).get(ITEM_DOU_ER_DUN)):
+            user.setdefault("douErDunStoryIndex", 0)
+
+    def pending_story(self, user):
+        if user_item_counts(user).get(ITEM_DOU_ER_DUN):
+            return None
+        index = user.get("douErDunStoryIndex")
+        if index is None or not 0 <= index < len(DOU_ER_DUN_STORY):
+            return None
+        return {"index": index, "total": len(DOU_ER_DUN_STORY),
+                "text": DOU_ER_DUN_STORY[index]}
+
+    def _story_get(self, ctx):
+        with self.storage.lock:
+            user = self.storage.find_user(self.storage.load(), ctx.username)
+            if user is None:
+                raise ApiError(401, "UNAUTHORIZED", "登录已过期")
+            return ok(story=self.pending_story(user))
+
+    def _story_advance(self, ctx):
+        index = ctx.json().get("index")
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise ApiError(400, "INVALID_STORY_INDEX", "剧情进度不合法")
+        with self.storage.lock:
+            db = self.storage.load()
+            user = self.storage.find_user(db, ctx.username)
+            if user is None:
+                raise ApiError(401, "UNAUTHORIZED", "登录已过期")
+            story = self.pending_story(user)
+            if story is None:
+                if not user_item_counts(user).get(ITEM_DOU_ER_DUN):
+                    raise ApiError(403, "STORY_LOCKED", "尚未解锁特殊剧情")
+            elif index == story["index"]:
+                if index == story["total"] - 1:
+                    add_item(user, ITEM_DOU_ER_DUN)
+                    user.pop("douErDunStoryIndex", None)
+                else:
+                    user["douErDunStoryIndex"] = index + 1
+                self.storage.save(db)
+            return ok(story=self.pending_story(user), **item_state_payload(self.storage, user))
 
     def roll_drop_element(self, now=None):
         """按当前掉落概率决定是否掉落，并按 30/30/30/10 抽取系别；不掉落返回 None。"""
