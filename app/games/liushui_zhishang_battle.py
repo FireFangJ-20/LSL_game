@@ -39,7 +39,7 @@ import math
 import random
 
 from ..errors import ApiError
-from ..items import ITEM_CATALOG, restore_active_pet_pp
+from ..items import ITEM_CATALOG, ITEM_DOU_ER_DUN, DOU_ER_DUN_USES, restore_active_pet_pp
 from ..pets import effective_level, element_counters, pet_level_hp
 from ..skills import SKILL_BY_ID
 
@@ -201,7 +201,8 @@ class LiuShuiZhiShangBattle:
     可注入随机源用于确定性测试。
     """
 
-    def __init__(self, boss, player_pets, rng=None, crit_enabled=True):
+    def __init__(self, boss, player_pets, rng=None, crit_enabled=True, dou_er_dun_owned=False):
+        self.dou_er_dun_uses = DOU_ER_DUN_USES if dou_er_dun_owned else 0
         bosses = list(boss) if isinstance(boss, (list, tuple)) else [boss]
         if not bosses or any(not isinstance(item, dict) for item in bosses):
             raise ValueError("boss definition is required")
@@ -239,7 +240,7 @@ class LiuShuiZhiShangBattle:
                 "reflectRound": None,
             })
             if boss_def.get("id") == "xian_bei_guard":
-                self.boss_states[-1].update(debt=0, disguised=False, rageTurns=0, stunned=False)
+                self.boss_states[-1].update(debt=0, disguised=False, rageTurns=0, stunned=False, silenceTurns=0)
         self.boss_index = 0
         self.boss = self.boss_defs[0]
         self.boss_state = self.boss_states[0]
@@ -337,7 +338,7 @@ class LiuShuiZhiShangBattle:
 
     def _guardian_skill(self):
         boss, pet = self.boss_state, self.active_pet
-        if boss["stunned"]:
+        if boss["stunned"] or boss["silenceTurns"]:
             return None
         if boss["rageTurns"]:
             return "xian_bei_wei_yan"
@@ -476,6 +477,7 @@ class LiuShuiZhiShangBattle:
         """返回战斗状态快照（不含日志与时间线，供动画帧复用）。"""
         active_pet = self.active_pet
         return {
+            "douErDunUses": self.dou_er_dun_uses,
             "round": self.round,
             "finished": self.finished,
             "winner": self.winner,
@@ -521,7 +523,7 @@ class LiuShuiZhiShangBattle:
                 "skillCooldowns": dict(self.boss_state.get("skillCooldowns") or {}),
                 "effects": dict(self.boss_state.get("effects") or {}),
                 "passive": dict(self.boss.get("passive")) if isinstance(self.boss.get("passive"), dict) else None,
-                **{key: self.boss_state[key] for key in ("debt", "disguised", "rageTurns", "stunned") if key in self.boss_state},
+                **{key: self.boss_state[key] for key in ("debt", "disguised", "rageTurns", "stunned", "silenceTurns") if key in self.boss_state},
                 "reflectActive": self.boss_state.get("reflectRound") == self.round,
             },
             "team": [
@@ -733,6 +735,12 @@ class LiuShuiZhiShangBattle:
         definition = ITEM_CATALOG.get(item_id)
         if definition is None:
             raise ApiError(400, "INVALID_ITEM", "道具不存在")
+        if item_id == ITEM_DOU_ER_DUN:
+            if self.boss_state["id"] != "xian_bei_guard":
+                raise ApiError(403, "ITEM_STAGE_ONLY", "窦尔墩文件仅能在第四关使用")
+            if self.dou_er_dun_uses <= 0:
+                raise ApiError(409, "NO_ITEM_USES", "未持有窦尔墩文件或本局使用次数已耗尽")
+            return definition
         pet = self.active_pet
         _, restored = restore_active_pet_pp(pet["pp"], pet["skills"], definition["ppRestore"])
         if restored <= 0:
@@ -756,6 +764,18 @@ class LiuShuiZhiShangBattle:
     def player_use_item(self, item_id):
         """玩家使用道具：回复场上囧哥所有技能 PP，并消耗本回合行动。"""
         definition = self.validate_item_use(item_id)
+        if item_id == ITEM_DOU_ER_DUN:
+            self._begin_timeline()
+            self.round += 1
+            self.dou_er_dun_uses -= 1
+            self.boss_state.update(rageTurns=0, stunned=False, silenceTurns=2)
+            self._log("player", "使用【窦尔墩文件】：解除狂暴，沉默大专军士长两回合（消耗本回合行动）", "item")
+            self._record_timeline("player", "item", item_id, definition["name"], {"itemId": item_id})
+            self._skip_stunned_turn()
+            before = self._hp_signature()
+            self._end_round()
+            self._record_round_end_if_changed(before)
+            return self.snapshot()
         self._begin_timeline()
         item_name = definition["name"]
         pet = self.active_pet
@@ -986,6 +1006,10 @@ class LiuShuiZhiShangBattle:
             for key in ("specialHalfTurns", "physicalHalfTurns", "regenTurns"):
                 if boss_effects.get(key, 0) > 0:
                     boss_effects[key] -= 1
+        if self.boss_state.get("silenceTurns", 0):
+            self.boss_state["silenceTurns"] -= 1
+            if not self.boss_state["silenceTurns"]:
+                self._log("boss", "窦尔墩文件的沉默效果结束。", "status")
         if self.boss_state["vacationCooldown"] > 0:
             self.boss_state["vacationCooldown"] -= 1
         for state in self.boss_states:
@@ -1086,13 +1110,18 @@ class LiuShuiZhiShangBattle:
 
     def _skip_stunned_turn(self):
         self.boss_state["stunned"] = False
-        self._log("boss", "大专军士长陷入眩晕，本回合无法行动。", "status")
-        self._record_timeline("boss", "skip", extra={"reason": "眩晕"})
+        if self.boss_state.get("silenceTurns", 0):
+            self.boss_state["rageTurns"] = 0
+            self._log("boss", "大专军士长被沉默，本回合无法行动。", "status")
+            self._record_timeline("boss", "skip", extra={"reason": "沉默"})
+        else:
+            self._log("boss", "大专军士长陷入眩晕，本回合无法行动。", "status")
+            self._record_timeline("boss", "skip", extra={"reason": "眩晕"})
 
     def _break_certificate(self):
         boss = self.boss_state
         boss.update(disguised=False, debt=0)
-        if boss["hp"] > 0:
+        if boss["hp"] > 0 and not boss.get("silenceTurns", 0):
             boss["rageTurns"] = 3
             self._log("boss", "证书碎裂！大专军士长化身怒熊，下回合起连续三次使用【仙贝的威严】，伤害 +10%！", "effect")
 
