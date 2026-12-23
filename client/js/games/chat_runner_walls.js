@@ -41,13 +41,22 @@
     const cueAt=Math.max(player.time+(player.practice && index?620:0),step.at-1650);
     // 已经预输入了另一动作时，保留完整的恢复、换道和起跳时间。
     const free=action.end+timing(buffer).duration;
-    const ready=Math.max(cueAt+300,move.start+moveMs,buffer?free:0);
+    // 极速段不能延后穿线。横移与跳滑独立，上一动作太晚时按已排队的身位留出口。
+    const fixed=player.fullSpeed;
+    const ready=Math.max(cueAt+300,move.start+moveMs,buffer && !fixed?free:0);
+    if (fixed && free+340>step.at) {
+      const elapsed=step.at-action.end;
+      const jumping=buffer===1 && elapsed>=jump.first && elapsed<=jump.last;
+      step={...step,level:jumping?1:0,wide:player.build && step.wide};
+    }
     const motion=timing(step.level);
     const lead=!buffer && step.at-player.time<=1200 && step.level ? 240 : (motion.first+motion.last)/2;
     const earliest=lane=>Math.max(ready+Math.abs(lane-move.to)*(moveMs+80),free)+lead+100;
     // 先择可达道，再放整块绿屏。必要时改变道或推迟到达，保持形状和格数。
-    const at=Math.max(step.at,earliest(move.to));
-    const reachable=lanes.filter(lane=>earliest(lane)<=at);
+    const at=fixed?step.at:Math.max(step.at,earliest(move.to));
+    const reachable=lanes.filter(lane=>fixed
+      ? Math.abs(lane-move.to)<=1 && ready+Math.abs(lane-move.to)*(moveMs+80)+100<=at
+      : earliest(lane)<=at);
     const preferred=reachable.reduce((a,b)=>Math.abs(a-step.lane)<=Math.abs(b-step.lane)?a:b);
     const columns=step.wide ? (preferred===1 ? [0,1] : [-1,0]) : [preferred];
     const green={
@@ -61,6 +70,14 @@
       const cow=rest.length===1;
       items.push({lanes:[lane],levels:rest,good:false,cow,
         name:cow?'小牛表情':topics[i++%topics.length],value:-12});
+    }
+    // 先保证安全通道，再把一整道红屏换成禁忌话题，绝不占用绿格或单格小牛。
+    if (step.taboo) {
+      const blocked=items.filter(item=>!item.good && item.levels.length===3);
+      const trap=blocked.find(item=>item.lanes[0]===move.to) || blocked[index%blocked.length];
+      trap.name='丝袜';
+      trap.taboo=true;
+      delete trap.value;
     }
     return {at,cueAt,gap:at-player.time,green,items,reply:step.reply,level:step.level};
   }

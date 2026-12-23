@@ -290,8 +290,8 @@
         const x=left+bw/2;
         const ty=y-(levels[0]+2)*cellH*scale, bh=levels.length*cellH*scale;
         const middle=ty+bh/2;
-        const color=good?'#8affca':'#ff6377';
-        const fill=gradient(ty,ty+bh,good?['#89ffd2','#20ed9c','#00c996']:['#a42d50','#681635','#8d1e44']);
+        const color=item.taboo?'#ffd57a':good?'#8affca':'#ff6377';
+        const fill=gradient(ty,ty+bh,item.taboo?['#302745','#080818','#211733']:good?['#89ffd2','#20ed9c','#00c996']:['#a42d50','#681635','#8d1e44']);
         rect(left,ty,bw,bh,fill);
         rect(left+1,ty+1,bw-2,2,color);
         rect(left+1,ty+bh-3,bw-2,2,color);
@@ -307,6 +307,27 @@
           c.strokeStyle='#ebfff7';
           c.lineWidth=4;
           c.strokeRect(left+3,ty+3,bw-6,bh-6);
+        } else if (item.taboo) {
+          c.save();
+          c.translate(x,middle);
+          c.scale(bw,bh);
+          for (const side of [-1,1]) {
+            for (let i=-4;i<=4;i++) {
+              const a=i*.1,b=side*.44;
+              path([[a-.04,b+.023],[a,b-.023],[a+.04,b-.023],[a,b+.023]],color);
+            }
+          }
+          c.restore();
+          c.save();
+          c.fillStyle=color;
+          c.font='900 '+Math.round(54*scale)+'px sans-serif';
+          c.fillText('×',x,middle-bh*.23);
+          c.fillStyle='#fff';
+          c.fillText(item.name,x,middle,bw*.8);
+          c.font='900 '+Math.round(25*scale)+'px "Microsoft YaHei",sans-serif';
+          c.fillStyle=color;
+          c.fillText('碰到即失败',x,middle+bh*.23,bw*.87);
+          c.restore();
         } else if (item.cow && cow.naturalWidth) {
           drawCow(c,x,middle,bh*.86);
         } else {
@@ -323,6 +344,44 @@
       if (cue) {
         const start=clamp(1-(end-distanceAt(state,row.at-cue.lead))/range,0,1);
         actionZone(row,{...cue,start},d);
+      }
+    }
+
+    // 金币平贴跑道前进，提前穿线，让玩家在话题墙到达前看到工资入账。
+    function salary(state) {
+      const row=state.next;
+      if (!row?.coins) return;
+      const {distanceAt}=LSL.runnerLevel;
+      const start=distanceAt(state,row.at-row.gap);
+      for (const at of row.coins) {
+        const end=distanceAt(state,at);
+        const p=1-(end-state.distance)/Math.min(4.15,end-start);
+        if (p<=0) continue;
+        const z=wallDepth(p);
+        for (const lane of row.green.lanes) {
+          c.save();
+          c.globalAlpha=Math.min(1,p*7);
+          // 把两枚币分置在同一道两侧，避免在中道时全部被角色挡住。
+          const side=at===row.at-130?1:-1;
+          c.translate(cx+(lane+side*.35)*span(z),depth(z)+7);
+          const k=.55+.55*z;
+          c.scale(k,k);
+          glow(0,0,45,'#ffbe29cc');
+          rect(-14,-23,28,48,'#813312');
+          rect(-22,-15,44,32,'#813312');
+          rect(-13,-22,26,43,'#fff4a0');
+          rect(-20,-14,40,28,'#ffed79');
+          rect(-12,-17,24,34,'#ffaf23');
+          rect(-16,-11,32,22,'#ffaf23');
+          c.fillStyle='#974011';
+          c.textAlign='center';
+          c.textBaseline='middle';
+          c.font='900 25px sans-serif';
+          c.fillText('¥',0,2);
+          rect(-17,-20,13,3,'#fff');
+          rect(-12,-25,3,13,'#fff');
+          c.restore();
+        }
       }
     }
 
@@ -387,14 +446,14 @@
         const gap = portrait?201:314;
         for (const side of [-1,1]) {
           card(cx+side*gap, (portrait?615:403)+Math.sin(time*2+side)*5,portrait ? .85 : 1,
-            side<0?'日常趣事':'高中故事',0,side<0,side*.085);
+            state.build?(side<0?'领工资':'选技能'):state.stage===2?(side<0?'拼豆':'星露谷'):(side<0?'日常趣事':'高中故事'),0,state.stage>=2 || side<0,side*.085);
         }
         hero(cx,portrait?805:513,time,portrait?1.43:1.26,0,0,0);
         return;
       }
 
       if (state.phase==='rush') rushTrack(state);
-      else if (state.next) wall(state,cue);
+      else if (state.next) { wall(state,cue); salary(state); }
       const x = cx+pose.x*laneWidth;
       rect(x-65,line-5,130,10,'#edffff');
       hero(x,line,time,1,pose.jump,pose.slide,pose.lean);

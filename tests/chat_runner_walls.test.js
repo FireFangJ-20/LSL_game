@@ -74,3 +74,19 @@ test('最远换道、上次动作未结束、有预输入时也能留出可操�
   const far=makeWall({at:2000,level:1,lane:1},0,player(-1));
   assert.ok(hitFor(far,1,1).good);
 });
+
+test('极速墙保持 1000 ms，跳跃刚起手或已缓存下一动作时也能通过',()=>{
+  for (const from of [-1,0,1]) for (const buffer of [-1,0,1]) {
+    const p=player(from);
+    p.fullSpeed=true;
+    p.action.end=buffer?120:940;
+    p.buffer=buffer;
+    for (const step of course) {
+      const row=makeWall({...step,at:1000,taboo:true},2,p);
+      assert.equal(row.at,1000);
+      assert.equal(row.items.filter(item=>item.taboo).length,1);
+      // 只横移一步，不再发动作。最晚缓存的跳跃在 880 ms 后也已结束判定。
+      assert.ok(row.green.lanes.some(lane=>Math.abs(lane-from)<=1 && hitFor(row,lane,0).good));
+    }
+  }
+});

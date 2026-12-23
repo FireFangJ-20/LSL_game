@@ -48,7 +48,7 @@ def register_core_routes(router, storage, sessions, games, anti_cheat=None):
         target_game = games.get(game_id or "lol_ge")
         validate_score = getattr(target_game, "validate_score", None)
         if validate_score:
-            validate_score(points, round_id, success)
+            validate_score(points, round_id, success, body)
         drop_hook = getattr(target_game, "on_score_recorded", None) if success else None
 
         duplicate = False

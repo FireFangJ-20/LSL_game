@@ -1,15 +1,42 @@
-/* 灵跑第一关。碰撞、冷场、回话和动作都使用同一个可暂停的毫秒时钟。 */
+/* 灵跑。碰撞、冷场、回话和动作都使用同一个可暂停的毫秒时钟。 */
 (function () {
   'use strict';
   const {course,makeWall,hitFor,moveMs,timing,body}=LSL.runnerWalls;
+  const skills=LSL.runnerSkills;
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
   const bufferMs=120;
   const rushGap=400;
   const smooth=u=>u*u*(3-2*u);
-  const excitement=s=>smooth(clamp((s.like-12)/76,0,1));
+  const excitement=s=>s.fullSpeed?1:smooth(clamp((s.like-12)/(s.stage>=2?88:76),0,1));
 
   // 按墙的通过顺序循环。中间的碎句段不占普通墙的序号。
   const route=[0,1,2,3,4,7,6,2,5,8];
+  // 第二关先铺垫 10 面，再循环 20 面。拼豆从食堂聊起，后半段用更多短句把约联机的时间敲定。
+  const beads={name:'拼豆',value:7,fast:5}, farm={name:'星露谷',value:7,fast:5};
+  const fun={name:'日常趣事',value:5,fast:4}, guitar={name:'吉他弹唱',value:8,fast:6};
+  const afterWork=[
+    [0,0,beads,'小狗挂上了吗？'], [1,1,farm,'你也玩星露谷？！'],
+    [0,-1,fun,'你们组也这样啊',true], [0,0,guitar,'这是你弹的？'],
+    [-1,1,beads,'那我下次拼个小鸡！'], [0,0,farm,'我的鸡全用同事的名字命名了'],
+    [1,-1,beads,'黄色的豆子刚好够用'], [1,1,guitar,'这首好耳熟！'],
+    [0,-1,farm,'你喜欢钓鱼还是下矿？',true], [-1,0,fun,'你们下午也开会啊？'],
+    [0,1,farm,'我一般负责种地'], [1,0,beads,'我还拼过一颗草莓'],
+    [1,-1,fun,'今天准点下班！',true], [0,1,guitar,'晚上还弹吗？'],
+    [-1,0,farm,'我正好缺个人浇水'], [-1,-1,beads,'给你留了个小喷壶'],
+    [0,1,fun,'我已经在收包了'], [1,0,farm,'你养猫还是养狗？'],
+    [1,-1,beads,'要不拼只你家的狗？',true], [0,1,farm,'我上次把鱼竿卖了……'],
+    [0,0,beads,'再给小狗拼个鱼竿'], [1,1,guitar,'这段好适合下班路上听'],
+    [0,-1,farm,'你今天晚上有空吗？',true], [0,0,fun,'那你先回家吃饭！'],
+    [-1,1,farm,'咱俩可以开个新档呀'], [0,0,beads,'小狗挂件就当入场券了'],
+    [1,-1,guitar,'下次教我弹这首！'], [1,1,farm,'我把联机码发你'],
+    [0,-1,beads,'记得带上我的小喷壶',true], [-1,0,farm,'你几点能上线？']
+  ];
+  function secondWall(s) {
+    const i=s.index<10?s.index:10+(s.index-10)%(afterWork.length-10);
+    const [lane,level,topic,reply,wide]=afterWork[i];
+    return {lane,level,name:topic.name,reply,wide,value:s.fullSpeed?topic.fast:topic.value,
+      taboo:s.index===2 || (s.index>2 && s.index%(s.fullSpeed?2:4)===0)};
+  }
   const fragment=(lane,level,name)=>({lane,level,name,fragment:true});
   const danger=(lane,name)=>({lane,name,value:-12});
   const rush=[
@@ -33,12 +60,13 @@
     [fragment(-1,0,'其实吧'),fragment(0,0,'说到这个')]
   ];
 
-  function create(practice=false,greeting='诶对了') {
-    const s={practice,time:0,distance:0,index:0,like:12,tired:0,hits:0,mistakes:0,
+  function create(practice=false,greeting='诶对了',stage=1,seed=Math.random()*4294967296) {
+    const s={practice,stage,goal:practice?100:[0,100,200,420][stage],tiredMax:100,fullSpeed:false,time:0,distance:0,index:0,like:12,tired:0,hits:0,mistakes:0,
       ramp:{at:0,origin:0,from:practice?1.45:1.7,to:practice?1.45:1.8,ms:5200},
       move:{from:0,to:0,start:0},action:{dir:0,start:0,end:0},buffer:0,
       phase:'normal',rushStart:null,rushRows:[],fragments:[],bricks:0,
       coldAt:10000,coldSince:0,replies:[],outcome:null};
+    if (stage===3 && !practice) s.build=skills.start(seed);
     if (practice) normal(s);
     else {
       // 问候独占一面光屏，不占普通墙序号，也不计入兴趣命中。
@@ -58,11 +86,16 @@
     // 触发预告的必定是一次兴趣命中，故恢复时总有完整的十秒。
     // 只在最后一排穿线时重启，避免逐帧累加暂停时长产生误差。
     if (s.phase==='rush') resetCold(s);
-    const template=course[s.practice?s.index:route[s.index%route.length]];
+    const template=s.practice?course[s.index]:s.build?skills.wall(s):s.stage===2?secondWall(s):course[route[s.index%route.length]];
     // 一面墙生成后锁定穿线时间，分数只改变下一面。间隔以 10 ms 为单位。
-    const gap=3200-10*Math.round(220*excitement(s));
+    const gap=s.build?2200-10*Math.round(124*excitement(s)):
+      Math.max(s.stage===2 && !s.fullSpeed?1010:1000,3200-10*Math.round(220*excitement(s)));
     const at=s.practice?template.at:s.time+gap;
     s.next=makeWall({...template,at},s.index,s);
+    if (s.build) {
+      // 金币在话题前抵达。宽绿屏的两条道都能领到同一份工资。
+      s.next.coins=[s.next.at-340,s.next.at-130];
+    }
     s.phase='normal';
   }
 
@@ -126,7 +159,7 @@
 
   function retarget(s) {
     if (s.practice) return;
-    const to=(1.8+1.55*excitement(s))*(s.phase==='normal'?1:1.35);
+    const to=(1.8+(s.build?1.7:1.55)*excitement(s))*(s.phase==='normal'?1:1.35);
     if (to===s.ramp.to) return;
     const ms=s.phase==='warning'?1600:s.phase==='rush'?rushGap:Math.min(1500,s.next.gap);
     s.ramp={at:s.time,origin:s.distance,from:speed(s),to,ms};
@@ -137,30 +170,33 @@
     let lines;
     if (item.greeting) {
       lines=[reply];
-    } else if (s.tired>=70) {
+    } else if (s.tired>=s.tiredMax*.7) {
       lines=(s.hits+s.mistakes)%4===0 ? ['嗯嗯'] : [];
     } else if (!item.good) {
       lines=item.brick?['……']:s.mistakes%2?['嗯嗯']:['哈哈'];
     } else if (trigger) {
       lines=['哈哈哈哈哈哈哈','还有吗？'];
+    } else if (s.stage>=2 && !s.practice) {
+      lines=s.like>=60 && s.hits%3===0 ? ['哈哈哈哈哈',reply] : [reply];
     } else if (s.like<30) {
       lines=[s.hits%2?'哈哈':'嗯嗯'];
     } else if (s.like<60) {
       lines=[reply];
     } else {
-      lines=['哈哈哈哈哈哈哈',item.value===12?'这首也好听！':reply];
+      lines=['哈哈哈哈哈哈哈',item.name==='吉他弹唱'?'这首也好听！':reply];
       if (s.like>=85) lines.push('你中午有空吗？');
     }
     const quick=!s.practice && s.like>=85;
-    s.replies=lines.map((text,i)=>({at:s.time+(quick?320+i*250:520+i*370),text,enthusiastic:item.good && s.tired<70}));
+    s.replies=lines.map((text,i)=>({at:s.time+(quick?320+i*250:520+i*370),text,enthusiastic:item.good && s.tired<s.tiredMax*.7}));
   }
 
   function settle(s) {
     if (s.practice) return;
-    if (s.tired>=100) s.outcome='lost';
-    else if (s.like>=100) s.outcome='won';
+    if (s.reason==='taboo' || s.tired>=s.tiredMax) s.outcome='lost';
+    else if (s.like>=s.goal) s.outcome='won';
     if (s.outcome) {
       s.next=null;
+      s.choices=null;
       s.replies=[];
     }
   }
@@ -180,13 +216,24 @@
       resetCold(s);
     } else if (item.good) {
       s.hits++;
-      s.like=Math.min(100,s.like+item.value);
-      trigger=!s.practice && s.rushStart===null && s.like>=45;
+      if (s.build) {
+        const {read=0,duo=0}=s.build.owned;
+        item={...item,value:item.value+read+duo};
+      }
+      s.like=Math.min(s.goal,s.like+item.value);
+      if (s.stage>=2 && !s.practice && s.like>=100) s.fullSpeed=true;
+      trigger=!s.practice && s.phase==='normal' && (s.build?skills.challenge(s):s.rushStart===null && s.like>=45);
       if (trigger) s.coldAt=Infinity;
       else if (s.phase==='normal') resetCold(s);
+    } else if (item.taboo) {
+      s.reason='taboo';
+      s.lastTrap=item.name;
+      s.mistakes++;
     } else if (!item.fragment) {
       s.like=Math.max(0,s.like+item.value);
-      s.tired=Math.min(100,s.tired+(item.brick?36:24));
+      const penalty=skills.penalty(s,item.brick?36:24);
+      item={...item,penalty};
+      s.tired=Math.min(s.tiredMax,s.tired+penalty);
       s.mistakes++;
       s.reason=item.brick?'brick':'topic';
       s.lastTrap=item.name;
@@ -194,11 +241,15 @@
     const {lane,level}=poseAt(s);
     s.result={at:s.time,lane,level,...item};
     events.push({type:'sent',item:s.result});
-    respond(s,item,reply,trigger);
+    if (!item.taboo) respond(s,item,reply,trigger);
     if (trigger) {
       s.phase='warning';
       s.rushStart=s.time+1600;
-      s.rushRows=rush.map((items,i)=>({items,at:s.rushStart+rushGap*(i+1)}));
+      s.mirror=s.build?.gate===2;
+      s.rushRows=rush.map((items,i)=>({
+        items:s.mirror?items.map(it=>({...it,lane:-it.lane})):items,
+        at:s.rushStart+rushGap*(i+1)
+      }));
       s.next=null;
     }
   }
@@ -216,18 +267,37 @@
     } else {
       if (!row.green.greeting) s.index++;
       record(s,hitFor(row,lane,level),row.reply,events);
+      if (s.reason==='taboo') return;
+      if (s.build && s.build.coins>=s.build.need) {
+        skills.draft(s);
+        if (s.choices) {
+          s.next=null;
+          return;
+        }
+      }
       if (s.practice && s.index===course.length) s.next=null;
       else if (s.phase==='normal') normal(s);
     }
     retarget(s);
   }
 
+  function choose(s,id) {
+    if (!skills.choose(s,id)) return false;
+    if (s.like>=100) s.fullSpeed=true;
+    settle(s);
+    if (!s.outcome) {
+      if (s.phase==='normal') normal(s);
+      retarget(s);
+    }
+    return true;
+  }
+
   // 穿线和冷场同刻时先处理穿线，避免低帧率时重复罚分或跳过一排。
   function advance(s,delta) {
     const until=s.time+delta;
     const events=[];
-    while (!s.outcome && s.time<until) {
-      const next=Math.min(until,s.next?.at??Infinity,s.replies[0]?.at??Infinity,
+    while (!s.outcome && !s.choices && s.time<until) {
+      const next=Math.min(until,s.next?.coins?.[0]??Infinity,s.next?.at??Infinity,s.replies[0]?.at??Infinity,
         s.phase==='warning'?s.rushStart:Infinity,s.practice?20000:s.coldAt,
         s.buffer?s.action.end:Infinity);
       s.distance=distanceAt(s,next);
@@ -239,11 +309,19 @@
         s.rushIndex=0;
         s.next=s.rushRows[0];
       }
+      if (s.next?.coins?.[0]===s.time) {
+        s.next.coins.shift();
+        if (s.next.green.lanes.includes(poseAt(s).lane)) {
+          events.push({type:'coin',amount:skills.collect(s.build)});
+        }
+      }
       if (s.next && s.time>=s.next.at) cross(s,events);
-      if (!s.practice && s.time>=s.coldAt) {
-        if (s.tired<100) {
-          s.tired=Math.min(100,s.tired+2);
-          s.reason='cold';
+      if (!s.practice && s.reason!=='taboo' && s.time>=s.coldAt) {
+        if (s.tired<s.tiredMax) {
+          const penalty=skills.penalty(s,2);
+          s.tired=Math.min(s.tiredMax,s.tired+penalty);
+          if (penalty) s.reason='cold';
+          s.coldPenalty=penalty;
         }
         s.coldAt+=1000;
       }
@@ -251,13 +329,16 @@
       if (s.practice && s.time>=20000) s.outcome='practice';
       while (s.replies.length && s.time>=s.replies[0].at) {
         const reply=s.replies.shift();
-        if (!reply.enthusiastic || s.tired<70) events.push({type:'reply',text:reply.text});
+        if (!reply.enthusiastic || s.tired<s.tiredMax*.7) events.push({type:'reply',text:reply.text});
       }
     }
     return events;
   }
   function points(s) {
-    return !s.practice && s.outcome==='won' ? 1000+5*(100-s.tired) : 0;
+    if (s.practice || s.outcome!=='won') return 0;
+    const base=s.stage*10000;
+    const remaining=Math.floor(100*(s.tiredMax-s.tired)/s.tiredMax);
+    return base+remaining*(base/100);
   }
-  LSL.runnerLevel={create,advance,poseAt,control,speed,distanceAt,settle,cue,rushGap,points};
+  LSL.runnerLevel={create,choose,advance,poseAt,control,speed,distanceAt,settle,cue,rushGap,points};
 })();
