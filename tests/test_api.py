@@ -148,17 +148,26 @@ class CoreAndAuthApiTests(ApiTestBase):
         self.assertEqual(status, 200)
         self.assertTrue(data["token"])
 
-    def test_games_metadata_has_four_slots(self):
+    def test_games_metadata_has_six_slots(self):
         token, _ = self.register("GamesUser")
         status, data = self.request("GET", "/api/games", token=token)
         self.assertEqual(status, 200)
         games = data["games"]
-        self.assertEqual([g["id"] for g in games], ["lol_ge", "market", "liushui_zhishang", "chat_runner"])
-        self.assertEqual([g["status"] for g in games], ["available"] * 4)
+        self.assertEqual(
+            [g["id"] for g in games],
+            ["lol_ge", "market", "liushui_zhishang", "chat_runner", "slot_5", "slot_6"],
+        )
+        self.assertEqual(
+            [g["status"] for g in games],
+            ["available"] * 4 + ["coming_soon"] * 2,
+        )
         self.assertEqual((games[3]["order"], games[3]["name"]), (4, "灵跑"))
         self.assertEqual(games[3]["chips"], ["诶对了", "突然好奇", "hello"])
         self.assertEqual(games[2]["name"], "流水之殇")
         self.assertEqual(games[2]["order"], 3)
+        self.assertEqual((games[4]["order"], games[4]["tag"]), (5, "预留位置"))
+        self.assertEqual((games[5]["order"], games[5]["tag"]), (6, "预留位置"))
+        self.assertEqual([g["action_label"] for g in games[4:]], ["敬请期待", "敬请期待"])
         for game in games:
             for field in ("order", "name", "tag", "emoji", "description", "chips",
                           "footer_note", "action_label", "action_icon", "status", "theme"):
@@ -308,8 +317,8 @@ class UsersPresenceApiTests(ApiTestBase):
         self.assertEqual(rows["PresenceB"]["status"], "online")
         self.assertEqual((data["online"], data["ingame"], data["offline"]), (1, 1, 0))
 
-        # 已移除的第四槽占位 ID 不再有效
-        for bad_id in ("slot_4", "not_a_game"):
+        # 已移除的第四槽占位 ID、尚未开放的预留席位与不存在的游戏均无效
+        for bad_id in ("slot_4", "slot_5", "slot_6", "not_a_game"):
             status, data = self.request("POST", "/api/presence/heartbeat", {"gameId": bad_id}, token=tok_a)
             self.assertEqual(status, 400, data)
             self.assertEqual(data["code"], "INVALID_GAME")
