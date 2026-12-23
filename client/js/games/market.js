@@ -509,7 +509,7 @@
       ui.battleItems.innerHTML = '<div class="btl-item-empty"><b>👀 观战中</b><small>观战视角不能使用道具</small></div>';
       return;
     }
-    const items = (LSL.items && LSL.items.getItems) ? LSL.items.getItems() : [];
+    const items = (LSL.items && LSL.items.getItems) ? LSL.items.getItems().filter(item => item.usage === "battle") : [];
     if (!items.length) {
       ui.battleItems.innerHTML = '<div class="btl-item-empty"><b>🎒 正在加载道具…</b><small>请稍候，或前往大厅「道具商店」购买</small></div>';
       if (!market.itemLoading && LSL.items && LSL.items.refresh && !LSL.items.isLoaded()) {
