@@ -23,7 +23,13 @@ import time
 
 from ..config import VERSION
 from ..errors import ApiError
-from ..items import ITEM_CATALOG, consume_item_from_storage, item_catalog_with_counts
+from ..items import (
+    ITEM_CATALOG,
+    ITEM_DOU_ER_DUN,
+    consume_item_from_storage,
+    item_catalog_with_counts,
+    user_item_counts,
+)
 from ..pets import (
     backpack_battle_pets,
     element_emoji,
@@ -1561,11 +1567,16 @@ class LiuShuiZhiShangGame(BaseGame):
             if not bosses:
                 raise ApiError(409, "STAGE_NOT_READY", "该关卡暂无可挑战的 BOSS")
             try:
-                battle = LiuShuiZhiShangBattle(list(bosses), team, rng=self._rng)
+                battle = LiuShuiZhiShangBattle(
+                    list(bosses), team, rng=self._rng,
+                    dou_er_dun_owned=bool(user_item_counts(user).get(ITEM_DOU_ER_DUN)),
+                )
             except ValueError as exc:
                 raise ApiError(500, "DATA_ERROR", "BOSS 数据异常：{}".format(exc))
-            with self._lock:
-                self._battles[ctx.username] = {"stageId": stage["id"], "battle": battle}
+        # 在 storage.lock 之外获取战斗会话锁，避免与战斗内使用道具时
+        # "会话锁 -> storage.lock" 的加锁顺序形成死锁。
+        with self._lock:
+            self._battles[ctx.username] = {"stageId": stage["id"], "battle": battle}
         detail = public_stage_detail(stage, user)
         detail["unlocked"] = True
         detail["cleared"] = stage["id"] in cleared
@@ -1609,7 +1620,9 @@ class LiuShuiZhiShangGame(BaseGame):
                 battle.validate_item_use(item_id)
                 if self.storage is None:
                     raise ApiError(500, "DATA_ERROR", "用户数据存储未初始化")
-                consume_item_from_storage(self.storage, ctx.username, item_id)
+                # 窦尔墩文件为永久道具，局内次数由战斗状态记录，不扣除仓库数量。
+                if item_id != ITEM_DOU_ER_DUN:
+                    consume_item_from_storage(self.storage, ctx.username, item_id)
                 snapshot = battle.player_use_item(item_id)
             elif is_switch:
                 if not isinstance(pet_id, str) or not pet_id.strip():

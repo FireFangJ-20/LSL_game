@@ -284,6 +284,9 @@ class LiuShuiZhiShangBattle:
         self.player_status_block_until = None
         self.player_damage_half_from = None
         self.player_damage_half_until = None
+        # 玩家侧强化封锁（BOSS【有！】模仿玩家技能【喷二四救世光】）
+        self.player_buff_block_from = None
+        self.player_buff_block_until = None
         # BOSS 侧强化封锁（玩家技能【喷二四救世光】）
         self.boss_buff_block_from = None
         self.boss_buff_block_until = None
@@ -381,6 +384,12 @@ class LiuShuiZhiShangBattle:
     def _player_damage_half_turns(self, round_no=None):
         return self._round_range_left(
             self.player_damage_half_from, self.player_damage_half_until,
+            self.round if round_no is None else round_no,
+        )
+
+    def _player_buff_block_turns(self, round_no=None):
+        return self._round_range_left(
+            self.player_buff_block_from, self.player_buff_block_until,
             self.round if round_no is None else round_no,
         )
 
@@ -1137,6 +1146,16 @@ class LiuShuiZhiShangBattle:
                 "status",
             )
             return
+        if (skill_id in ("bu_shui_la", "ji_ta_tan_chang", "bai_si_xian_jing")
+                and self._player_buff_block_turns() > 0):
+            self._log(
+                "boss",
+                "【喷二四救世光】的效果仍在持续，{} 使用的【{}】无法提升属性等级".format(
+                    pet["name"], definition["name"]
+                ),
+                "status",
+            )
+            return
         if boss.get("disguised") and definition["type"] == "status":
             refund = min(boss["hp"], boss["debt"])
             boss["hp"] -= refund
@@ -1581,6 +1600,17 @@ class LiuShuiZhiShangBattle:
                         self.boss_state["name"], mimic_name, recoil,
                         self.boss_state["hp"], self.boss_state["maxHp"]
                     ), "effect")
+            elif player_skill_id == "pen_er_si_jiu_shi_guang":
+                # 【有！】必定后手，玩家本回合已行动完；封锁接下来 3 个玩家回合。
+                self.player_buff_block_from = self.round + 1
+                self.player_buff_block_until = self.round + 3
+                self._log(
+                    "boss",
+                    "{} 使用【{}】，{} 在接下来 3 回合内无法进一步提升能力等级".format(
+                        self.boss_state["name"], mimic_name, pet["name"]
+                    ),
+                    "effect",
+                )
             return
         self._log("boss", "{} 使用【{}】，但没有产生效果".format(
             self.boss_state["name"], mimic_name
