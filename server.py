@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""流水啦！LSL_V0.4.0「童灵快跑」服务端启动入口。
+"""流水啦！LSL_V0.4.1「童灵快跑」服务端启动入口。
 
 真正的代码在 app/ 包中：
   app/application.py   组装存储、会话、路由与子游戏
