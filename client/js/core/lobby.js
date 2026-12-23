@@ -29,17 +29,22 @@
     ui.btnPetsBackpack = $('#btnPetsBackpack');
     ui.btnPetsWarehouse = $('#btnPetsWarehouse');
     ui.btnTitles = $('#btnTitles');
+    ui.btnItemsWarehouse = $('#btnItemsWarehouse');
+    ui.btnItemsShop = $('#btnItemsShop');
     ui.titleBadge = $('#menuTitle');
     ui.btnChangePwd = $('#btnChangePwd');
     ui.btnLogout = $('#btnLogout');
 
-    ui.versionTags.forEach(function (el) { el.textContent = cfg.CLIENT_VERSION; });
+    var versionLabel = cfg.CLIENT_VERSION + (cfg.VERSION_NAME ? '「' + cfg.VERSION_NAME + '」' : '');
+    ui.versionTags.forEach(function (el) { el.textContent = versionLabel; });
     ui.btnLeaderboard.addEventListener('click', function () { closeModals(); LSL.leaderboard.open('points'); });
     ui.btnMarketLeaderboard.addEventListener('click', function () { closeModals(); LSL.leaderboard.open('market'); });
     ui.btnUsers.addEventListener('click', function () { closeModals(); LSL.users.open(); });
     ui.btnPetsBackpack.addEventListener('click', function () { closeModals(); if (LSL.pets) LSL.pets.openBackpack(); });
     ui.btnPetsWarehouse.addEventListener('click', function () { closeModals(); if (LSL.pets) LSL.pets.openWarehouse(); });
     ui.btnTitles.addEventListener('click', function () { closeModals(); if (LSL.titles) LSL.titles.open(); });
+    ui.btnItemsWarehouse.addEventListener('click', function () { closeModals(); if (LSL.items) LSL.items.openWarehouse(); });
+    ui.btnItemsShop.addEventListener('click', function () { closeModals(); if (LSL.items) LSL.items.openShop(); });
     ui.btnChangePwd.addEventListener('click', function () {
       LSL.sfx.ensureContext(); LSL.sfx.click();
       closeModals();
@@ -83,6 +88,7 @@
     LSL.users.close();
     if (LSL.pets) LSL.pets.close();
     if (LSL.titles) LSL.titles.close();
+    if (LSL.items) LSL.items.close();
   }
 
   function updateTitleBadge(title) {
@@ -101,6 +107,7 @@
     updateAccount();
     loadGames();
     if (LSL.titles) LSL.titles.sync();
+    if (LSL.items && LSL.items.sync) LSL.items.sync();
   }
 
   function updateAccount() {

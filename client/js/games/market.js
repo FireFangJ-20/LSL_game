@@ -45,6 +45,7 @@
     lastAnimSeq: 0,
     battlePanel: 'skills',
     currentSkillId: '',
+    itemLoading: false,
     figureLeftKey: '',
     figureRightKey: ''
   };
@@ -98,8 +99,10 @@
     market.lastAnimSeq = 0;
     market.battlePanel = 'skills';
     market.currentSkillId = '';
+    market.itemLoading = false;
     market.figureLeftKey = '';
     market.figureRightKey = '';
+    if (LSL.items && LSL.items.refresh) LSL.items.refresh();
     rootEl.classList.remove('market-battle-mode');
     ui.marketMeName.textContent = user.username;
     hideMarketToast();
@@ -274,6 +277,34 @@
     }
   }
 
+  async function useMarketItem(itemId){
+    const st = market.state;
+    if(!st || market.acting || market.animating) return;
+    const match = st.market.match;
+    const me = LSL.auth.getUser() ? LSL.auth.getUser().username : '';
+    const awaiting = !!(match && (match.awaitingSwitch || []).indexOf(me) !== -1);
+    if(!match || match.phase !== 'battle' || !st.inMarket || match.turn !== me || awaiting) return;
+    if(LSL.items && LSL.items.getCount && LSL.items.getCount(itemId) <= 0){
+      showMarketToast('道具仓库中没有这个道具', true);
+      return;
+    }
+    market.battlePanel = 'item';
+    market.acting = true;
+    updateBattleControls();
+    try {
+      const data = await LSL.api.post('/api/market/action', { action: 'item', itemId: itemId }, { token: LSL.auth.getToken() });
+      market.acting = false;
+      if(data && data.items && LSL.items && LSL.items.applyItemsPayload) LSL.items.applyItemsPayload(data);
+      if(market.active) renderMarket(data);
+    } catch(err){
+      market.acting = false;
+      if(handleMarketAuthError(err)) return;
+      showMarketToast(err.message || '使用道具失败，请稍后重试', true);
+      updateBattleControls();
+      pollMarket();
+    }
+  }
+
   function syncMarketGamePresence(data){
     if(!LSL.presence) return;
     const match = data && data.market ? data.market.match : null;
@@ -406,7 +437,7 @@
       ui.panelHint.textContent = '点击技能立即释放 · 超时自动随机释放';
     } else if (panel === 'item') {
       ui.panelTitle.textContent = '🎒 道具';
-      ui.panelHint.textContent = '暂未开放 · 接口已预留';
+      ui.panelHint.textContent = '使用道具消耗本回合行动，本回合无法使用技能';
     } else {
       ui.panelTitle.textContent = '🐣 精灵 · 切换囧哥';
       ui.panelHint.textContent = '主动切换消耗本回合行动';
@@ -417,7 +448,14 @@
     if (marketAwaitingMe() && panel !== 'pets') return;
     market.battlePanel = panel;
     syncMarketPanelUI();
-    if (panel === 'pets') renderMarketBattle(market.displayData || market.state);
+    if (panel === 'item' && LSL.items && LSL.items.refresh) {
+      LSL.items.refresh().then(function () {
+        if (market.active && market.battlePanel === 'item') {
+          renderMarketBattle(market.displayData || market.state);
+        }
+      });
+    }
+    if (panel === 'pets' || panel === 'item') renderMarketBattle(market.displayData || market.state);
   }
 
   function renderBattleSkills(skillIds, ppMap, skillMeta, options) {
@@ -463,6 +501,38 @@
         '</button>';
     }).join('');
     renderMarketSkillPreview(list, pp, metaMap);
+  }
+
+  function renderMarketItems(isParticipant, canAct, finished) {
+    if (!ui.battleItems) return;
+    if (!isParticipant) {
+      ui.battleItems.innerHTML = '<div class="btl-item-empty"><b>👀 观战中</b><small>观战视角不能使用道具</small></div>';
+      return;
+    }
+    const items = (LSL.items && LSL.items.getItems) ? LSL.items.getItems() : [];
+    if (!items.length) {
+      ui.battleItems.innerHTML = '<div class="btl-item-empty"><b>🎒 正在加载道具…</b><small>请稍候，或前往大厅「道具商店」购买</small></div>';
+      if (!market.itemLoading && LSL.items && LSL.items.refresh && !LSL.items.isLoaded()) {
+        market.itemLoading = true;
+        LSL.items.refresh().then(function () {
+          market.itemLoading = false;
+          if (market.active) renderMarketBattle(market.displayData || market.state);
+        });
+      }
+      return;
+    }
+    ui.battleItems.innerHTML = items.map(function (item) {
+      const count = Number(item.count) || 0;
+      const disabled = !canAct || count <= 0 || finished;
+      const label = count > 0 ? '使用' : '无库存';
+      return '<div class="btl-item-card">' +
+        '<span class="btl-item-ico">' + escHtml(item.emoji || '🧪') + '</span>' +
+        '<span class="btl-item-info"><b>' + escHtml(item.name || '') + ' ×' + count + '</b>' +
+          '<small>' + escHtml(item.short || item.description || '') + '（消耗本回合行动）</small></span>' +
+        '<button type="button" class="btl-item-use" data-use-item="' + escHtml(item.id) + '"' +
+          ' data-count="' + count + '"' + (disabled ? ' disabled' : '') + '>' + label + '</button>' +
+      '</div>';
+    }).join('');
   }
 
   function renderBattleTeam(match, me, isParticipant, data, canSwitch, finished) {
@@ -739,6 +809,7 @@
       });
     }
     renderBattleTeam(match, me, isParticipant, data, canSwitch, finished);
+    renderMarketItems(isParticipant, canAct, finished);
 
     ui.battleControls.classList.toggle('hidden', finished);
     if (finished) {
@@ -931,6 +1002,12 @@
         const isActive = btn.getAttribute('data-active') === '1';
         const alive = btn.getAttribute('data-alive') === '1';
         btn.disabled = !canSwitch || isActive || !alive;
+      });
+    }
+    if (ui.battleItems) {
+      ui.battleItems.querySelectorAll('[data-use-item]').forEach(function (btn) {
+        const count = Number(btn.getAttribute('data-count')) || 0;
+        btn.disabled = !canAct || count <= 0;
       });
     }
   }
@@ -1127,10 +1204,7 @@
                     <div class="btl-skill-grid" id="marketBattleSkills"></div>
                   </div>
                   <div class="btl-panel hidden" id="marketItemPanel">
-                    <div class="btl-empty-panel">
-                      <b>🎒 道具暂未开放</b>
-                      <small>道具系统已预留接口，后续版本开放。</small>
-                    </div>
+                    <div class="btl-item-grid" id="marketBattleItems"></div>
                   </div>
                   <div class="btl-panel hidden" id="marketPetPanel">
                     <div class="btl-pet-grid" id="marketBattleSwitch"></div>
@@ -1139,7 +1213,7 @@
               </div>
               <div class="btl-cmd-grid">
                 <button type="button" class="btl-cmd-btn active" data-market-command="fight">⚔️ 战斗<small>选择技能</small></button>
-                <button type="button" class="btl-cmd-btn item" data-market-command="item">🎒 道具<small>暂未开放</small></button>
+                <button type="button" class="btl-cmd-btn item" data-market-command="item">🎒 道具<small>PP药水</small></button>
                 <button type="button" class="btl-cmd-btn pet" data-market-command="pet">🐣 精灵<small>切换囧哥</small></button>
                 <button type="button" class="btl-cmd-btn run" data-market-command="run">🏃 逃跑<small>离开农贸市场</small></button>
               </div>
@@ -1194,6 +1268,7 @@
       panelTitle: $('#marketPanelTitle'), panelHint: $('#marketPanelHint'),
       skillPanel: $('#marketSkillPanel'), itemPanel: $('#marketItemPanel'), petPanel: $('#marketPetPanel'),
       battleSkills: $('#marketBattleSkills'), battleSwitch: $('#marketBattleSwitch'),
+      battleItems: $('#marketBattleItems'),
       battleBanner: $('#marketBattleBanner'), floatLayer: $('#marketFloatLayer'),
       cmdButtons: Array.prototype.slice.call(rootEl.querySelectorAll('[data-market-command]')),
       battleResult: $('#battleResult'), battleResultCard: $('#battleResultCard'), battleResultEmoji: $('#battleResultEmoji'),
@@ -1252,6 +1327,12 @@
       if(!btn || btn.disabled) return;
       playClick();
       useMarketSwitch(btn.getAttribute('data-pet-switch'));
+    });
+    ui.battleItems.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-use-item]') : null;
+      if(!btn || btn.disabled) return;
+      playClick();
+      useMarketItem(btn.getAttribute('data-use-item'));
     });
     document.addEventListener('lsl:version-blocked', stopMarketPolling);
     window.addEventListener('keydown', function(e){

@@ -14,7 +14,7 @@
   GET  /api/liushui_zhishang/stages             按顺序返回全部关卡摘要与解锁/通关进度
   GET  /api/liushui_zhishang/stage?stageId=...  返回单个关卡详情（需已解锁）
   POST /api/liushui_zhishang/battle/start       {"stageId": "..."} 开始已开放关卡的第一场战斗
-  POST /api/liushui_zhishang/battle/action      玩家释放技能或切换囧哥，推进一回合
+  POST /api/liushui_zhishang/battle/action      玩家释放技能、切换囧哥或使用道具，推进一回合
 """
 
 import random
@@ -23,6 +23,7 @@ import time
 
 from ..config import VERSION
 from ..errors import ApiError
+from ..items import ITEM_CATALOG, consume_item_from_storage, item_catalog_with_counts
 from ..pets import (
     backpack_battle_pets,
     element_emoji,
@@ -33,6 +34,7 @@ from ..responses import ok
 from ..skills import public_skill_catalog
 from ..titles import (
     TITLE_CE_JING_CHE_SI_JI,
+    TITLE_CHONG_PO_MENG_JING,
     TITLE_LONG_CHANG_DA_SHU,
     TITLE_UMEU_QUN_ZHU,
     TITLE_ZOU_CHU_CHU_ZU_WU,
@@ -840,6 +842,258 @@ STAGES = (
              "text": "最后的谜底就在前方，哈工谜团的挑战已经开启。"},
         ),
     },
+    {
+        "id": "stage_extra_01",
+        "order": 9,
+        "name": "囧哥的幻境",
+        "subtitle": "外传一 · 梦境里的影子",
+        "emoji": "🌌",
+        "difficulty": 8,
+        "implemented": True,
+        "extra": True,
+        "extraLabel": "外传一",
+        "description": "流水线停了，囧哥在隔间里给可可发去一条消息，却坠入一片白得发亮的幻境。",
+        "bosses": (
+            {
+                "id": "ke_ke_ying_zi",
+                "name": "可可的影子",
+                "emoji": "🌙",
+                "element": "coco",
+                "ai": "ke_ke_shadow",
+                "subtitle": "幻境里不肯散去的影子",
+                "description": "长着可可模样的影子，安静地看着囧哥，像在看一间已经搬走的房子。",
+                "passive": {
+                    "id": "stage_floor_zero",
+                    "name": "属性等级无法被减少到0以下",
+                    "description": "被动：属性等级无法被减少到 0 以下。",
+                },
+                "stats": {
+                    "hp": 1000,
+                    "atk": 100,
+                    "def": 95,
+                    "spa": 105,
+                    "spd": 90,
+                    "spe": 90,
+                },
+                "skills": (
+                    {
+                        "id": "ni_zhi_neng_kan_zhe",
+                        "name": "你只能看着",
+                        "emoji": "👀",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "消除玩家所有强化等级",
+                        "effect": {"kind": "clear_player_stages"},
+                    },
+                    {
+                        "id": "wu_si_zu_zhi_luan_er",
+                        "name": "无丝足之乱耳",
+                        "emoji": "🧶",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "使自身攻击、特攻、防御、特防、速度等级 +1",
+                        "effect": {
+                            "kind": "stat_stage_change",
+                            "target": "self",
+                            "stats": {"atk": 1, "spa": 1, "def": 1, "spd": 1, "spe": 1},
+                        },
+                    },
+                    {
+                        "id": "yi_mao_bu_ba",
+                        "name": "一毛不拔",
+                        "emoji": "🪶",
+                        "type": "status",
+                        "typeLabel": "属性",
+                        "power": None,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "使玩家接下来 5 个回合内一切属性技能无效",
+                        "effect": {"kind": "block_player_status", "turns": 5},
+                    },
+                    {
+                        "id": "ge_ren_yin_si",
+                        "name": "个人隐私",
+                        "emoji": "🔒",
+                        "type": "special",
+                        "typeLabel": "特攻",
+                        "power": 1.6,
+                        "pp": None,
+                        "ppInfinite": True,
+                        "description": "特攻，并且使玩家接下来 3 个回合内造成的伤害减半",
+                        "effect": {"kind": "attack_and_halve_damage", "turns": 3},
+                    },
+                ),
+            },
+        ),
+        "background": (
+            "流水线的轰鸣停了。\n"
+            "囧哥是被自己的手抖醒的——手里还攥着那个塑料袋，袋口打了三个结，结打得比出厂标准还紧。\n"
+            "车间隔间。灯管在头顶嗡嗡响，像一只不肯死的蚊子。\n"
+            "他在床沿坐了大概有十分钟，什么也没干。然后他从口袋里摸出手机，屏幕亮起来，刺得他眯了一下眼。\n"
+            "QQ 的对话框还停在那里。\n"
+            "头像没变，还是辣个。"
+        ),
+        "dialogues": (
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "他的拇指在键盘上敲了四个字。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "（自言自语）诶对，突然好奇。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "发送键按下去，什么也没发生。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "他又敲了一行，正准备按下第二条——"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "屏幕忽然白了一下。不是亮，是白。像有人把他脑子里的灯“啪”地一声全关了，只留了一盏。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "囧哥睁开眼的时候，已经不在隔间了。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "这地方说不上是哪里。没有墙，没有地，也没有天——只有一片白，白得很均匀，像一张还没来得及画线的图纸。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "他站了一会儿，低头看自己的脚。脚下面什么也没有，但他站着。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "然后他听见了打字的声音。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "“嗒、嗒、嗒”——不是键盘，是有人在用指甲敲一块玻璃。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "他抬起头。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "白的地方，站着一个人。背对着他，穿着他记忆里那件衣服，头发也是那个长度。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "只有一个人。可是他总觉得，那是两个人。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "……可可？"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "那个人没有转身。"},
+            {"speaker": "影子", "emoji": "🌑", "role": "boss",
+             "text": "（声音很轻，像从很远的地方传过来）诶对，突然好奇。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "……你 heard 了？"},
+            {"speaker": "影子", "emoji": "🌑", "role": "boss",
+             "text": "（还是没转身）heard 了。你按发送键的时候，我就听见了。"},
+            {"speaker": "影子", "emoji": "🌑", "role": "boss",
+             "text": "一条。两条。三条。"},
+            {"speaker": "影子", "emoji": "🌑", "role": "boss",
+             "text": "（停了一下）你每次都是这样。先发一句“诶对”，好像后面真的有什么了不得的事。"},
+            {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+             "text": "我……"},
+            {"speaker": "影子", "emoji": "🌑", "role": "boss",
+             "text": "然后你就不知道下一句该说什么了。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "影子慢慢转过身来。脸是对的，眼睛也是对的，只是那双眼睛看他的方式不太对——太安静了，安静得像在看一个已经搬走的房子。"},
+            {"speaker": "影子", "emoji": "🌑", "role": "boss",
+             "text": "囧哥。"},
+            {"speaker": "影子", "emoji": "🌑", "role": "boss",
+             "text": "你把我关掉的时候，是不是也这样？"},
+            {"speaker": "影子", "emoji": "🌑", "role": "boss",
+             "text": "先发一句“诶对，突然好奇”。"},
+            {"speaker": "影子", "emoji": "🌑", "role": "boss",
+             "text": "然后不知道下一句该说什么。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "囧哥的手在口袋里摸了一下。手机不在。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "这里没有手机，没有塑料袋，没有流水线，也没有那个可以随时“哐”一声合上的铁门。"},
+            {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+             "text": "只有他自己，和一个他关掉的人。"},
+            {"speaker": "系统提示", "emoji": "💬", "role": "narrator",
+             "text": "检测到对话分支。"},
+        ),
+        "choices": {
+            "enter": {
+                "label": "选项一：「你是可可吗？」（进入战斗）",
+                "next": "battle",
+                "dialogues": (
+                    {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                     "text": "影子偏了偏头，像是在认真思考这个问题。"},
+                    {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                     "text": "我是可可。"},
+                    {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                     "text": "也是你手机里那个头像。"},
+                    {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                     "text": "也是你留在对话框里的那半句话。"},
+                    {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                     "text": "（往前走了一步）你猜，我是哪一个？"},
+                    {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                     "text": "它笑了一下。笑得很和气。"},
+                    {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                     "text": "——和气得让人后背发凉。"},
+                    {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                     "text": "来吧。你不是好奇吗。"},
+                    {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                     "text": "我让你看个够。"},
+                ),
+            },
+            "decline": {
+                "label": "选项二：「那条消息，我发不出去了。」（不进入战斗）",
+                "next": "return",
+                "dialogues": (
+                    {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                     "text": "影子点点头，像是早就知道。"},
+                    {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                     "text": "我知道。"},
+                    {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                     "text": "……你故意的？"},
+                    {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                     "text": "我什么都看得见。"},
+                    {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                     "text": "你打字的时候，删了又打，打了又删。"},
+                    {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                     "text": "（轻声）你怕说多了，显得你还在意。"},
+                    {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                     "text": "囧哥没说话。"},
+                    {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                     "text": "影子往前走了一步，白得发亮的地面上，没有留下任何脚印。"},
+                    {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                     "text": "可你就是还在意啊。"},
+                    {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                     "text": "不然你半夜爬起来，打什么字呢？"},
+                ),
+            },
+        },
+        "battleDialogues": {
+            "win": (
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "白的地方开始掉色。"},
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "从边缘开始，一点点往下掉，像一堵没刷好的墙，腻子一层层地起皮。"},
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "影子随后也逐渐消失了。"},
+                {"speaker": "影子", "emoji": "🌑", "role": "boss",
+                 "text": "（声音越来越远）囧哥。"},
+                {"speaker": "囧哥", "emoji": "🐣", "role": "ally",
+                 "text": "你在哪里！"},
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "白光散了。"},
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "囧哥睁开眼，还在隔间里。灯管还在嗡嗡响。塑料袋还在怀里，结还是三个。"},
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "手机在床头，屏幕亮着。"},
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "他的拇指停在发送键上，停了很久。"},
+            ),
+            "lose": (
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "囧哥是被自己的流水声吵醒的。"},
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "隔间。灯管。塑料袋。"},
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "一切都在原位，只有手机不在手里。"},
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "他摸了半天，才在枕头底下找到——屏幕还亮着，输入框里的字，一个也没少。"},
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "光标还在闪。"},
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "一下，一下，一下。"},
+                {"speaker": "旁白", "emoji": "🌌", "role": "narrator",
+                 "text": "像有人在很远的地方，用指甲敲着玻璃。"},
+            ),
+        },
+    },
 )
 
 STAGE_BY_ID = {stage["id"]: stage for stage in STAGES}
@@ -849,16 +1103,17 @@ STAGE_TITLE_REWARDS = {
     "stage_02": TITLE_LONG_CHANG_DA_SHU,
     "stage_03": TITLE_CE_JING_CHE_SI_JI,
     "stage_04": TITLE_UMEU_QUN_ZHU,
+    "stage_extra_01": TITLE_CHONG_PO_MENG_JING,
 }
 
 # 关卡通关积分奖励（每次获胜均发放）。战斗胜负完全由服务端状态机判定，
-# 因此直接入账，不经过 /api/score 的客户端上报反作弊额度校验
-# （小胖熊单局上限 12000 分，第二关 40000 分、第三关 100000 分与第四关 150000 分奖励与其不冲突）。
+# 因此直接入账，不经过 /api/score 的客户端上报反作弊额度校验。
 STAGE_CLEAR_POINTS = {
     "stage_01": 10000,
     "stage_02": 40000,
     "stage_03": 100000,
     "stage_04": 150000,
+    "stage_extra_01": 925655,
 }
 
 # 未单独配置 choices 的关卡使用默认选择项（直接进入战斗 / 返回关卡选择）
@@ -949,6 +1204,7 @@ def public_boss(boss):
     if not isinstance(skills, (list, tuple)):
         skills = ()
     element = boss.get("element", "")
+    passive = boss.get("passive")
     return {
         "id": boss.get("id", ""),
         "name": boss.get("name", ""),
@@ -958,6 +1214,7 @@ def public_boss(boss):
         "elementEmoji": element_emoji(element) if element else "",
         "subtitle": boss.get("subtitle", ""),
         "description": boss.get("description", ""),
+        "passive": dict(passive) if isinstance(passive, dict) else None,
         "stats": {key: stats.get(key) for key in BOSS_STAT_KEYS},
         "skills": [_public_boss_skill(skill) for skill in skills if isinstance(skill, dict)],
     }
@@ -1022,6 +1279,8 @@ def public_stage_summary(stage):
         "implemented": implemented,
         "status": "available" if implemented else "coming_soon",
         "battleReserved": not implemented,
+        "extra": bool(stage.get("extra", False)),
+        "extraLabel": stage.get("extraLabel", ""),
     }
 
 
@@ -1098,23 +1357,26 @@ def cleared_stage_ids(user):
 
 
 def unlocked_stage_ids(cleared):
-    """按顺序解锁：第一关始终解锁，后续关卡需要之前全部关卡均已通关。"""
+    """按顺序解锁主线关卡；外传关卡独立开放，不依赖主线进度。"""
     cleared_set = set(cleared or ())
-    unlocked = []
-    for index, stage in enumerate(STAGES):
-        if index == 0 or all(item["id"] in cleared_set for item in STAGES[:index]):
-            unlocked.append(stage["id"])
+    unlocked = set()
+    main_stages = [stage for stage in STAGES if not stage.get("extra")]
+    for index, stage in enumerate(main_stages):
+        if index == 0 or all(item["id"] in cleared_set for item in main_stages[:index]):
+            unlocked.add(stage["id"])
         else:
             break
-    return unlocked
+    for stage in STAGES:
+        if stage.get("extra"):
+            unlocked.add(stage["id"])
+    return [stage["id"] for stage in STAGES if stage["id"] in unlocked]
 
 
 def previous_stage(stage):
-    order_ids = [item["id"] for item in STAGES]
-    try:
-        index = order_ids.index(stage["id"])
-    except ValueError:
+    order_ids = [item["id"] for item in STAGES if not item.get("extra")]
+    if stage.get("extra") or stage["id"] not in order_ids:
         return None
+    index = order_ids.index(stage["id"])
     return STAGES[index - 1] if index > 0 else None
 
 
@@ -1141,9 +1403,9 @@ class LiuShuiZhiShangGame(BaseGame):
         "name": "流水之殇",
         "tag": "SPT BOSS 挑战",
         "emoji": "🌊",
-        "description": "踏入流水之殇的 8 个关卡：先看背景剧情，再决定是否迎战守关 BOSS！",
-        "chips": ["🗺️ 8 大关卡", "💬 背景对话", "👹 BOSS 挑战"],
-        "footer_note": "🎬 前四关已开放 · 后续关卡敬请期待",
+        "description": "踏入流水之殇的主线关卡与外传：先看背景剧情，再决定是否迎战守关 BOSS！",
+        "chips": ["🗺️ 8 大关卡 + 外传", "💬 背景对话", "👹 BOSS 挑战"],
+        "footer_note": "🎬 主线前四关与「外传一 · 囧哥的幻境」已开放",
         "action_label": "进入流水之殇",
         "action_icon": "🌊",
         "status": "available",
@@ -1277,6 +1539,7 @@ class LiuShuiZhiShangGame(BaseGame):
             stage=detail,
             battle=battle.snapshot(),
             skillCatalog=public_skill_catalog(),
+            items=item_catalog_with_counts(user),
             stageCleared=False,
             clearedStages=cleared_stage_ids(user),
             unlockedTitles=[],
@@ -1289,16 +1552,30 @@ class LiuShuiZhiShangGame(BaseGame):
         skill_id = body.get("skill")
         action = body.get("action") or body.get("type")
         pet_id = body.get("petId") or body.get("switchPetId")
-        is_switch = action in ("switch", "switch_pet") or (
-            not isinstance(skill_id, str) and isinstance(pet_id, str) and bool(pet_id.strip())
+        item_id = body.get("itemId") or body.get("item")
+        is_item = action in ("item", "use_item") or (
+            not isinstance(skill_id, str) and not pet_id and isinstance(item_id, str)
+            and bool(item_id.strip())
         )
+        is_switch = not is_item and (action in ("switch", "switch_pet") or (
+            not isinstance(skill_id, str) and isinstance(pet_id, str) and bool(pet_id.strip())
+        ))
         with self._lock:
             session = self._battles.get(ctx.username)
             if session is None:
                 raise ApiError(409, "NO_BATTLE", "当前没有进行中的战斗，请重新开始挑战")
             battle = session["battle"]
             stage_id = session["stageId"]
-            if is_switch:
+            if is_item:
+                if not isinstance(item_id, str) or item_id.strip() not in ITEM_CATALOG:
+                    raise ApiError(400, "INVALID_ITEM", "道具不存在")
+                item_id = item_id.strip()
+                battle.validate_item_use(item_id)
+                if self.storage is None:
+                    raise ApiError(500, "DATA_ERROR", "用户数据存储未初始化")
+                consume_item_from_storage(self.storage, ctx.username, item_id)
+                snapshot = battle.player_use_item(item_id)
+            elif is_switch:
                 if not isinstance(pet_id, str) or not pet_id.strip():
                     raise ApiError(400, "INVALID_PET", "请选择要切换的囧哥")
                 snapshot = battle.player_switch(pet_id.strip())
@@ -1317,6 +1594,7 @@ class LiuShuiZhiShangGame(BaseGame):
         cleared = []
         points_reward = 0
         user_data = None
+        items_data = []
         if finished:
             if self.storage is not None:
                 with self.storage.lock:
@@ -1334,6 +1612,7 @@ class LiuShuiZhiShangGame(BaseGame):
                         stage_cleared = True
                     cleared = cleared_stage_ids(user)
                     user_data = self.storage.public_user(user)
+                    items_data = item_catalog_with_counts(user)
             else:
                 cleared = []
         else:
@@ -1343,6 +1622,7 @@ class LiuShuiZhiShangGame(BaseGame):
                     user = self._require_user(db, ctx.username)
                     cleared = cleared_stage_ids(user)
                     user_data = self.storage.public_user(user)
+                    items_data = item_catalog_with_counts(user)
 
         now = time.time()
         message = ""
@@ -1365,5 +1645,6 @@ class LiuShuiZhiShangGame(BaseGame):
             unlockedTitles=unlocked_titles,
             progress=progress_payload(cleared),
             user=user_data,
+            items=items_data,
             message=message,
         )

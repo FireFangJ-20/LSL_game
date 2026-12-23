@@ -6,7 +6,7 @@
 import re
 import time
 
-from .config import SERVICE_NAME, VERSION
+from .config import SERVICE_NAME, VERSION, VERSION_NAME
 from .errors import ApiError
 from .responses import ok
 from .titles import owned_title_ids, public_title
@@ -19,10 +19,11 @@ def register_core_routes(router, storage, sessions, games, anti_cheat=None):
     """注册核心接口。games 为 GameRegistry，用于输出大厅游戏列表。"""
 
     def handle_health(_ctx):
-        return ok(service=SERVICE_NAME, version=VERSION, time=int(time.time()))
+        return ok(service=SERVICE_NAME, version=VERSION, versionName=VERSION_NAME,
+                  time=int(time.time()))
 
     def handle_version(_ctx):
-        return ok(version=VERSION, message="版本校验通过")
+        return ok(version=VERSION, versionName=VERSION_NAME, message="版本校验通过")
 
     def handle_score(ctx):
         """单机子游戏（如 LOL哥真胆大）上报单局积分，同一 roundId 只计一次。"""

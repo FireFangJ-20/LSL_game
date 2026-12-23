@@ -1,5 +1,5 @@
 /* 客户端核心配置：版本、服务器地址、本地存储键名、输入规则。
- * 发布新版本时，需要同步修改本文件与 client/LSL_V0.3.5.html 的 meta 标签，以及服务端 app/config.py。
+ * 发布新版本时，需要同步修改本文件与 client/LSL_V0.4.0.html 的 meta 标签，以及服务端 app/config.py。
  */
 (function () {
   'use strict';
@@ -11,8 +11,9 @@
     : SERVER_ORIGIN;
 
   LSL.config = {
-    CLIENT_VERSION: 'LSL_V0.3.5',
-    VERSION_CODE: 'V0355VMV5QWNCSLQ',
+    CLIENT_VERSION: 'LSL_V0.4.0',
+    VERSION_NAME: '童灵快跑',
+    VERSION_CODE: 'V040TLKP8A2M7QX3',
     SERVER_ORIGIN: SERVER_ORIGIN,
     API_BASE: API_BASE,
     AUTH_KEY: 'liushuila_auth_v1',

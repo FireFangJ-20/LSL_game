@@ -9,6 +9,7 @@ admin.json 结构：
     "marketGames": int,             # 可选；农贸市场总对局场数（含胜/负）
     "unlockedTitles": [str],        # 可选；已获得的称号 id 列表
     "equippedTitle": str,           # 可选；当前装配的称号 id，空字符串表示未装配
+    "items": {itemId: int},         # 可选；道具仓库中的道具库存
     "liushuiClearedStages": [str],  # 可选；流水之殇已通关的关卡 id 列表
     "pets": [                       # 可选；旧数据缺失时按默认水火草三只初始化
       {"id": str, "element": "water|fire|grass|coco", "location": "backpack|warehouse",
@@ -26,6 +27,7 @@ import threading
 from fractions import Fraction
 
 from .errors import DataFileError
+from .items import ITEM_CATALOG
 from .pets import ELEMENT_INFO, LOCATIONS, PET_LEVEL_HP
 from .titles import TITLE_CATALOG, public_title_for_user
 
@@ -105,6 +107,18 @@ class AdminStore:
                     if equipped not in normalized.get("unlockedTitles", []):
                         raise DataFileError("用户 {} 装配了尚未获得的称号 {}".format(username, equipped))
                 normalized["equippedTitle"] = equipped
+            if "items" in item:
+                raw_items = item.get("items")
+                if not isinstance(raw_items, dict):
+                    raise DataFileError("用户 {} 的 items 应为对象".format(username))
+                normalized_items = {}
+                for item_id, count in raw_items.items():
+                    if not isinstance(item_id, str) or item_id not in ITEM_CATALOG:
+                        raise DataFileError("用户 {} 存在不合法的道具 id".format(username))
+                    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                        raise DataFileError("用户 {} 的道具 {} 数量应为非负整数".format(username, item_id))
+                    normalized_items[item_id] = count
+                normalized["items"] = normalized_items
             if "liushuiClearedStages" in item:
                 stages = item.get("liushuiClearedStages")
                 if not isinstance(stages, list):

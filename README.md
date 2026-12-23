@@ -1,6 +1,6 @@
-# 流水啦！LSL_V0.3.5 —— 模块化联网游戏大厅
+# 流水啦！LSL_V0.4.0「童灵快跑」—— 模块化联网游戏大厅
 
-LSL_V0.3.5 是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、称号系统（装配与展示）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 4 个子游戏席位（**LOL哥真胆大**、**八圣农贸市场大战**、**流水之殇**、**灵跑**）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
+LSL_V0.4.0（重大版本名称 **「童灵快跑」**）是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、称号系统（装配与展示）、道具仓库 / 道具商店（PP 药水等战斗道具）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 4 个子游戏席位（**LOL哥真胆大**、**八圣农贸市场大战**、**流水之殇**、**灵跑**）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
 
 > 协作开发请先阅读 **[docs/开发指南.md](docs/开发指南.md)**：其中写明了模块边界、HTTP 接口规范、新增接口/新增子游戏的完整步骤与客户端模块契约。
 
@@ -19,6 +19,7 @@ game/
 │   ├── skills.py             技能目录与每只囧哥技能判断辅助函数
 │   ├── pets.py               囧哥系统：系别克制、隆昌厂房/统领C16、独立技能接口
 │   ├── titles.py             称号系统：称号目录、获得/装配判断与接口
+│   ├── items.py              道具系统：道具目录、道具仓库/商店与 PP 药水辅助
 │   ├── presence.py           在线状态与正在玩的游戏追踪（内存态）
 │   ├── presence_routes.py    所有用户列表、心跳/离线、退出登录接口
 │   ├── storage.py            admin.json 原子读写、积分、排行榜
@@ -34,11 +35,11 @@ game/
 │       ├── liushui_zhishang_battle.py  流水之殇 BOSS 战斗规则（支持单/多 BOSS）
 │       └── chat_runner.py    灵跑（单人跑酷）
 ├── client/                   客户端（静态资源）
-│   ├── LSL_V0.3.5.html       客户端外壳（核心屏幕骨架 + 资源引用）
+│   ├── LSL_V0.4.0.html       客户端外壳（核心屏幕骨架 + 资源引用）
 │   ├── audio/                seer.mp3（战斗背景音乐）
-│   ├── css/                  base / auth / lobby / users / pets / titles / lol_ge / market / liushui_zhishang / battle_ui / chat_runner
+│   ├── css/                  base / auth / lobby / users / pets / titles / items / lol_ge / market / liushui_zhishang / battle_ui / chat_runner
 │   └── js/
-│       ├── core/             核心模块：namespace/config/sfx/version/api/router/auth/presence/leaderboard/users/pets/titles/lobby/battle_ui/app
+│       ├── core/             核心模块：namespace/config/sfx/version/api/router/auth/presence/leaderboard/users/pets/titles/items/lobby/battle_ui/app
 │       └── games/            子游戏模块：registry.js、lol_ge.js、market.js、liushui_zhishang.js、chat_runner_scene.js、chat_runner_walls.js、chat_runner_level.js、chat_runner.js
 ├── tests/                    单元测试与接口集成测试（标准库 unittest）
 ├── docs/开发指南.md          模块与接口开发指南
@@ -57,10 +58,11 @@ game/
     ├── V0.2.5/               升级前完整备份（V0.2.5 服务端、客户端、脚本、说明与虚构测试数据快照）
     ├── V0.3.2/               升级前完整备份（V0.3.2 服务端、客户端、脚本、说明与虚构测试数据快照）
     ├── V0.3.3/               升级前完整备份（V0.3.3 服务端、客户端、脚本与更新说明）
-    └── V0.3.4/               升级前完整备份（V0.3.4 服务端、客户端、脚本与更新说明）
+    ├── V0.3.4/               升级前完整备份（V0.3.4 服务端、客户端、脚本与更新说明）
+    └── V0.3.5/               升级前完整备份（V0.3.5 服务端、客户端、脚本与更新说明）
 ```
 
-> V0.1 的 `LSL_V0.1.html` 与旧版服务端保存在 `backup/V0.1/`；V0.2.1 / V0.2.2 / V0.2.3 / V0.2.4 / V0.2.5 / V0.3.2 / V0.3.3 / V0.3.4 的完整模块化源码分别保存在对应备份目录，线上不再提供旧页面。备份目录不会被 HTTP 服务暴露。
+> V0.1 的 `LSL_V0.1.html` 与旧版服务端保存在 `backup/V0.1/`；V0.2.1 / V0.2.2 / V0.2.3 / V0.2.4 / V0.2.5 / V0.3.2 / V0.3.3 / V0.3.4 / V0.3.5 的完整模块化源码分别保存在对应备份目录，线上不再提供旧页面。备份目录不会被 HTTP 服务暴露。
 
 ## 访问与启动
 
@@ -92,10 +94,11 @@ python3 -m unittest discover -s tests -v
 
 ## 版本校验
 
-- 每个客户端版本使用独立的 **16 位版本校验码**；V0.3.5 的配置：
-  - 版本名：`LSL_V0.3.5`
-  - 校验码：`V0355VMV5QWNCSLQ`
-- 服务端配置在 `app/config.py`（`VERSION` / `VERSION_CODE` / `CLIENT_FILE_NAME` / `CLIENT_PATHS`）；客户端配置在 `client/LSL_V0.3.5.html` 的 `<meta name="lsl-version">`、`<meta name="lsl-version-code">` 以及 `client/js/core/config.js` 的 `CLIENT_VERSION` / `VERSION_CODE`。
+- 每个客户端版本使用独立的 **16 位版本校验码**；V0.4.0 的配置：
+  - 版本名：`LSL_V0.4.0`
+  - 重大版本名称：`童灵快跑`
+  - 校验码：`V040TLKP8A2M7QX3`
+- 服务端配置在 `app/config.py`（`VERSION` / `VERSION_NAME` / `VERSION_CODE` / `CLIENT_FILE_NAME` / `CLIENT_PATHS`）；客户端配置在 `client/LSL_V0.4.0.html` 的 `<meta name="lsl-version">`、`<meta name="lsl-version-name">`、`<meta name="lsl-version-code">` 以及 `client/js/core/config.js` 的 `CLIENT_VERSION` / `VERSION_NAME` / `VERSION_CODE`。
 - 客户端所有接口请求都会带上 `X-LSL-Version` 与 `X-LSL-Code` 请求头。除 `/api/health` 外，服务端所有接口都会先校验版本；不匹配时返回 HTTP `426` 与 `VERSION_OUTDATED`，客户端弹出「发现新版本」覆盖层并阻止继续操作。旧版本客户端调用接口时会收到更新提示。
 - **发布下一个版本时**：生成一个新的 16 位校验码，同时更新上述位置与客户端文件名，并备份旧版本客户端。
 
@@ -119,6 +122,7 @@ python3 -m unittest discover -s tests -v
       "marketGames": 5,
       "unlockedTitles": ["liu_shui_la", "jiong_ge_he_ni_wan"],
       "equippedTitle": "liu_shui_la",
+      "items": {"pp_potion": 2},
       "pets": [
         {
           "id": "pet_0001",
@@ -143,7 +147,7 @@ python3 -m unittest discover -s tests -v
 }
 ```
 
-每个用户包含 `username`、`password`、`totalPoints`，以及可选的 `marketWins` / `marketGames`（农贸市场战绩）、`unlockedTitles` / `equippedTitle`（已获得称号 id 列表 / 当前装配称号 id，空字符串表示未装配）与 `pets`（囧哥列表）。技能只保存在每只囧哥的 `learnedSkills` / `equippedSkills` 中，旧版账号级技能字段已移除。每只囧哥另有独立的 `level`（1–4 级，旧数据缺失按 1 级处理）；`pets` 缺失时旧账号首次访问会自动初始化为背包中的水、火、草三只 1 级囧哥；不同囧哥通过唯一 `id`（`pet_XXXX`）区分，同系别也不会互相覆盖。写入采用「临时文件 + 原子替换」并加线程锁。请保持文件结构合法，否则服务会拒绝读写并记录错误日志。
+每个用户包含 `username`、`password`、`totalPoints`，以及可选的 `marketWins` / `marketGames`（农贸市场战绩）、`unlockedTitles` / `equippedTitle`（已获得称号 id 列表 / 当前装配称号 id，空字符串表示未装配）、`items`（道具仓库，道具 id → 持有数量）与 `pets`（囧哥列表）。技能只保存在每只囧哥的 `learnedSkills` / `equippedSkills` 中，旧版账号级技能字段已移除。每只囧哥另有独立的 `level`（1–4 级，旧数据缺失按 1 级处理）；`pets` 缺失时旧账号首次访问会自动初始化为背包中的水、火、草三只 1 级囧哥；不同囧哥通过唯一 `id`（`pet_XXXX`）区分，同系别也不会互相覆盖。写入采用「临时文件 + 原子替换」并加线程锁。请保持文件结构合法，否则服务会拒绝读写并记录错误日志。
 
 > 数据隔离约定：真实玩家账号与密码只保存在运行目录 `/root/game/admin.json`（及 `/root/game/backup/` 内的真实快照）。协作仓库 `/root/LiuShuiLa/` 中只允许保留虚构测试用户 `test01`、`test02`、`test03`（密码均为 `test1234`），禁止把真实数据复制过去或提交到 Git。
 
@@ -158,7 +162,7 @@ python3 -m unittest discover -s tests -v
 - **通关掉落**：在 `LOL哥真胆大` 中成功完成游戏（撑到天亮）时，服务端在积分入账时按 **20% 概率**掉落一只囧哥并直接放入隆昌厂房；每天 **23:00-23:30** 限时提升掉落概率至 **80%**（按服务器本地时间，23:00 开始、23:30 结束）。掉落系别概率为水系 30%、火系 30%、草系 30%、可可系 10%。失败或同一 `roundId` 重复上报不会重复掉落；仓库满 40 只时本次掉落不覆盖已有囧哥。
 - **存储**：每只囧哥有独立唯一的 `pet_XXXX` id 与独立的 `level`，因此一个人可以拥有大量相同系别的囧哥而不会互相覆盖等级或技能；数据持久化在 `admin.json` 的 `pets` 数组中。
 
-## 称号系统（V0.3.0 起，V0.3.2 追加「隆昌大叔」，V0.3.3 追加「测井车司机」，V0.3.4 追加「UMEU群主」）
+## 称号系统（V0.3.0 起，V0.3.2 追加「隆昌大叔」，V0.3.3 追加「测井车司机」，V0.3.4 追加「UMEU群主」，V0.4.0 追加「冲破梦境」）
 
 - 大厅账号栏新增「🏷️ 称号」按钮，打开称号弹窗后可切换「已获得 / 未获得」查看全部称号、获得条件与当前装配状态，并可装配或卸下已获得的称号。
 - 称号列表：
@@ -168,6 +172,7 @@ python3 -m unittest discover -s tests -v
   - **隆昌大叔**：通关流水之殇第二关「新厂房之战」即可获得。
   - **测井车司机**：通关流水之殇第三关「测井之道」即可获得。
   - **UMEU群主**：通关流水之殇第四关「仙贝的试炼」即可获得。
+  - **冲破梦境**：通关流水之殇外传第一关「囧哥的幻境」即可获得。
   - **可可吸李的囧**：得到一只可可系的囧哥即可获得。
   - **统领快跑**：背包（统领C16）里放满六只囧哥即可获得。
 - 装配称号后，会在以下位置对所有玩家展示（含观战者）：
@@ -176,6 +181,15 @@ python3 -m unittest discover -s tests -v
   - 农贸市场等待房间与对战房间中玩家昵称下方/旁边。
 - 称号数据保存在 `admin.json` 的 `unlockedTitles`（已获得称号 id 数组）与 `equippedTitle`（当前装配称号 id）字段中；旧账号缺失时按未获得、未装配处理。
 - 新增称号只需在 `app/titles.py` 的 `TITLE_ORDER` / `TITLE_CATALOG` 中追加定义，并在对应玩法中调用 `unlock_title(user, title_id)` 发放；称号目录与装配状态由 `GET /api/titles`、`POST /api/titles/equip`、`POST /api/titles/unequip` 管理。
+
+## 道具仓库与道具商店（V0.4.0 起）
+
+- 大厅账号栏新增「🎒 道具仓库」与「🛒 道具商店」按钮，打开道具弹窗后可切换页签：
+  - **道具仓库**：展示当前拥有的道具与数量；战斗中使用。
+  - **道具商店**：展示可购买道具、价格与当前积分，点击购买会花费积分。
+- 首批道具 **PP药水**（`pp_potion`）：**5000 积分 / 个**。使用一次回复场上精灵所有技能各 **10 PP**（不超过各技能 PP 上限），但使用药水占用本回合行动，本回合不能再使用技能。
+- **战斗内使用**：在《八圣农贸市场大战》或《流水之殇》的战斗界面点击右侧「道具」按钮，选择 PP药水即可使用；服务端会校验行动权、扣除仓库库存并结算敌方回合，响应中的 `timeline` / `animations` 包含 `action: "item"` 帧供界面播放。
+- 道具数据保存在 `admin.json` 的 `items` 字段中（`{"pp_potion": 数量}`，旧账号缺失按空仓库处理）；相关接口为 `GET /api/items`、`POST /api/items/buy`。
 
 ## 反外挂风控（本地部署）
 
@@ -215,7 +229,7 @@ python3 -m unittest discover -s tests -v
 
 1. **LOL哥真胆大**：原版深夜潜行玩法，`Q` 喘气、`W` 抽纸、`E` 关耳机，坚持 60 秒到天亮；每局得分计入累计积分。**成功通关有 20% 概率掉落一只囧哥并直接进入隆昌厂房，每天 23:00-23:30 限时提升至 80%**（水系 30%、火系 30%、草系 30%、可可系 10%）。
 2. **八圣农贸市场大战**：在线 1V1 回合制对战（规则见下）。
-3. **流水之殇**：类似赛尔号 SPT BOSS 挑战的关卡制玩法，按顺序包含 8 个关卡；进入后先看背景对话，再选择是否进入战斗（前四关已开放战斗，见下）。
+3. **流水之殇**：类似赛尔号 SPT BOSS 挑战的关卡制玩法，包含 8 个主线关卡与独立开放的外传关卡；进入后先看背景对话，再选择是否进入战斗（主线前四关与「外传一 · 囧哥的幻境」已开放战斗，见下）。
 4. **[灵跑](docs/第四槽-灵跑-MVP制作方案.md)**　从第四槽任选一关，点“打个招呼”开跑。电脑用 WASD 或方向键，手机左右滑换道、上滑跳跃、下滑滑铲。支持横竖屏，Esc 暂停或继续。20 秒练习单独保留。
    - 整个身位穿过同一个绿屏才能接住话题。平跑占中下，跳跃占上中，滑铲只占下。“流水啦！”期间 3.2 秒内连发 4 个白色碎句就拼成板砖。第二关起深色「丝袜」封整道，碰到直接失败。
    - 第一关「中午一起吃吗？」兴趣满 100 一起去食堂，发现拼豆。第二关「下班一起联机吗？」兴趣过 100 后每秒一面，满 200 约到兰州姐一起玩星露谷。第三关「这么晚还在看什么？」兴趣到 100 后每 0.96 秒一面，满 420 揭晓她爱看的漫画。
@@ -230,13 +244,14 @@ python3 -m unittest discover -s tests -v
 - **技能管理**：旧版大厅技能库已移除，每只囧哥的独立技能统一在「统领C16」中管理。
 - **统领C16 / 隆昌厂房**：管理囧哥背包（6 只）与仓库（40 只），装配首发、学习技能、带进背包或放生。
 - **称号**：查看已获得 / 未获得称号并装配或卸下。
-- 账号栏：当前玩家、当前称号、累计积分、排行榜、所有用户、统领C16、隆昌厂房、称号、修改密码、退出登录。
+- **道具仓库 / 道具商店**：查看已拥有的战斗道具，或花费积分购买 PP 药水。
+- 账号栏：当前玩家、当前称号、累计积分、排行榜、所有用户、统领C16、隆昌厂房、称号、道具仓库、道具商店、修改密码、退出登录。
 
 新增子游戏只需要添加服务端模块与客户端模块并注册，大厅卡片会自动出现，无需修改大厅核心代码（详见 `docs/开发指南.md`）。
 
 ## 流水之殇（SPT BOSS 挑战）
 
-- 大厅点击 **流水之殇** 卡片进入关卡选择页面，8 个关卡按顺序排列：
+- 大厅点击 **流水之殇** 卡片进入关卡选择页面，共 8 个主线关卡与 1 个外传关卡：
   1. 突破出租屋
   2. 新厂房之战
   3. 测井之道
@@ -245,8 +260,9 @@ python3 -m unittest discover -s tests -v
   6. 科大双雄
   7. 冷战之剑
   8. 哈工谜团
-- **关卡依次解锁**：第一关默认解锁，通关上一关后才解锁并查看下一关；未解锁关卡点击会提示先通关上一关。
-- 前四关「突破出租屋」「新厂房之战」「测井之道」「仙贝的试炼」已开放战斗。第五关及之后的关卡即使解锁，点开也只显示「敬请期待」。
+  9. 外传一 · 囧哥的幻境（独立开放）
+- **关卡依次解锁**：主线第一关默认解锁，通关主线上一关后才解锁并查看主线下一关；外传关卡不受主线进度限制，初始即解锁。未解锁关卡点击会提示先通关上一关。
+- 主线前四关「突破出租屋」「新厂房之战」「测井之道」「仙贝的试炼」与「外传一 · 囧哥的幻境」已开放战斗。主线第五关及之后的关卡即使解锁，点开也只显示「敬请期待」。
 - 点击已解锁且已开放的关卡后会先进入**背景对话**界面，先展示关卡背景，再逐句播放对话；支持「继续 / 跳过对话」。
 - 第一关「突破出租屋」已实装完整剧情脚本：关卡背景（火锅集失联，囧哥决定去找他，却被合租室友乐山哥堵在出租屋门口）、乐山哥与囧哥的对话，以及对话结束后的 A/B 分支选择：
   - **A.「那对不起了。」（进入战斗）**：播放分支对话（「那对不起了。」「哟？想动手？……你真上啊？！」）后进入战斗预留界面；
@@ -270,7 +286,7 @@ python3 -m unittest discover -s tests -v
   - 周厂长技能：**隆昌之心**（使当前出战囧哥各技能 PP 减少上限的 1/5，冷却 3 回合）、**厂规威严**（特殊群攻，威力 1.2，命中场上与场下所有存活囧哥，冷却 3 回合）、**强制加班**（清除玩家所有囧哥的能力等级，冷却 3 回合）、**厂长吸水**（物理攻击，威力 1.6）。
   - 平衡基准：按 6 只 2 级、仅携带初始四技能的水系囧哥推演，采用「破解」降防、杠杆回合用属性技能规避反伤可刚好通关（最后一只剩余约 50 HP）；5 只同配置无法通关。草系/可可系因系别克制会更轻松。
   - 通关第二关记录进度、解锁第三关，并自动发放称号 **「隆昌大叔」**；重复通关不会重复发放。
-  - **通关积分奖励**：第一关获胜获得 **10000 积分**，第二关获胜获得 **40000 积分**，第三关获胜获得 **100000 积分**，每次获胜均发放；胜负由服务端战斗状态机判定，奖励直接入账，不经过客户端积分上报的小胖熊反作弊额度校验（单局上限 12000 分等）。
+  - **通关积分奖励**：第一关 **10000 积分**、第二关 **40000 积分**、第三关 **100000 积分**、第四关 **150000 积分**、外传一 **925655 积分**，每次获胜均发放；胜负由服务端战斗状态机判定，奖励直接入账，不经过 `/api/score` 的客户端上报积分额度校验。
 - 第三关「测井之道」已实装完整剧情与单 BOSS 战：
   - 背景：囧哥走出新厂房，在老县城街道上被老师傅喊住「有隆昌大叔吗？」；随后进行**称号检测**：当前装配称号为「隆昌大叔」时播放完整主线对话并进入默认的「进入战斗 / 暂不挑战」选择；未装配时播放检测未通过分支（老师傅离开，无法进入战斗），需要先到称号界面装配「隆昌大叔」后再来。战斗胜利 / 失败后播放对应战后对话（战败被送回车间隔间）。
   - 接口会在关卡详情返回 `titleGate`（`requiredTitleId`、`requiredTitleName`、`passed`、`equippedTitleId`、`titleOwned`）与 `battleAvailable`；未装配称号时 `POST /battle/start` 返回 403 `STAGE_TITLE_REQUIRED`。
@@ -286,17 +302,24 @@ python3 -m unittest discover -s tests -v
   - 大专军士长按体力、玩家增益和未结借条随机选招。「夺权」转移正面能力等级和限时增益，「仙贝的威严」造成物理重击。
   - 「借钱不还」吸取最多 80 点体力。「隐瞒学历」后手亮证，玩家可以用属性技能追回借款。若直接攻击，该次伤害至多为 1 点，借条作废。破盾当回合大专军士长眩晕，无法行动。随后连续三回合使用「仙贝的威严」，伤害提高 10%。狂暴结束后再眩晕一回合。
   - 囧哥倒下后需手动选择替补。补位不消耗回合，借条和假证状态会保留。
-- 第五关及之后的关卡仍在开发中。
+- 外传一「囧哥的幻境」独立于主线解锁，初始即可挑战；完整实装背景、主线对话与「选项一：进入战斗 / 选项二：不进入战斗」分支，以及胜负战后对话。
+  - BOSS **可可的影子**（可可系，`ke_ke_ying_zi`）：六项数值为体力 **1000**、攻击 100、防御 95、特攻 105、特防 90、速度 90。
+  - 被动 **属性等级无法被减少到0以下**：BOSS 的防御、特防等能力等级最低只能降到 0，不会变为负数；玩家能力等级仍可正常降低。
+  - 四个技能 PP 无限：**你只能看着**（属性，清除玩家所有存活囧哥的强化等级）、**无丝足之乱耳**（属性，BOSS 攻击、特攻、防御、特防、速度等级 +1）、**一毛不拔**（属性，玩家接下来 5 回合内一切属性技能无效）、**个人隐私**（特攻，威力 1.6，并使玩家接下来 3 回合内造成的伤害减半）。
+  - 出招逻辑：玩家任意存活囧哥有正面能力等级时优先使用【你只能看着】；否则 BOSS 全能力等级 ≤0 时使用【无丝足之乱耳】；【一毛不拔】未生效时使用【一毛不拔】；其余回合使用【个人隐私】。战斗快照通过 `playerEffects.statusBlockTurns` / `playerEffects.damageHalfTurns` 与 `boss.passive` 下发状态，界面显示对应状态芯片。
+  - 平衡基准：按 6 只 4 级、携带威力 1.9（谣言 / 喘息）技能的水系囧哥推演可通关；5 只同配置、6 只 4 级但仅携带最高 1.7 威力技能、或 6 只 3 级携带 1.9 威力技能均无法通关。
+  - 通关奖励：每次获胜获得 **925655 积分**，首次通关解锁称号 **「冲破梦境」**（🌅，重复通关不重复发放）；通关外传不会解锁主线第二关。
+- 主线第五关及之后的关卡仍在开发中。
 - 选择「进入战斗」会调用 `POST /api/liushui_zhishang/battle/start` 创建真实 BOSS 战会话，之后通过 `POST /api/liushui_zhishang/battle/action` 选择技能或切换囧哥推进回合；战斗规则位于 `app/games/liushui_zhishang_battle.py`，接口与会话管理位于 `app/games/liushui_zhishang.py`，战斗界面位于 `client/js/games/liushui_zhishang.js`。后续关卡可按同一模式在 `STAGES` 中标记 `implemented` 并补充 BOSS 数据。
 - 关卡目录、名称、副标题、描述与背景对话集中在 `app/games/liushui_zhishang.py` 的 `STAGES` 中，后续可直接维护。
 
 ## 战斗界面与动画（V0.3.3 起）
 
-- 农贸市场大战与流水之殇共用赛尔号风格战斗界面：顶部双方等级 / 名称 / 体力（含数值）/ 五维属性数值与强化等级 / 状态芯片；中间左右为人物立绘囧哥角色（`client/img/hero/hero-{fire,water,grass,coco}.png`：火系红色原图，水系蓝 / 草系绿 / 可可系粉换色）与中央「战报」面板；底部为当前技能预览、技能卡片与右侧 2×2 功能按钮（**战斗** 返回技能选择、**道具** 预留接口、**精灵** 切换囧哥、**逃跑** 放弃挑战 / 离开市场）。
-- 流水之殇 BOSS 立绘：`client/img/hero/boss-{leshan-ge,zeng-yong,zhou-chang-zhang,wo-ai-wo-jia,xian-bei}.png` 分别对应乐山哥、曾勇、周厂长、老师傅我爱我家与大专军士长，由 `spriteHtml` 按 `bossId` 自动匹配。
-- 共享资源：`client/css/battle_ui.css`（界面与动画样式）、`client/js/core/battle_ui.js`（`LSL.battleUI`：角色构造 `spriteHtml`、状态芯片 `statChipsHtml`、动画时间线播放器 `playTimeline`、道具接口预留 `items`）。
+- 农贸市场大战与流水之殇共用赛尔号风格战斗界面：顶部双方等级 / 名称 / 体力（含数值）/ 五维属性数值与强化等级 / 状态芯片；中间左右为人物立绘囧哥角色（`client/img/hero/hero-{fire,water,grass,coco}.png`：火系红色原图，水系蓝 / 草系绿 / 可可系粉换色）与中央「战报」面板；底部为当前技能预览、技能卡片与右侧 2×2 功能按钮（**战斗** 返回技能选择、**道具** 打开道具面板使用 PP 药水、**精灵** 切换囧哥、**逃跑** 放弃挑战 / 离开市场）。
+- 流水之殇 BOSS 立绘：`client/img/hero/boss-{leshan-ge,zeng-yong,zhou-chang-zhang,wo-ai-wo-jia,xian-bei,ke-ke-ying-zi}.png` 分别对应乐山哥、曾勇、周厂长、老师傅我爱我家、大专军士长与可可的影子，由 `spriteHtml` 按 `bossId` 自动匹配。
+- 共享资源：`client/css/battle_ui.css`（界面与动画样式）、`client/js/core/battle_ui.js`（`LSL.battleUI`：角色构造 `spriteHtml`、状态芯片 `statChipsHtml`、动画时间线播放器 `playTimeline`、道具库存读取 `items`）。
 - 动画时间线：服务端为每次行动输出状态帧（农贸市场 `match.animations`，流水之殇 `battle.timeline`），每帧包含 `actor`、`action`、`skillId`、`skillName`、`logs` 与行动后的 `state`；客户端按帧依次播放行动动画并应用状态更新，实现先手动画 → 状态更迭 → 后手动画 → 状态更迭的循环。
-- 道具系统暂未开放；后续可在 `LSL.battleUI.items` 与各游戏的「道具」面板中接入。
+- 道具使用：战斗界面「道具」面板读取大厅道具仓库库存，PP 药水使用后服务端返回 `action: "item"` 动画帧并播放回复特效，同时扣除库存并推进敌方行动。
 - 战斗背景音乐：进入战斗后由 `LSL.battleUI.music` 循环播放 `client/audio/seer.mp3`（URL `/audio/seer.mp3`，服务端支持 HTTP Range 206 流式响应）；离开战斗或战斗结算时自动停止。
 
 ## 八圣农贸市场大战规则
@@ -369,6 +392,8 @@ python3 -m unittest discover -s tests -v
 | GET | `/api/titles` | 是 | 称号目录与获取/装配状态：`titles`（含 `obtained`/`equipped`）、`unlockedTitles`、`equippedTitle`、`equippedTitleInfo`、`obtainedCount`、`total`、`user` |
 | POST | `/api/titles/equip` | 是 | `{"titleId": "liu_shui_la"}`：装配已获得的称号；未获得返回 409 `TITLE_NOT_OWNED` |
 | POST | `/api/titles/unequip` | 是 | `{}`：卸下当前称号 |
+| GET | `/api/items` | 是 | 道具目录与仓库状态：`items`（含 `price`、`ppRestore`、`count`）、`inventory`、`totalCount`、`total`、`user` |
+| POST | `/api/items/buy` | 是 | `{"itemId": "pp_potion", "quantity": 1}`：花费积分购买道具；积分不足 409 `INSUFFICIENT_POINTS` |
 | POST | `/api/score` | 是 | `points`, `roundId`, 可选 `gameId`/`success`：累加 LOL哥真胆大 或灵跑得分（同一 `roundId` 只计一次）；`success: true` 时按规则判定囧哥掉落并在响应返回 `droppedPet` 与 `unlockedTitles`。服务器本地反外挂模块可能对异常上报返回 400 `SCORE_TOO_HIGH` 或 429 `SCORE_RATE_LIMITED` |
 | GET | `/api/leaderboard` | 是 | 积分排行榜：`[{rank, username, title}]`，不含积分；`title` 为已装配称号公开信息或 `null` |
 | GET | `/api/market/leaderboard` | 是 | 农贸市场排行榜：`[{rank, username, wins, games, winRate, title}]` |
@@ -377,17 +402,17 @@ python3 -m unittest discover -s tests -v
 | POST | `/api/market/enter` | 是 | `{}`：进入农贸市场；满员返回 409 `MARKET_FULL`「人满了，你只能看着」 |
 | POST | `/api/market/leave` | 是 | `{}`：离开农贸市场；对战中离开判负 |
 | POST | `/api/market/ready` | 是 | `{"ready": true/false}`：准备/取消准备；双方准备后开战 |
-| POST | `/api/market/action` | 是 | `{"skill": "ai_dui_le"}`：释放当前囧哥携带且有剩余次数的技能；或 `{"action": "switch", "petId": "..."}`：主动切换囧哥（消耗回合） |
+| POST | `/api/market/action` | 是 | `{"skill": "ai_dui_le"}`：释放当前囧哥携带且有剩余次数的技能；或 `{"action": "switch", "petId": "..."}`：主动切换囧哥（消耗回合）；或 `{"action": "item", "itemId": "pp_potion"}`：使用道具（回复场上囧哥所有技能 10 PP，消耗本回合行动，库存不足 409 `NO_ITEM`） |
 | POST | `/api/market/switch` | 是 | `{"petId": "..."}`：主动切换囧哥（等价于 `action: switch`，消耗本回合行动） |
-| GET | `/api/liushui_zhishang/stages` | 是 | 按顺序返回流水之殇全部关卡摘要：`stages: [{id, order, name, subtitle, emoji, difficulty, description, dialogueCount, bossCount, bossNames, implemented, status, battleReserved, unlocked, cleared}]`、`progress: {clearedStages, unlockedStages}`、`total`、`stageCount` |
-| GET | `/api/liushui_zhishang/stage?stageId=...` | 是 | 单个关卡详情 `stage`（含 `background`、`dialogues`、`choices.enter/decline`、`bosses`、`battleDialogues.win/lose`、`titleGate`/`battleAvailable`（仅带称号检测的关卡）、`unlocked`、`cleared`）；未解锁返回 403 `STAGE_LOCKED`，缺少/不存在返回 400 `INVALID_STAGE` / 404 `STAGE_NOT_FOUND` |
-| POST | `/api/liushui_zhishang/battle/start` | 是 | `{"stageId": "..."}`：开始已开放关卡战斗（当前 `stage_01`～`stage_03`）；返回 `stage`、`battle`（回合快照）、`skillCatalog`、`progress`；未解锁 403 `STAGE_LOCKED`，未装配关卡前置称号 403 `STAGE_TITLE_REQUIRED`，未开发关卡 409 `STAGE_COMING_SOON`「敬请期待」 |
-| POST | `/api/liushui_zhishang/battle/action` | 是 | `{"skill": "ai_dui_le"}` 使用当前囧哥携带的技能；或 `{"action": "switch", "petId": "..."}` 切换囧哥（通常消耗行动；`awaitingSwitch=true` 时用于选择倒下后的替补且不消耗额外回合）；返回最新 `battle` 快照（含 `pendingAction`、`awaitingSwitch`、`timeline` 动画帧，`pendingAction=true` 表示【商可耍起】强制换上的囧哥未携带所选技能，等待玩家为它选择本回合行动；`awaitingSwitch=true` 表示当前囧哥倒下，需先选择下一只存活的囧哥登场），战斗结束时附带 `stageCleared`、`clearedStages`、`pointsReward`、`unlockedTitles`、`progress`、`user`、`message` |
+| GET | `/api/liushui_zhishang/stages` | 是 | 按顺序返回流水之殇全部关卡摘要：`stages: [{id, order, name, subtitle, emoji, difficulty, description, dialogueCount, bossCount, bossNames, implemented, status, battleReserved, extra, extraLabel, unlocked, cleared}]`、`progress: {clearedStages, unlockedStages}`、`total`、`stageCount` |
+| GET | `/api/liushui_zhishang/stage?stageId=...` | 是 | 单个关卡详情 `stage`（含 `background`、`dialogues`、`choices.enter/decline`、`bosses`（含 `passive`）、`battleDialogues.win/lose`、`titleGate`/`battleAvailable`（仅带称号检测的关卡）、`extra`、`unlocked`、`cleared`）；未解锁返回 403 `STAGE_LOCKED`，缺少/不存在返回 400 `INVALID_STAGE` / 404 `STAGE_NOT_FOUND` |
+| POST | `/api/liushui_zhishang/battle/start` | 是 | `{"stageId": "..."}`：开始已开放关卡战斗（当前主线 `stage_01`～`stage_04` 与外传 `stage_extra_01`）；返回 `stage`、`battle`（回合快照）、`skillCatalog`、`progress`；未解锁 403 `STAGE_LOCKED`，未装配关卡前置称号 403 `STAGE_TITLE_REQUIRED`，未开发关卡 409 `STAGE_COMING_SOON`「敬请期待」 |
+| POST | `/api/liushui_zhishang/battle/action` | 是 | `{"skill": "ai_dui_le"}` 使用当前囧哥携带的技能；`{"action": "switch", "petId": "..."}` 切换囧哥（通常消耗行动；`awaitingSwitch=true` 时用于选择倒下后的替补且不消耗额外回合）；或 `{"action": "item", "itemId": "pp_potion"}` 使用道具（回复场上囧哥所有技能 10 PP，消耗本回合行动，库存不足 409 `NO_ITEM`）；返回最新 `battle` 快照（含 `pendingAction`、`awaitingSwitch`、`timeline` 动画帧，`pendingAction=true` 表示【商可耍起】强制换上的囧哥未携带所选技能，等待玩家为它选择本回合行动；`awaitingSwitch=true` 表示当前囧哥倒下，需先选择下一只存活的囧哥登场），战斗结束时附带 `stageCleared`、`clearedStages`、`pointsReward`、`unlockedTitles`、`progress`、`user`、`items`、`message` |
 
-静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*`、`client/img/*`、`client/audio/*` 下的在线资源；`/LSL_V0.3.5.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
+静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*`、`client/img/*`、`client/audio/*` 下的在线资源；`/LSL_V0.4.0.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
 
 ## 说明与限制
 
 - 登录会话、在线状态/当前游戏与农贸市场/对局状态保存在服务端内存中：**重启服务端后玩家需要重新登录，在线状态会清空，进行中的对局会被清空**；`admin.json` 里的账号、累计积分、囧哥与技能数据不会丢失。
 - 当前使用 HTTP 明文传输，且密码按需求明文保存在 `admin.json` 中，仅适合课程演示 / 小范围测试；正式公网运营建议升级 HTTPS 并改回密码哈希存储。
-- 回滚到旧版本时使用 `backup/V0.3.4/` 或更早的对应备份目录中的完整源码与客户端。注意不要用备份里的 `admin.json` 快照直接覆盖线上较新的玩家数据，除非确认要整体回滚。
+- 回滚到旧版本时使用 `backup/V0.3.5/` 或更早的对应备份目录中的完整源码与客户端。注意不要用备份里的 `admin.json` 快照直接覆盖线上较新的玩家数据，除非确认要整体回滚。
