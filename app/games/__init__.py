@@ -58,7 +58,7 @@ class GameRegistry:
 def build_game_registry(storage, anti_cheat=None):
     """组装所有子游戏模块。新增子游戏时在这里 register 即可。"""
     registry = GameRegistry()
-    registry.register(LOLGeGame())
+    registry.register(LOLGeGame(storage=storage))
     registry.register(MarketGame(storage, anti_cheat=anti_cheat))
     registry.register(LiuShuiZhiShangGame(storage))
     registry.register(ChatRunnerGame())
