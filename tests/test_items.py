@@ -21,7 +21,7 @@ from app.http_server import create_http_server
 from app.items import (
     ITEM_CATALOG,
     ITEM_ORDER,
-    ITEM_PP_POTION,
+    ITEM_PP_POTION, ITEM_DOU_ER_DUN,
     add_item,
     consume_item,
     ensure_item_fields,
@@ -49,9 +49,9 @@ class FixedRng:
 
 class ItemModelTests(unittest.TestCase):
     def test_pp_potion_catalog_and_price(self):
-        self.assertEqual(ITEM_ORDER, (ITEM_PP_POTION,))
+        self.assertEqual(ITEM_ORDER, (ITEM_PP_POTION, ITEM_DOU_ER_DUN))
         catalog = item_catalog()
-        self.assertEqual(len(catalog), 1)
+        self.assertEqual(len(catalog), 2)
         potion = catalog[0]
         self.assertEqual(potion["id"], ITEM_PP_POTION)
         self.assertEqual(potion["name"], "PP药水")
@@ -260,6 +260,40 @@ class LiuShuiItemBattleTests(unittest.TestCase):
         self.assertEqual([frame["actor"] for frame in snap["timeline"]], ["player"])
         self.assertEqual(snap["timeline"][0]["action"], "item")
 
+    def test_special_file_two_round_silence_and_three_uses(self):
+        team = [{"id": "pet_0001", "name": "测试", "element": "water",
+                 "level": 4, "skills": list(DEFAULT_EQUIPPED_SKILLS)}]
+        battle = LiuShuiZhiShangBattle(STAGES[3]["bosses"][0], team,
+                                     rng=FixedRng(), dou_er_dun_owned=True)
+        battle.boss_state["rageTurns"] = 3
+        hp = battle.active_pet["hp"]
+        pp = dict(battle.active_pet["pp"])
+        snap = battle.player_use_item(ITEM_DOU_ER_DUN)
+        self.assertEqual(snap["round"], 1)
+        self.assertEqual(snap["douErDunUses"], 2)
+        self.assertEqual(snap["boss"]["rageTurns"], 0)
+        self.assertEqual(snap["boss"]["silenceTurns"], 1)
+        self.assertEqual(battle.active_pet["hp"], hp)
+        self.assertEqual(battle.active_pet["pp"], pp)
+        self.assertEqual(snap["timeline"][1]["reason"], "沉默")
+        snap = battle.player_use_skill("po_jie")
+        self.assertEqual(snap["boss"]["silenceTurns"], 0)
+        self.assertEqual(snap["timeline"][1]["reason"], "沉默")
+        self.assertIsNotNone(battle.choose_boss_skill())
+        battle.player_use_item(ITEM_DOU_ER_DUN)
+        snap = battle.player_use_item(ITEM_DOU_ER_DUN)
+        self.assertEqual(snap["douErDunUses"], 0)
+        with self.assertRaises(ApiError) as ctx:
+            battle.player_use_item(ITEM_DOU_ER_DUN)
+        self.assertEqual(ctx.exception.code, "NO_ITEM_USES")
+        with self.assertRaises(ApiError) as ctx:
+            self.make_battle().player_use_item(ITEM_DOU_ER_DUN)
+        self.assertEqual(ctx.exception.code, "ITEM_STAGE_ONLY")
+        empty = LiuShuiZhiShangBattle(STAGES[3]["bosses"][0], team)
+        with self.assertRaises(ApiError) as ctx:
+            empty.player_use_item(ITEM_DOU_ER_DUN)
+        self.assertEqual(ctx.exception.code, "NO_ITEM_USES")
+
     def test_use_item_validation_errors(self):
         battle = self.make_battle()
         with self.assertRaises(ApiError) as ctx:
@@ -346,7 +380,7 @@ class ItemApiTests(unittest.TestCase):
         self.assertEqual(data["items"][0]["name"], "PP药水")
         self.assertEqual(data["items"][0]["price"], 5000)
         self.assertEqual(data["items"][0]["count"], 0)
-        self.assertEqual(data["inventory"], {ITEM_PP_POTION: 0})
+        self.assertEqual(data["inventory"], {ITEM_PP_POTION: 0, ITEM_DOU_ER_DUN: 0})
         self.assertEqual(data["user"]["totalPoints"], 0)
 
         status, data = self.request("POST", "/api/items/buy", {
@@ -386,6 +420,58 @@ class ItemApiTests(unittest.TestCase):
             user = self.application.storage.find_user(db, username)
             user["pets"] = pets
             self.application.storage.save(db)
+
+    def test_special_story_unlock_claim_and_per_battle_limit(self):
+        from app.games.lol_ge import DOU_ER_DUN_STORY
+        name = "SpecialFile"
+        token = self.register(name)
+        base = "/api/lol_ge/special_story"
+        def score(round_id, success=False, game="lol_ge"):
+            status, data = self.request("POST", "/api/score", {
+                "points": 0, "roundId": round_id, "gameId": game, "success": success,
+            }, token=token)
+            self.assertEqual(status, 200, data)
+            return data
+        self.assertIsNone(score("before")["specialStory"])
+        status, data = self.request("POST", base + "/advance", {"index": 0}, token=token)
+        self.assertEqual(status, 403)
+        with self.application.storage.lock:
+            db = self.application.storage.load()
+            user = self.application.storage.find_user(db, name)
+            user["liushuiClearedStages"] = ["stage_01", "stage_02", "stage_03"]
+            self.application.storage.save(db)
+        self.assertIsNone(score("win", True)["specialStory"])
+        self.assertIsNone(score("other", game="market")["specialStory"])
+        first = score("after")["specialStory"]
+        self.assertEqual(first["text"], DOU_ER_DUN_STORY[0])
+        self.assertEqual(score("after")["specialStory"], first)
+        status, data = self.request("POST", "/api/items/buy", {"itemId": ITEM_DOU_ER_DUN}, token=token)
+        self.assertEqual(status, 403)
+        status, data = self.request("POST", base + "/advance", {"index": len(DOU_ER_DUN_STORY)-1}, token=token)
+        self.assertEqual(data["story"], first)
+        for index, text in enumerate(DOU_ER_DUN_STORY):
+            status, data = self.request("GET", base, token=token)
+            self.assertEqual(data["story"]["text"], text)
+            status, data = self.request("POST", base + "/advance", {"index": index}, token=token)
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data["inventory"][ITEM_DOU_ER_DUN], int(index == len(DOU_ER_DUN_STORY)-1))
+        self.assertIsNone(data["story"])
+        status, data = self.request("POST", base + "/advance", {"index": index}, token=token)
+        self.assertEqual(data["inventory"][ITEM_DOU_ER_DUN], 1)
+        self.assertIsNone(score("another")["specialStory"])
+        self.set_team(name, [make_pet("pet_0001", "water", assembled=True, level=4)])
+        path = "/api/liushui_zhishang/battle/"
+        status, data = self.request("POST", path+"start", {"stageId": "stage_04"}, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["battle"]["douErDunUses"], 3)
+        for _ in range(3):
+            status, data = self.request("POST", path+"action", {"action": "item", "itemId": ITEM_DOU_ER_DUN}, token=token)
+            self.assertEqual(status, 200, data)
+            self.assertEqual(next(i["count"] for i in data["items"] if i["id"] == ITEM_DOU_ER_DUN), 1)
+        status, data = self.request("POST", path+"action", {"action": "item", "itemId": ITEM_DOU_ER_DUN}, token=token)
+        self.assertEqual(data["code"], "NO_ITEM_USES")
+        status, data = self.request("POST", path+"start", {"stageId": "stage_04"}, token=token)
+        self.assertEqual(data["battle"]["douErDunUses"], 3)
 
     def test_liushui_battle_uses_item_from_warehouse(self):
         token = self.register("ItemBattle")
