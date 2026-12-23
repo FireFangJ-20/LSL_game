@@ -2,6 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 global.LSL={};
 require('../client/js/games/chat_runner_walls.js');
+require('../client/js/games/chat_runner_skills.js');
 require('../client/js/games/chat_runner_level.js');
 const {create,control,advance,settle,poseAt,cue,speed}=LSL.runnerLevel;
 
@@ -199,14 +200,69 @@ test('20 秒练习独立结算，不触发第一关的挑战和解锁',()=>{
   assert.deepEqual([s.outcome,s.index,s.rushStart],['practice',10,null]);
 });
 
-test('第一关只奖励通关，满分 1500，撞红一次扣 120，板砖扣 180',()=>{
+test('第一关只奖励通关，满分 2 万，撞红一次扣 2400，板砖扣 3600',()=>{
   const {points}=LSL.runnerLevel;
   const s=create();
   assert.equal(points(s),0);
   play(s,[...opening,...challenge,...ending],30000);
-  assert.equal(points(s),1500);
-  assert.equal(points({...s,tired:24}),1380);
-  assert.equal(points({...s,tired:36}),1320);
+  assert.equal(points(s),20000);
+  assert.equal(points({...s,tired:24}),17600);
+  assert.equal(points({...s,tired:36}),16400);
   assert.equal(points({...s,practice:true}),0);
   assert.equal(points({...s,outcome:'lost'}),0);
+});
+
+// 从问候跑到第二关的第一面极速墙。挑战相对第一关晚 3260 ms 开始。
+const lunchBreak=[[7560,'right'],[7910,'up'],[10610,'left'],[10960,'down'],
+  [16260,'left'],[16610,'up'],...challenge.map(([t,k])=>[t+3260,k]),
+  [26790,'left'],[28280,'right'],[28630,'down'],[29920,'up'],
+  [30680,'left'],[31030,'down'],[31700,'left']];
+
+test('第二关从食堂聊到联机，100 后连续 20 面墙都能按一秒节拍穿过',()=>{
+  const s=create(false,'hello',2);
+  const sent=play(s,lunchBreak,32500);
+  assert.deepEqual(sent.slice(0,3),['hello','拼豆','星露谷']);
+  assert.deepEqual([s.like,s.tired,s.goal,s.outcome],[100,0,200,null]);
+  const moves=['right up','right','down','left up','left','down','right up','right',
+    'down','left up','','right up','left down','','left up','right','right down',
+    'up','left down','left'];
+  for (const commands of moves) {
+    assert.equal(s.next.at-s.time,1000);
+    const t=s.time;
+    const keys=commands.split(' ').filter(Boolean);
+    play(s,keys.map(k=>[t+(['up','down'].includes(k)?550:300),k]),t+1000);
+    assert.ok(s.result.good);
+  }
+  assert.deepEqual([s.outcome,s.time,s.like,s.tired,LSL.runnerLevel.points(s)],['won',52500,200,0,40000]);
+  assert.equal(LSL.runnerLevel.points({...s,tired:24}),35200);
+  assert.equal(LSL.runnerLevel.points({...s,tired:98}),20400);
+});
+
+test('第二关深色丝袜墙封整道，无论跑跳滑都在穿线瞬间失败，没回话也没奖励',()=>{
+  for (const dir of [null,'up','down']) {
+    const s=create(false,'hello',2);
+    play(s,lunchBreak.slice(0,2),11000);
+    assert.deepEqual(s.next.items.find(i=>i.taboo).levels,[1,0,-1]);
+    if (dir) control(s,dir);
+    advance(s,409);
+    assert.equal(s.outcome,null);
+    const events=advance(s,15000);
+    assert.deepEqual(events.map(e=>e.item.name),['丝袜']);
+    assert.deepEqual([s.time,s.reason,s.outcome,s.next,s.tired],[11410,'taboo','lost',null,0]);
+    assert.equal(LSL.runnerLevel.points(s),0);
+    assert.deepEqual(advance(s,2000),[]);
+  }
+});
+
+test('第二关到过 100 后误发红屏仍维持一秒一墙，练习沿用原关卡',()=>{
+  const s=create(false,'hello',2);
+  play(s,lunchBreak,32500);
+  control(s,'right'); // 中道上中绿，平跑会发下格的小牛。
+  advance(s,1000);
+  assert.deepEqual([s.like,s.tired,s.next.gap,s.outcome],[88,24,1000,null]);
+  advance(s,800);
+  assert.equal(speed(s),3.35);
+  const practice=create(true,'hello',2);
+  advance(practice,20000);
+  assert.deepEqual([practice.outcome,practice.index,LSL.runnerLevel.points(practice)],['practice',10,0]);
 });
