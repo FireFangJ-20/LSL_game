@@ -258,6 +258,8 @@ class MarketEngine:
             if not isinstance(item_id, str) or item_id not in ITEM_CATALOG:
                 raise ApiError(400, "INVALID_ITEM", "道具不存在")
             definition = ITEM_CATALOG[item_id]
+            if definition["usage"] != "battle":
+                raise ApiError(403, "ITEM_STAGE_ONLY", "该道具不能在农贸市场使用")
             state = match["stats"][username]
             equipped = match.get("skills", {}).get(username) or list(DEFAULT_SKILLS)
             new_pp, restored = restore_active_pet_pp(
