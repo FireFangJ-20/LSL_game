@@ -217,7 +217,7 @@
               </div>
               <div class="btl-cmd-grid">
                 <button type="button" class="btl-cmd-btn active" data-lszs-command="fight">⚔️ 战斗<small>选择技能</small></button>
-                <button type="button" class="btl-cmd-btn item" data-lszs-command="item">🎒 道具<small>PP药水</small></button>
+                <button type="button" class="btl-cmd-btn item" data-lszs-command="item">🎒 道具<small>战斗道具</small></button>
                 <button type="button" class="btl-cmd-btn pet" data-lszs-command="pet">🐣 精灵<small>切换囧哥</small></button>
                 <button type="button" class="btl-cmd-btn run" data-lszs-command="run">🏃 逃跑<small>放弃挑战</small></button>
               </div>
@@ -951,6 +951,9 @@
     if (boss.passive && boss.passive.name) {
       rightStatus.push(LSL.battleUI.statusChip('🌑 ' + boss.passive.name, 'purple'));
     }
+    if (boss.silenceTurns > 0 && !finished) {
+      rightStatus.push(LSL.battleUI.statusChip('🔇 沉默 · 剩余 ' + boss.silenceTurns + ' 回合', 'red'));
+    }
     if (boss.stunned && !finished) {
       rightStatus.push(LSL.battleUI.statusChip('💫 眩晕 · 无法行动 1 回合', 'purple'));
     }
@@ -1075,7 +1078,10 @@
 
   function renderBattleItems(locked, finished) {
     if (!ui.battleItems) return;
-    var items = (LSL.items && LSL.items.getItems) ? LSL.items.getItems() : [];
+    var battle = state.displayBattle || state.battle || {};
+    var items = (LSL.items && LSL.items.getItems) ? LSL.items.getItems().filter(function(item) {
+      return item.usage === 'battle' || (item.usage === 'stage_04' && state.stage && state.stage.id === 'stage_04' && item.count > 0);
+    }) : [];
     if (!items.length) {
       ui.battleItems.innerHTML = '<div class="btl-item-empty"><b>🎒 正在加载道具…</b><small>请稍候，或前往大厅「道具商店」购买</small></div>';
       if (!state.itemLoading && LSL.items && LSL.items.refresh && !LSL.items.isLoaded()) {
@@ -1090,10 +1096,13 @@
     ui.battleItems.innerHTML = items.map(function (item) {
       var count = Number(item.count) || 0;
       var disabled = !!locked || count <= 0 || !!finished;
-      var label = count > 0 ? '使用' : '无库存';
+      var special = item.id === 'dou_er_dun_file';
+      var uses = Number(battle.douErDunUses) || 0;
+      if (special && uses <= 0) disabled = true;
+      var label = special ? (uses > 0 ? '使用' : '次数耗尽') : (count > 0 ? '使用' : '无库存');
       return '<div class="btl-item-card">' +
         '<span class="btl-item-ico">' + escHtml(item.emoji || '🧪') + '</span>' +
-        '<span class="btl-item-info"><b>' + escHtml(item.name || '') + ' ×' + count + '</b>' +
+        '<span class="btl-item-info"><b>' + escHtml(item.name || '') + (special ? ' · 剩余 ' + uses + '/3 次' : ' ×' + count) + '</b>' +
           '<small>' + escHtml(item.short || item.description || '') + '（消耗本回合行动）</small></span>' +
         '<button type="button" class="btl-item-use" data-use-item="' + escHtml(item.id) + '"' +
           ' data-count="' + count + '"' + (disabled ? ' disabled' : '') + '>' + label + '</button>' +
