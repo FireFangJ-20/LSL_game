@@ -11,6 +11,8 @@ from .liushui_zhishang import LiuShuiZhiShangGame
 from .lol_ge import LOLGeGame
 from .market import MarketGame
 from .chat_runner import ChatRunnerGame
+from .slot5 import Slot5Game
+from .slot6 import Slot6Game
 
 REQUIRED_META_FIELDS = (
     "order", "name", "tag", "emoji", "description", "chips",
@@ -60,10 +62,14 @@ def build_game_registry(storage, anti_cheat=None):
     registry.register(MarketGame(storage, anti_cheat=anti_cheat))
     registry.register(LiuShuiZhiShangGame(storage))
     registry.register(ChatRunnerGame())
+    # 预留的两个子游戏席位：其他开发者接入真实模块时替换这两行即可
+    registry.register(Slot5Game())
+    registry.register(Slot6Game())
     return registry
 
 
 __all__ = [
     "BaseGame", "PlaceholderGame", "GameRegistry", "build_game_registry",
     "LOLGeGame", "MarketGame", "LiuShuiZhiShangGame", "ChatRunnerGame",
+    "Slot5Game", "Slot6Game",
 ]
