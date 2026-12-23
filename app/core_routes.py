@@ -71,6 +71,10 @@ def register_core_routes(router, storage, sessions, games, anti_cheat=None):
                 user["totalPoints"] += points
                 if drop_hook is not None:
                     extra_reward = drop_hook(user, db)
+                if not success and game_id and round_id and body.get("success") is False:
+                    failure_hook = getattr(target_game, "on_failure_recorded", None)
+                    if failure_hook:
+                        failure_hook(user, db)
                 unlocked_titles = [
                     public_title(title_id)
                     for title_id in owned_title_ids(user)
@@ -80,8 +84,11 @@ def register_core_routes(router, storage, sessions, games, anti_cheat=None):
                 if round_id:
                     sessions.mark_round(ctx.username, round_id)
             user_data = storage.public_user(user)
+            story_hook = getattr(target_game, "pending_story", None)
+            story = story_hook(user) if story_hook and not success and game_id else None
 
         return ok(
+            specialStory=story,
             duplicate=duplicate,
             added=0 if duplicate else points,
             user=user_data,
