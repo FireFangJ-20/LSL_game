@@ -1380,11 +1380,47 @@ def previous_stage(stage):
     return STAGES[index - 1] if index > 0 else None
 
 
+def _all_boss_ids():
+    ordered = []
+    for stage in STAGES:
+        for boss in stage.get("bosses") or ():
+            boss_id = boss.get("id")
+            if isinstance(boss_id, str) and boss_id and boss_id not in ordered:
+                ordered.append(boss_id)
+    return ordered
+
+
+def defeated_boss_ids(user):
+    """返回用户已击败的 BOSS id（按关卡顺序，兼容仅有 clearedStages 的旧数据）。"""
+    known = set()
+    defeated = user.get("liushuiDefeatedBosses") if isinstance(user, dict) else None
+    if isinstance(defeated, list):
+        known.update(item for item in defeated if isinstance(item, str))
+    cleared = set(cleared_stage_ids(user))
+    for stage in STAGES:
+        if stage["id"] in cleared:
+            for boss in stage.get("bosses") or ():
+                boss_id = boss.get("id")
+                if isinstance(boss_id, str):
+                    known.add(boss_id)
+    return [boss_id for boss_id in _all_boss_ids() if boss_id in known]
+
+
 def mark_stage_cleared(user, stage_id):
-    """记录关卡通关进度并保存为有序列表。"""
+    """记录关卡通关进度与已击败 BOSS，并保存为有序列表。"""
     cleared = set(cleared_stage_ids(user))
     cleared.add(stage_id)
     user["liushuiClearedStages"] = [stage["id"] for stage in STAGES if stage["id"] in cleared]
+    defeated = set(defeated_boss_ids(user))
+    stage = find_stage(stage_id)
+    if isinstance(stage, dict):
+        for boss in stage.get("bosses") or ():
+            boss_id = boss.get("id")
+            if isinstance(boss_id, str) and boss_id:
+                defeated.add(boss_id)
+    user["liushuiDefeatedBosses"] = [
+        boss_id for boss_id in _all_boss_ids() if boss_id in defeated
+    ]
     return user["liushuiClearedStages"]
 
 

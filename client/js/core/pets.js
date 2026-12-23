@@ -287,7 +287,9 @@
     runAction(
       '/api/pets/learn',
       { petId: detail.id, skillId: skillId },
-      '确定花费 ' + cost + ' 积分让这只囧哥学习【' + skill.name + '】吗？'
+      cost > 0
+        ? '确定花费 ' + cost + ' 积分让这只囧哥学习【' + skill.name + '】吗？'
+        : '确定让这只囧哥免费学习【' + skill.name + '】吗？'
     );
   }
 
@@ -377,6 +379,7 @@
       return;
     }
     var busy = state.busy ? ' disabled' : '';
+    var totalSkills = Object.keys(data.skillCatalog || {}).length || 24;
     var bpFull = Number(data.backpackCount || 0) >= Number(data.backpackCapacity || 6);
     var html = list.map(function (pet) {
       var selected = pet.id === state.selectedId;
@@ -406,7 +409,7 @@
           '</div>' +
           '<div class="pet-card-sub">' + esc(pet.elementLabel || '') + ' · 体力 ' + maxHp +
             (elem && elem.counters && elem.counters.length ? ' · 克制 ' + esc((elem.counterLabels || []).join('、')) : '') +
-            ' · 已学 ' + Number(pet.learnedCount || 0) + '/16 · 携带 ' + Number(pet.equippedCount || 0) + '/4</div>' +
+            ' · 已学 ' + Number(pet.learnedCount || 0) + '/' + totalSkills + ' · 携带 ' + Number(pet.equippedCount || 0) + '/4</div>' +
           '<div class="pet-card-skills">' + renderSkillChips(pet) + '</div>' +
         '</div>' +
         '<div class="pet-card-actions">' + actions + '</div>' +
@@ -429,6 +432,7 @@
       return;
     }
     var skills = detail.skills || [];
+    var totalSkills = skills.length || Object.keys((state.data && state.data.skillCatalog) || {}).length || 24;
     var learned = skills.filter(function (s) { return s.learned; });
     var unlearned = skills.filter(function (s) { return !s.learned; });
     var equipped = detail.equippedSkills || [];
@@ -477,21 +481,22 @@
       }
     } else {
       if (!unlearned.length) {
-        skillHtml = '<div class="pet-empty">这只囧哥已经学会全部 16 个技能</div>';
+        skillHtml = '<div class="pet-empty">这只囧哥已经学会全部 ' + totalSkills + ' 个技能</div>';
       } else {
         skillHtml = unlearned.map(function (skill) {
           var locked = skill.unlockable === false;
           var cost = Number(skill.cost) || 0;
-          var label = '花费 ' + cost + ' 积分学习';
-          var disabled = busy || !inBackpack || locked || points < cost;
+          var label = cost > 0 ? ('花费 ' + cost + ' 积分学习') : '免费学习';
+          var disabled = busy || !inBackpack || locked || (cost > 0 && points < cost);
           if (!inBackpack) label = '需在背包';
-          else if (locked) label = '需先学【' + (skill.previousName || '前置技能') + '】';
-          else if (points < cost) label = '积分不足';
+          else if (locked) label = skill.unlockHint || ('需先学【' + (skill.previousName || '前置技能') + '】');
+          else if (cost > 0 && points < cost) label = '积分不足';
           return '<div class="pet-skill-row">' +
             '<span class="pet-skill-ico">' + esc(skill.emoji || '✨') + '</span>' +
             '<div class="pet-skill-info"><div class="pet-skill-head"><b>' + esc(skill.name) + '</b>' +
               '<span class="pet-skill-tag ' + esc(skill.type || 'status') + '">' + esc(skill.typeLabel || '') + '</span>' +
-              (locked ? '<span class="pet-skill-tag locked">未解锁</span>' : '<span class="pet-skill-tag cost">花费 ' + cost + ' 积分</span>') +
+              (locked ? '<span class="pet-skill-tag locked">未解锁</span>' :
+                '<span class="pet-skill-tag cost">' + (cost > 0 ? ('花费 ' + cost + ' 积分') : '免费') + '</span>') +
             '</div><div class="pet-skill-desc">' + esc(skill.description || skill.short || '') +
               (skill.pp ? ' · PP ' + skill.pp : '') + '</div></div>' +
             '<button type="button" class="pet-action-btn learn" data-pet-skill-action="learn" data-skill-id="' + esc(skill.id) + '"' +
@@ -510,7 +515,7 @@
             '<span class="pet-id">#' + esc(detail.id) + '</span>' +
             (detail.assembled ? '<span class="pet-badge assembled">装配首发</span>' : '') + '</div>' +
           '<div class="pet-detail-sub">' + esc(detail.locationLabel || '') + ' · 体力 ' + maxHp +
-            ' · 已学 ' + learned.length + '/16 · 携带 ' + equipped.length + '/4</div>' +
+            ' · 已学 ' + learned.length + '/' + totalSkills + ' · 携带 ' + equipped.length + '/4</div>' +
           (elem ? '<div class="pet-detail-elem">' + esc(elem.emoji + ' ' + elem.label) + '：' + esc(elem.description || '') +
             '（克制伤害 ×' + esc(elem.multiplier || (state.data && state.data.counterMultiplier) || 1.4) + '）</div>' : '') +
         '</div>' +

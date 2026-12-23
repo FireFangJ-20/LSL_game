@@ -68,19 +68,19 @@
         <button type="button" class="lr-chapter" data-stage="1">
           <span class="lr-chapter-id">01　第一关 <em hidden>已通关</em></span>
           <strong>中午一起吃吗？</strong>
-          <span class="lr-mission">兴趣 100　·　奖励 1–2 万分</span>
+          <span class="lr-mission">兴趣 100　·　奖励 5000–1 万分</span>
           <span class="lr-enter">进入第一关　▶</span>
         </button>
         <button type="button" class="lr-chapter" data-stage="2">
           <span class="lr-chapter-id">02　第二关 <em hidden>已通关</em></span>
           <strong>下班一起联机吗？</strong>
-          <span class="lr-mission">兴趣 200　·　奖励 2–4 万分</span>
+          <span class="lr-mission">兴趣 200　·　奖励 1–2 万分</span>
           <span class="lr-enter">进入第二关　▶</span>
         </button>
         <button type="button" class="lr-chapter" data-stage="3">
           <span class="lr-chapter-id">03　第三关 <em hidden>已通关</em></span>
           <strong>这么晚还在看什么？</strong>
-          <span class="lr-mission">兴趣 420　·　奖励 3–6 万分</span>
+          <span class="lr-mission">兴趣 420　·　奖励 1.5–3 万分</span>
           <span class="lr-enter">领工资　▶</span>
         </button>
         <div class="lr-rules">
@@ -368,7 +368,7 @@
   async function submitWin(round) {
     const token=LSL.auth.getToken();
     const points=level.points(round);
-    const reward=(points/10000)+' 万分';
+    const reward=points>=10000 ? (points/10000)+' 万分' : points+' 积分';
     ui.retry.hidden=true;
     ui.payout.textContent='本局 '+reward+' · 同步中…';
     try {

@@ -219,17 +219,17 @@ class LolDropApiTests(unittest.TestCase):
         rng = SeqRng([0.1999, 0.95, 0.20])
         self.addCleanup(setattr, game, "_rng", game._rng)
         game._rng = rng
-        win = dict(gameId="chat_runner", success=True, stage=1, tired=0, points=20000, roundId="runner-good")
+        win = dict(gameId="chat_runner", success=True, stage=1, tired=0, points=10000, roundId="runner-good")
         for invalid in (dict(success=False), dict(roundId=""), dict(points=1500), dict(points=0),
-                        dict(stage=2), dict(stage=3), dict(stage=True), dict(points=40000),
-                        dict(tired=1, points=19900), dict(tired=100, points=10000),
-                        dict(tired=-2, points=20200), dict(tired=24), dict(tired=False)):
+                        dict(stage=2), dict(stage=3), dict(stage=True), dict(points=20000),
+                        dict(tired=1, points=9950), dict(tired=100, points=5000),
+                        dict(tired=-2, points=5100), dict(tired=24), dict(tired=False)):
             status, _ = self.request("POST", "/api/score", {**win, **invalid}, token=token)
             self.assertEqual(status, 400)
         self.assertEqual(rng.index, 0)
         status, data = self.request("POST", "/api/score", win, token=token)
         self.assertEqual(status, 200, data)
-        self.assertEqual(data["added"], 20000)
+        self.assertEqual(data["added"], 10000)
         self.assertEqual(data["droppedPet"]["element"], "coco")
         self.assertEqual(data["droppedPet"]["location"], "warehouse")
         _, duplicate = self.request("POST", "/api/score", win, token=token)
@@ -237,29 +237,29 @@ class LolDropApiTests(unittest.TestCase):
         self.assertIsNone(duplicate["droppedPet"])
         self.assertEqual(rng.index, 2)
         status, miss = self.request("POST", "/api/score", dict(
-            win, roundId="runner-2", stage=2, tired=24, points=35200), token=token)
+            win, roundId="runner-2", stage=2, tired=24, points=17600), token=token)
         self.assertEqual(status, 200)
         self.assertIsNone(miss["droppedPet"])
-        self.assertEqual(miss["added"], 35200)
-        self.assertEqual(miss["user"]["totalPoints"], 55200)
+        self.assertEqual(miss["added"], 17600)
+        self.assertEqual(miss["user"]["totalPoints"], 27600)
         _, pets = self.request("GET", "/api/pets", token=token)
         self.assertEqual(pets["warehouseCount"], 1)
 
     def test_runner_third_stage_scaled_limit_and_score(self):
         token = self.register("RunnerSkills")
         win = dict(gameId="chat_runner", stage=3, roundId="runner-manga", success=True,
-                   tired=105, tiredMax=140, points=37500)
+                   tired=105, tiredMax=140, points=18750)
         for invalid in (dict(stage=2), dict(tiredMax=141), dict(tiredMax=220),
-                        dict(tired=140), dict(points=60000), dict(tiredMax=True)):
+                        dict(tired=140), dict(points=30000), dict(tiredMax=True)):
             status, _ = self.request("POST", "/api/score", {**win, **invalid}, token=token)
             self.assertEqual(status, 400)
         status, data = self.request("POST", "/api/score", win, token=token)
         self.assertEqual(status, 200, data)
-        self.assertEqual(data["added"], 37500)
+        self.assertEqual(data["added"], 18750)
         status, full = self.request("POST", "/api/score", dict(
-            win, roundId="runner-perfect", tired=0, tiredMax=200, points=60000), token=token)
+            win, roundId="runner-perfect", tired=0, tiredMax=200, points=30000), token=token)
         self.assertEqual(status, 200, full)
-        self.assertEqual(full["user"]["totalPoints"], 97500)
+        self.assertEqual(full["user"]["totalPoints"], 48750)
 
     def test_successful_completion_drop_persists_and_deduplicates(self):
         token = self.register("DropApiA")

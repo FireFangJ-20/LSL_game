@@ -726,6 +726,7 @@
       if (Number(eff.physicalHalfTurns) > 0) chips.push(LSL.battleUI.statusChip('⚔️ 物攻减半 ' + eff.physicalHalfTurns, 'blue'));
       if (Number(eff.regenTurns) > 0) chips.push(LSL.battleUI.statusChip('💚 喘息回复 ' + eff.regenTurns, 'green'));
       if (Number(eff.dotTurns) > 0) chips.push(LSL.battleUI.statusChip('🌬️ 逆风尿 ' + eff.dotTurns, 'purple'));
+      if (Number(eff.buffBlockTurns) > 0) chips.push(LSL.battleUI.statusChip('🚫 无法强化 ' + eff.buffBlockTurns + ' 回合', 'purple'));
       if (finished && match.winner === name) chips.push(LSL.battleUI.statusChip('🏆 本局获胜', 'green'));
       if (hp <= 0) chips.push(LSL.battleUI.statusChip('💀 已倒下', 'red'));
       uiStart.status.innerHTML = chips.join('');

@@ -252,8 +252,8 @@ class MarketApiTests(ApiTestBase):
         self.assertEqual(stat["pp"]["ai_dui_le"], 40)
         self.assertEqual(match["skills"]["MarketA"],
                          ["ai_dui_le", "po_jie", "pao_bu", "bu_shui_la"])
-        # 接口附带技能基础信息表（16 个技能）
-        self.assertEqual(len(data["skillMeta"]), 16)
+        # 接口附带技能基础信息表（24 个技能）
+        self.assertEqual(len(data["skillMeta"]), 24)
         self.assertEqual(data["skillMeta"]["ai_dui_le"]["name"], "诶对了")
         self.assertEqual(data["skillMeta"]["ai_dui_le"]["type"], "physical")
         self.assertEqual(data["skillMeta"]["guai_dan_ke_ke_qiu"]["pp"], 5)
@@ -281,7 +281,7 @@ class MarketApiTests(ApiTestBase):
         self.assertEqual(status, 200)
         self.assertFalse(data["inMarket"])
         self.assertTrue(data["market"]["isFull"])
-        self.assertEqual(len(data["skillMeta"]), 16)
+        self.assertEqual(len(data["skillMeta"]), 24)
 
 
 class UsersPresenceApiTests(ApiTestBase):

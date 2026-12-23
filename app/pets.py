@@ -17,7 +17,8 @@
   - 统领C16 最多存放 6 只，隆昌厂房最多存放 40 只
   - 每只囧哥独立保存等级（1–4 级），等级只改变体力：1级 150、2级 200、3级 300、4级 500；
     每升一级消耗 50000 积分，最高 4 级
-  - 每只囧哥的技能互相独立，学习新技能单独花费积分（20000，按目录顺序解锁）
+  - 每只囧哥的技能互相独立：旧技能按目录顺序解锁并花费积分；
+    新技能按前置技能或击败指定 BOSS 解锁，具体条件由 app/skills.py 定义
   - 水火草循环克制（水克火、火克草、草克水），可可系克制水火草全部其他系，克制伤害 ×1.4
   - 每只囧哥的 id 独立，因此同系别囧哥不会互相覆盖信息
 """
@@ -41,6 +42,9 @@ from .skills import (
     effective_learned_skills,
     public_skill_catalog,
     public_skill_states,
+    skill_prerequisite,
+    skill_required_boss,
+    skill_unlocked_for_user,
 )
 
 ELEMENT_ORDER = ("water", "fire", "grass", "coco")
@@ -348,7 +352,7 @@ def add_pet(user, element, location=WAREHOUSE_LOCATION, level=PET_LEVEL_MIN):
 # ============================================================
 # 对外展示
 # ============================================================
-def public_pet(pet, assembled_id=None, detail=False):
+def public_pet(pet, assembled_id=None, detail=False, user=None):
     learned = effective_learned_skills(pet)
     equipped = effective_equipped_skills(pet)
     element = pet.get("element")
@@ -385,7 +389,7 @@ def public_pet(pet, assembled_id=None, detail=False):
         "equippedCount": len(equipped),
     }
     if detail:
-        data["skills"] = public_skill_states(learned, equipped)
+        data["skills"] = public_skill_states(learned, equipped, user=user)
     return data
 
 
@@ -414,7 +418,7 @@ def overview_fields(storage, user):
 def detail_payload(storage, user, pet, message=None):
     assembled_id = effective_assembled_id(user)
     fields = overview_fields(storage, user)
-    fields["pet"] = public_pet(pet, assembled_id, detail=True)
+    fields["pet"] = public_pet(pet, assembled_id, detail=True, user=user)
     if message:
         fields["message"] = message
     return fields
@@ -508,7 +512,7 @@ def register_pet_routes(router, storage):
                 raise ApiError(404, "PET_NOT_FOUND", "这只囧哥不存在")
             assembled_id = effective_assembled_id(user)
             payload = ok(
-                pet=public_pet(pet, assembled_id, detail=True),
+                pet=public_pet(pet, assembled_id, detail=True, user=user),
                 user=storage.public_user(user),
                 elements=public_element_meta()["elements"],
                 counterMultiplier=COUNTER_MULTIPLIER,
@@ -608,17 +612,24 @@ def register_pet_routes(router, storage):
             learned = effective_learned_skills(pet)
             if skill_id in learned:
                 raise ApiError(409, "SKILL_ALREADY_LEARNED", "这只囧哥已经学会【{}】".format(definition["name"]))
-            index = SKILL_ORDER.index(skill_id)
-            if index > 0:
-                previous_id = SKILL_ORDER[index - 1]
-                if previous_id not in learned:
-                    raise ApiError(
-                        409,
-                        "SKILL_LOCKED",
-                        "这只囧哥需要先学习【{}】才能学习【{}】".format(
-                            SKILL_NAMES[previous_id], definition["name"]
-                        ),
-                    )
+            required_boss = skill_required_boss(skill_id)
+            if required_boss and not skill_unlocked_for_user(skill_id, user):
+                raise ApiError(
+                    409,
+                    "SKILL_LOCKED",
+                    "这只囧哥需要先{}才能学习【{}】".format(
+                        definition.get("unlock_hint") or "击败指定 BOSS", definition["name"]
+                    ),
+                )
+            previous_id = skill_prerequisite(skill_id)
+            if previous_id and previous_id not in learned:
+                raise ApiError(
+                    409,
+                    "SKILL_LOCKED",
+                    "这只囧哥需要先学习【{}】才能学习【{}】".format(
+                        SKILL_NAMES[previous_id], definition["name"]
+                    ),
+                )
             cost = int(definition["cost"])
             if user["totalPoints"] < cost:
                 raise ApiError(

@@ -971,6 +971,10 @@
     if (Number(beff.specialHalfTurns) > 0) rightStatus.push(LSL.battleUI.statusChip('✨ 特攻减伤 ' + beff.specialHalfTurns, 'blue'));
     if (Number(beff.physicalHalfTurns) > 0) rightStatus.push(LSL.battleUI.statusChip('⚔️ 物攻减伤 ' + beff.physicalHalfTurns, 'blue'));
     if (Number(beff.regenTurns) > 0) rightStatus.push(LSL.battleUI.statusChip('💚 喘息回复 ' + beff.regenTurns, 'green'));
+    var bossGlobal = battle.bossEffects || {};
+    if (Number(bossGlobal.buffBlockTurns) > 0) {
+      rightStatus.push(LSL.battleUI.statusChip('🚫 无法强化 ' + bossGlobal.buffBlockTurns + ' 回合', 'purple'));
+    }
     if (bossHp <= 0) rightStatus.push(LSL.battleUI.statusChip('💀 已击败', 'red'));
     ui.rightStatus.innerHTML = rightStatus.join('');
 

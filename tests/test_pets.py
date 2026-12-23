@@ -39,7 +39,7 @@ from app.pets import (
     public_level_meta,
     public_pet,
 )
-from app.skills import DEFAULT_EQUIPPED_SKILLS
+from app.skills import DEFAULT_EQUIPPED_SKILLS, SKILL_ORDER
 from app.storage import AdminStore
 
 
@@ -720,6 +720,77 @@ class PetApiTests(unittest.TestCase):
         self.assertEqual(saved_fire["learnedSkills"], list(DEFAULT_EQUIPPED_SKILLS))
         self.assertEqual(saved_fire["equippedSkills"], list(DEFAULT_EQUIPPED_SKILLS))
         _ = grass
+
+    def test_new_skill_boss_unlock_branch_and_user_format(self):
+        token = self.register("PetNewSkill")
+        status, data = self.request("GET", "/api/pets", token=token)
+        self.assertEqual(status, 200, data)
+        water = data["backpack"][0]["id"]
+
+        # 新用户数据格式：包含道具仓库与已击败 BOSS 列表
+        with open(self.admin_file, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        user = next(u for u in saved["users"] if u["username"] == "PetNewSkill")
+        self.assertEqual(user["items"], {})
+        self.assertEqual(user["liushuiDefeatedBosses"], [])
+
+        # 未击败大专军士长时【禁言】不可学习
+        status, data = self.request("POST", "/api/pets/learn", {
+            "petId": water, "skillId": "jin_yan",
+        }, token=token)
+        self.assertEqual(status, 409, data)
+        self.assertEqual(data["code"], "SKILL_LOCKED")
+        self.assertIn("击败大专军士长", data["message"])
+
+        # 击败指定 BOSS 后免费学习（不扣积分）
+        with self.application.storage.lock:
+            db = self.application.storage.load()
+            user = self.application.storage.find_user(db, "PetNewSkill")
+            user["totalPoints"] = 50000
+            user["liushuiClearedStages"] = ["stage_01", "stage_02", "stage_03", "stage_04"]
+            user["liushuiDefeatedBosses"] = ["xian_bei_guard", "zhou_chang_zhang"]
+            self.application.storage.save(db)
+        status, data = self.request("POST", "/api/pets/learn", {
+            "petId": water, "skillId": "jin_yan",
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["user"]["totalPoints"], 50000)
+        self.assertIn("jin_yan", data["pet"]["learnedSkills"])
+        status, data = self.request("POST", "/api/pets/learn", {
+            "petId": water, "skillId": "zhou_chang_zhang_shi_shui",
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["user"]["totalPoints"], 50000)
+        self.assertIn("zhou_chang_zhang_shi_shui", data["pet"]["learnedSkills"])
+        by_id = {item["id"]: item for item in data["pet"]["skills"]}
+        self.assertTrue(by_id["jin_yan"]["learned"])
+        self.assertEqual(by_id["jin_yan"]["cost"], 0)
+        self.assertEqual(len(by_id), 24)
+        self.assertFalse(by_id["bai_si_xian_jing"]["unlockable"])
+
+        # 分支前置：学会【跟你没完】后可学习【白丝仙境】，仍不能跳过【怪诞可可球】学【绝命双丝】
+        with self.application.storage.lock:
+            db = self.application.storage.load()
+            user = self.application.storage.find_user(db, "PetNewSkill")
+            pet = next(item for item in user["pets"] if item["id"] == water)
+            pet["learnedSkills"] = list(SKILL_ORDER[:15])
+            pet["equippedSkills"] = list(SKILL_ORDER[:4])
+            self.application.storage.save(db)
+        status, data = self.request("POST", "/api/pets/learn", {
+            "petId": water, "skillId": "jue_ming_shuang_si",
+        }, token=token)
+        self.assertEqual(status, 409, data)
+        self.assertEqual(data["code"], "SKILL_LOCKED")
+        status, data = self.request("POST", "/api/pets/learn", {
+            "petId": water, "skillId": "bai_si_xian_jing",
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["user"]["totalPoints"], 30000)
+        self.assertIn("bai_si_xian_jing", data["pet"]["learnedSkills"])
+        # 学习后详情里【断了联系】因同分支前置已满足而可解锁
+        by_id = {item["id"]: item for item in data["pet"]["skills"]}
+        self.assertTrue(by_id["duan_le_lian_xi"]["unlockable"])
+        self.assertEqual(by_id["bai_si_xian_jing"]["prerequisiteId"], "gen_ni_mei_wan")
 
     def test_non_assembled_pet_learn_and_equip_are_persisted(self):
         token = self.register("PetSkillPersist")

@@ -18,7 +18,7 @@ class ChatRunnerGame(BaseGame):
         "emoji": "💬",
         "description": "兰州姐回消息了！快替囧哥接住她喜欢的话题，别又聊起火车路径。",
         "chips": ["诶对了", "突然好奇", "hello"],
-        "footer_note": "通关最高 6 万分 · 20% 掉落囧哥",
+        "footer_note": "通关最高 3 万分 · 20% 掉落囧哥",
         "action_label": "选择关卡",
         "action_icon": "▶",
         "status": "available",
@@ -40,7 +40,7 @@ class ChatRunnerGame(BaseGame):
             raise ApiError(400, "INVALID_POINTS", "灵跑厌烦上限无效")
         if type(tired) is not int or not 0 <= tired < limit or (stage < 3 and tired % 2):
             raise ApiError(400, "INVALID_POINTS", "灵跑厌烦值无效")
-        base = stage * 10000
+        base = stage * 5000
         remaining = 100 * (limit - tired) // limit
         if not success or points != base + remaining * (base // 100):
             raise ApiError(400, "INVALID_POINTS", "灵跑仅结算有效通关得分")

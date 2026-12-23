@@ -104,6 +104,8 @@ def _fresh_effects():
         "physicalHalfTurns": 0,
         "regenTurns": 0,
         "dotTurns": 0,
+        "buffBlockFromRound": None,
+        "buffBlockUntilRound": None,
     }
 
 
@@ -478,8 +480,19 @@ class MarketEngine:
         until = effects.get("critUntilRound")
         return start is not None and until is not None and start <= match["round"] <= until
 
+    @staticmethod
+    def _buff_block_turns(state, round_no):
+        effects = state.get("effects") or {}
+        start = effects.get("buffBlockFromRound")
+        until = effects.get("buffBlockUntilRound")
+        if start is None or until is None or round_no < start or round_no > until:
+            return 0
+        return until - round_no + 1
+
     def _change_stage(self, match, name, stat_key, delta):
         state = match["stats"][name]
+        if delta > 0 and self._buff_block_turns(state, match["round"]) > 0:
+            return 0
         old = state["stages"][stat_key]
         new = max(-MAX_STAGE, min(MAX_STAGE, old + delta))
         state["stages"][stat_key] = new
@@ -730,21 +743,61 @@ class MarketEngine:
             text += "！"
             self._log(match, text, "attack")
 
+            # 周厂长是谁：对对方造成伤害的 1/4 反弹给自己
+            if skill == "zhou_chang_zhang_shi_shui" and damage > 0:
+                recoil = damage // 4
+                if recoil > 0:
+                    actor["hp"] = max(0, actor["hp"] - recoil)
+                    self._log(
+                        match,
+                        "{} 的【{}】反伤 {} 点体力（剩余 {}/{}）！".format(
+                            actor_name, definition["name"], recoil,
+                            actor["hp"], actor["maxHp"]
+                        ),
+                        "effect",
+                    )
+
             # 造成伤害后的回复类效果
             if skill == "mo_hei":
                 self._heal(match, actor_name, damage // 2, definition["name"])
             elif skill == "guai_dan_ke_ke_qiu":
                 self._heal(match, actor_name, damage // 8, definition["name"])
 
-            if target["hp"] <= 0:
-                if self._handle_faint(match, target_name, actor_name, now):
-                    # 被动切换后对局继续；本次技能不再对刚上场的替补囧哥追加效果
+            target_dead = target["hp"] <= 0
+            actor_dead = actor["hp"] <= 0
+            if target_dead:
+                target_continues = self._handle_faint(match, target_name, actor_name, now)
+                if target_continues and actor_dead:
+                    actor_continues = self._handle_faint(match, actor_name, target_name, now)
+                    if actor_continues:
+                        self._advance_turn(match, actor_name, now)
+                elif target_continues:
+                    # 对手仍有替补，本次技能不再对刚上场的替补囧哥追加效果
                     self._advance_turn(match, actor_name, now)
                 self._record_animation(
                     match, actor_name, "skill", skill, definition["name"], log_start,
                     {"target": target_name, "auto": bool(auto)},
                 )
                 return
+            if actor_dead:
+                if self._handle_faint(match, actor_name, target_name, now):
+                    self._advance_turn(match, actor_name, now)
+                self._record_animation(
+                    match, actor_name, "skill", skill, definition["name"], log_start,
+                    {"target": target_name, "auto": bool(auto)},
+                )
+                return
+
+            if skill == "pen_er_si_jiu_shi_guang":
+                target["effects"]["buffBlockFromRound"] = match["round"]
+                target["effects"]["buffBlockUntilRound"] = match["round"] + 2
+                self._log(
+                    match,
+                    "{} 的【{}】使 {} 在接下来 3 回合内无法进一步提升能力等级！".format(
+                        actor_name, definition["name"], target_name
+                    ),
+                    "effect",
+                )
 
             # 附带概率/持续效果
             if skill == "pao_bu":
@@ -801,31 +854,53 @@ class MarketEngine:
                     "status",
                 )
             elif skill == "bu_shui_la":
-                self._change_stage(match, actor_name, "def", 1)
-                self._change_stage(match, actor_name, "spd", 1)
-                self._log(
-                    match,
-                    "{} 使用【补水啦】，自身防御、特防等级提升！（防御 {}，特防 {}）".format(
-                        actor_name,
-                        _stage_text(actor["stages"]["def"]),
-                        _stage_text(actor["stages"]["spd"]),
-                    ),
-                    "status",
-                )
+                deltas = [
+                    self._change_stage(match, actor_name, "def", 1),
+                    self._change_stage(match, actor_name, "spd", 1),
+                ]
+                if any(deltas):
+                    self._log(
+                        match,
+                        "{} 使用【补水啦】，自身防御、特防等级提升！（防御 {}，特防 {}）".format(
+                            actor_name,
+                            _stage_text(actor["stages"]["def"]),
+                            _stage_text(actor["stages"]["spd"]),
+                        ),
+                        "status",
+                    )
+                else:
+                    self._log(
+                        match,
+                        "{} 使用【补水啦】，但{}无法进一步提升能力等级！".format(
+                            actor_name, actor_name
+                        ),
+                        "status",
+                    )
             elif skill == "ji_ta_tan_chang":
-                self._change_stage(match, actor_name, "def", 2)
-                self._change_stage(match, actor_name, "spd", 2)
-                self._change_stage(match, actor_name, "spe", 2)
-                self._log(
-                    match,
-                    "{} 使用【吉他弹唱】，自身防御、特防、速度等级提升！（防御 {}，特防 {}，速度 {}）".format(
-                        actor_name,
-                        _stage_text(actor["stages"]["def"]),
-                        _stage_text(actor["stages"]["spd"]),
-                        _stage_text(actor["stages"]["spe"]),
-                    ),
-                    "status",
-                )
+                deltas = [
+                    self._change_stage(match, actor_name, "def", 2),
+                    self._change_stage(match, actor_name, "spd", 2),
+                    self._change_stage(match, actor_name, "spe", 2),
+                ]
+                if any(deltas):
+                    self._log(
+                        match,
+                        "{} 使用【吉他弹唱】，自身防御、特防、速度等级提升！（防御 {}，特防 {}，速度 {}）".format(
+                            actor_name,
+                            _stage_text(actor["stages"]["def"]),
+                            _stage_text(actor["stages"]["spd"]),
+                            _stage_text(actor["stages"]["spe"]),
+                        ),
+                        "status",
+                    )
+                else:
+                    self._log(
+                        match,
+                        "{} 使用【吉他弹唱】，但{}无法进一步提升能力等级！".format(
+                            actor_name, actor_name
+                        ),
+                        "status",
+                    )
             elif skill == "ca_han":
                 actor["effects"]["critFromRound"] = match["round"] + 1
                 actor["effects"]["critUntilRound"] = match["round"] + 2
@@ -848,6 +923,81 @@ class MarketEngine:
                 self._log(
                     match,
                     "{} 使用【{}】，5 回合内自身受到的物理攻击伤害减半！".format(actor_name, definition["name"]),
+                    "status",
+                )
+            elif skill == "jin_yan":
+                for key in STAT_KEYS:
+                    target["stages"][key] = 0
+                self._log(
+                    match,
+                    "{} 使用【{}】，消除了 {} 的所有强化等级！".format(
+                        actor_name, definition["name"], target_name
+                    ),
+                    "status",
+                )
+            elif skill == "bai_si_xian_jing":
+                deltas = [
+                    self._change_stage(match, actor_name, key, 1) for key in STAT_KEYS
+                ]
+                if any(deltas):
+                    self._log(
+                        match,
+                        "{} 使用【{}】，自身攻击、特攻、防御、特防、速度等级各 +1！".format(
+                            actor_name, definition["name"]
+                        ),
+                        "status",
+                    )
+                else:
+                    self._log(
+                        match,
+                        "{} 使用【{}】，但{}无法进一步提升能力等级！".format(
+                            actor_name, definition["name"], actor_name
+                        ),
+                        "status",
+                    )
+            elif skill == "jue_ming_shuang_si":
+                if self._rng.random() < 0.01:
+                    target["hp"] = 0
+                    self._log(
+                        match,
+                        "{} 使用【{}】，触发 1% 概率秒杀，{} 倒下了！".format(
+                            actor_name, definition["name"], target_name
+                        ),
+                        "attack",
+                    )
+                    if self._handle_faint(match, target_name, actor_name, now):
+                        self._advance_turn(match, actor_name, now)
+                    self._record_animation(
+                        match, actor_name, "skill", skill, definition["name"], log_start,
+                        {"target": target_name, "auto": bool(auto)},
+                    )
+                    return
+                self._log(
+                    match,
+                    "{} 使用【{}】，但没有触发 1% 概率秒杀！".format(
+                        actor_name, definition["name"]
+                    ),
+                    "status",
+                )
+            elif skill == "duan_le_lian_xi":
+                missing = max(0, actor["maxHp"] - actor["hp"])
+                healed = self._heal(match, actor_name, missing // 3, definition["name"])
+                if healed <= 0:
+                    self._log(
+                        match,
+                        "{} 使用【{}】，但已损失体力不足，没有回复体力！".format(
+                            actor_name, definition["name"]
+                        ),
+                        "status",
+                    )
+            elif skill == "ma_le_ba_zi":
+                for key in STAT_KEYS:
+                    self._change_stage(match, target_name, key, -1)
+                self._log(
+                    match,
+                    "{} 使用【{}】，{} 的攻击、特攻、防御、特防、速度等级各 -1！".format(
+                        actor_name, definition["name"], target_name
+                    ),
                     "status",
                 )
             else:
@@ -1046,6 +1196,7 @@ class MarketEngine:
                     "physicalHalfTurns": effects["physicalHalfTurns"],
                     "regenTurns": effects["regenTurns"],
                     "dotTurns": effects["dotTurns"],
+                    "buffBlockTurns": self._buff_block_turns(state, match["round"]),
                 },
                 "alive": state["hp"] > 0,
                 "petId": state.get("petId"),

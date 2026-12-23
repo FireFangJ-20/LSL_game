@@ -156,7 +156,7 @@ function run(seed,priority) {
       to(t);
     }
   }
-  assert.deepEqual([s.outcome,s.mistakes,s.tired,s.like,points(s)],['won',0,0,420,60000],'seed '+seed);
+  assert.deepEqual([s.outcome,s.mistakes,s.tired,s.like,points(s)],['won',0,0,420,30000],'seed '+seed);
   assert.ok(s.time>52500 && peak>=20 && s.build.level>=4);
   return {time:s.time,peak,rushes,level:s.build.level,owned:s.build.owned};
 }
