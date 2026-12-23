@@ -229,7 +229,7 @@
     items.forEach(function (item) { ownedCount += Number(item.count) || 0; });
     ui.points.textContent = String(Number(data.user ? data.user.totalPoints : 0) || 0);
     ui.warehouseCount.textContent = String(ownedCount);
-    ui.shopCount.textContent = String(items.length);
+    ui.shopCount.textContent = String(items.filter(function (item) { return item.purchasable !== false; }).length);
     ui.tabs.forEach(function (btn) {
       var active = btn.getAttribute('data-item-tab') === state.tab;
       btn.classList.toggle('active', active);
@@ -259,6 +259,7 @@
   }
 
   function renderShop(items) {
+    items = items.filter(function (item) { return item.purchasable !== false; });
     if (!items.length) {
       ui.list.innerHTML = '<div class="item-empty">道具商店暂时没有商品</div>';
       return;
