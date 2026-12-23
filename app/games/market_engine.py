@@ -991,15 +991,27 @@ class MarketEngine:
                         "status",
                     )
             elif skill == "ma_le_ba_zi":
+                changed = False
                 for key in STAT_KEYS:
-                    self._change_stage(match, target_name, key, -1)
-                self._log(
-                    match,
-                    "{} 使用【{}】，{} 的攻击、特攻、防御、特防、速度等级各 -1！".format(
-                        actor_name, definition["name"], target_name
-                    ),
-                    "status",
-                )
+                    if actor["stages"][key] < 0:
+                        actor["stages"][key] = 0
+                        changed = True
+                if changed:
+                    self._log(
+                        match,
+                        "{} 使用【{}】，消除了自身所有属性负等级（不消除异常状态）！".format(
+                            actor_name, definition["name"]
+                        ),
+                        "status",
+                    )
+                else:
+                    self._log(
+                        match,
+                        "{} 使用【{}】，但自身没有属性负等级！".format(
+                            actor_name, definition["name"]
+                        ),
+                        "status",
+                    )
             else:
                 self._log(match, "{} 使用【{}】".format(actor_name, definition["name"]), "status")
 

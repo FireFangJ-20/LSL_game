@@ -1198,15 +1198,16 @@ class LiuShuiZhiShangBattle:
         if skill_id == "ma_le_ba_zi":
             changed = False
             for key in STAT_KEYS:
-                if self._change_boss_stage(key, -1) < 0:
+                if pet["stages"][key] < 0:
+                    pet["stages"][key] = 0
                     changed = True
             if changed:
-                self._log("player", "{} 使用【{}】，降低了 {} 的攻击、特攻、防御、特防、速度等级".format(
-                    pet["name"], definition["name"], self.boss_state["name"]
+                self._log("player", "{} 使用【{}】，消除了自身所有属性负等级（不消除异常状态）".format(
+                    pet["name"], definition["name"]
                 ), "status")
             else:
-                self._log("player", "{} 使用【{}】，但 {} 的属性等级无法被减少到 0 以下".format(
-                    pet["name"], definition["name"], self.boss_state["name"]
+                self._log("player", "{} 使用【{}】，但自身没有属性负等级".format(
+                    pet["name"], definition["name"]
                 ), "status")
             return
         if definition["type"] in ("physical", "special"):
@@ -1500,11 +1501,19 @@ class LiuShuiZhiShangBattle:
                 ), "status")
             return
         if player_skill_id == "ma_le_ba_zi":
+            changed = False
             for key in STAT_KEYS:
-                pet["stages"][key] = _clamp_stage(pet["stages"][key], -1)
-            self._log("boss", "{} 使用【{}】，降低了 {} 的全能力等级".format(
-                self.boss_state["name"], mimic_name, pet["name"]
-            ), "status")
+                if self.boss_state["stages"][key] < 0:
+                    self.boss_state["stages"][key] = 0
+                    changed = True
+            if changed:
+                self._log("boss", "{} 使用【{}】，消除了自身所有属性负等级（不消除异常状态）".format(
+                    self.boss_state["name"], mimic_name
+                ), "status")
+            else:
+                self._log("boss", "{} 使用【{}】，但自身没有属性负等级".format(
+                    self.boss_state["name"], mimic_name
+                ), "status")
             return
         if definition["type"] in ("physical", "special"):
             is_physical = definition["type"] == "physical"
