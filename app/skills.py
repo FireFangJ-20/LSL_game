@@ -323,8 +323,8 @@ SKILL_CATALOG = (
         "cost": UNLOCK_COST,
         "prerequisite": "xiao_niu",
         "unlock_hint": "需先学会【小牛】",
-        "short": "属性 · 对方全能力等级 -1",
-        "description": "100% 改变对方攻击、特攻、防御、特防、速度等级各 -1。",
+        "short": "属性 · 消除自身所有属性负等级",
+        "description": "消除自身所有属性负等级（不消除异常状态）。",
     },
 )
 

@@ -75,6 +75,10 @@ class SkillCatalogNewSkillTests(unittest.TestCase):
             item = SKILL_BY_ID[skill_id]
             self.assertEqual((item["name"], item["type"], item["power"], item["pp"], item["cost"]),
                              (name, kind, power, pp, cost), skill_id)
+        self.assertEqual(SKILL_BY_ID["ma_le_ba_zi"]["short"],
+                         "属性 · 消除自身所有属性负等级")
+        self.assertEqual(SKILL_BY_ID["ma_le_ba_zi"]["description"],
+                         "消除自身所有属性负等级（不消除异常状态）。")
         self.assertEqual(SKILL_BY_ID["fa_qi_yue_fan"]["priority"], 1)
         self.assertEqual(skill_required_boss("jin_yan"), "xian_bei_guard")
         self.assertEqual(skill_required_boss("zhou_chang_zhang_shi_shui"), "zhou_chang_zhang")
@@ -220,10 +224,30 @@ class MarketNewSkillTests(unittest.TestCase):
         self.assertEqual(alice["stages"], {"atk": 1, "def": 1, "spa": 1, "spd": 1, "spe": 1})
         self.assertEqual((alice["atk"], alice["def"], alice["spa"], alice["spd"], alice["spe"]),
                          (96, 96, 120, 108, 120))
+        # 马勒八字：只消除自身负等级，保留正等级、对方能力等级与异常状态
         engine.act("Bob", "ai_dui_le", 1004.0)
+        alice_stages = self.match_of(engine.state("Alice", 1004.0))["stats"]["Alice"]["stages"]
+        self.assertEqual(alice_stages["def"], 1)
+        engine._match["stats"]["Alice"]["stages"] = {
+            "atk": -2, "def": 1, "spa": -1, "spd": 0, "spe": 2,
+        }
+        engine._match["stats"]["Alice"]["effects"]["physicalHalfTurns"] = 2
+        engine._match["stats"]["Bob"]["stages"] = {
+            "atk": 2, "def": 1, "spa": 0, "spd": -1, "spe": 3,
+        }
         snap = engine.act("Alice", "ma_le_ba_zi", 1005.0)
-        bob = self.match_of(snap)["stats"]["Bob"]
-        self.assertEqual(bob["stages"], {"atk": -1, "def": -1, "spa": -1, "spd": -1, "spe": -1})
+        m = self.match_of(snap)
+        alice = m["stats"]["Alice"]
+        self.assertEqual(alice["stages"], {"atk": 0, "def": 1, "spa": 0, "spd": 0, "spe": 2})
+        self.assertEqual(alice["effects"]["physicalHalfTurns"], 2)
+        self.assertEqual(m["stats"]["Bob"]["stages"],
+                         {"atk": 2, "def": 1, "spa": 0, "spd": -1, "spe": 3})
+        self.assertIn("消除了自身所有属性负等级", m["log"][-1]["text"])
+        # Bob 速度等级 +3，下一回合仍由 Bob 先手
+        engine.act("Bob", "ai_dui_le", 1006.0)
+        engine.act("Bob", "ai_dui_le", 1007.0)
+        snap = engine.act("Alice", "ma_le_ba_zi", 1008.0)
+        self.assertIn("自身没有属性负等级", self.match_of(snap)["log"][-1]["text"])
 
     def test_jue_ming_shuang_si_instant_kill_boundary(self):
         engine = self.start_battle(["jue_ming_shuang_si"], rng=FakeRng(0.005))
@@ -348,15 +372,26 @@ class LiuShuiBattleNewSkillTests(unittest.TestCase):
         battle._apply_player_action(pet, "duan_le_lian_xi")
         self.assertEqual(pet["hp"], 36 + (500 - 36) // 3)
 
-        # 马勒八字：对无被动 BOSS 全能力 -1
+        # 马勒八字：消除自身属性负等级，保留正等级与持续效果，不改变 BOSS 能力等级
         plain_boss = STAGES[0]["bosses"][0]
         plain = LiuShuiZhiShangBattle(
             plain_boss, self.make_team(["ma_le_ba_zi"]),
             rng=FakeRng(0.99), crit_enabled=False,
         )
-        plain._apply_player_action(plain.active_pet, "ma_le_ba_zi")
+        plain_pet = plain.active_pet
+        plain_pet["stages"] = {"atk": -2, "def": 1, "spa": -1, "spd": 0, "spe": 2}
+        plain_pet["effects"]["physicalHalfTurns"] = 3
+        plain.boss_state["stages"] = {"atk": 2, "def": -1, "spa": 0, "spd": 1, "spe": -2}
+        plain._apply_player_action(plain_pet, "ma_le_ba_zi")
+        self.assertEqual(plain_pet["stages"],
+                         {"atk": 0, "def": 1, "spa": 0, "spd": 0, "spe": 2})
+        self.assertEqual(plain_pet["effects"]["physicalHalfTurns"], 3)
         self.assertEqual(plain.boss_state["stages"],
-                         {"atk": -1, "def": -1, "spa": -1, "spd": -1, "spe": -1})
+                         {"atk": 2, "def": -1, "spa": 0, "spd": 1, "spe": -2})
+        self.assertTrue(any("消除了自身所有属性负等级" in item["text"] for item in plain.log))
+        plain.log.clear()
+        plain._apply_player_action(plain_pet, "ma_le_ba_zi")
+        self.assertTrue(any("自身没有属性负等级" in item["text"] for item in plain.log))
 
         # 绝命双丝 1% 秒杀边界
         killer = LiuShuiZhiShangBattle(
@@ -387,8 +422,12 @@ class LiuShuiBattleNewSkillTests(unittest.TestCase):
         self.assertTrue(all(value == 0 for value in pet["stages"].values()))
         battle._apply_boss_mimic("bai_si_xian_jing", pet)
         self.assertTrue(all(value == 1 for value in battle.boss_state["stages"].values()))
+        pet["stages"] = {"atk": -1, "def": 0, "spa": 1, "spd": 0, "spe": 0}
+        battle.boss_state["stages"] = {"atk": -2, "def": 1, "spa": -1, "spd": 0, "spe": 2}
         battle._apply_boss_mimic("ma_le_ba_zi", pet)
-        self.assertTrue(all(value == -1 for value in pet["stages"].values()))
+        self.assertEqual(battle.boss_state["stages"],
+                         {"atk": 0, "def": 1, "spa": 0, "spd": 0, "spe": 2})
+        self.assertEqual(pet["stages"], {"atk": -1, "def": 0, "spa": 1, "spd": 0, "spe": 0})
         battle.boss_state["hp"] = 1000
         battle._apply_boss_mimic("duan_le_lian_xi", pet)
         self.assertGreater(battle.boss_state["hp"], 1000)
