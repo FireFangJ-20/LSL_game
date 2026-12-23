@@ -43,6 +43,7 @@
   let frameStarted = false;
   let lastTs = performance.now();
   let ui = {};
+  let specialDialog = null;
   const $ = (s) => rootEl.querySelector(s);
 
   const state = {
@@ -579,6 +580,63 @@
     ui.winDrop.innerHTML += items;
     ui.winDrop.classList.remove('hidden');
   }
+  function playSpecialStory(story){
+    if(!active || !story) return;
+    if(specialDialog) specialDialog.remove();
+    Audio.stopAllSfx();
+    Audio.stopSpeech();
+    const token = LSL.auth.getToken();
+    const dialog = document.createElement('dialog');
+    specialDialog = dialog;
+    dialog.className = 'lol-special-story';
+    dialog.innerHTML = '<h2>特殊剧情</h2><p class="story-line"></p>' +
+      '<div class="story-progress"></div><div class="story-error" role="status"></div>' +
+      '<button type="button" class="story-next">继续</button>';
+    rootEl.appendChild(dialog);
+    const line = dialog.querySelector('.story-line');
+    const progress = dialog.querySelector('.story-progress');
+    const error = dialog.querySelector('.story-error');
+    const next = dialog.querySelector('.story-next');
+    let current = story;
+    function render(){
+      line.textContent = current.text;
+      progress.textContent = (current.index + 1) + ' / ' + current.total;
+      next.textContent = current.index === current.total - 1 ? '结束剧情' : '继续';
+    }
+    dialog.addEventListener('cancel', event => event.preventDefault());
+    dialog.addEventListener('keydown', event => event.stopPropagation());
+    next.addEventListener('click', async function(){
+      if(!current){
+        dialog.close();
+        dialog.remove();
+        specialDialog = null;
+        if(state.screen === 'idle') goHome();
+        return;
+      }
+      next.disabled = true;
+      error.textContent = '';
+      try {
+        const data = await LSL.api.post('/api/lol_ge/special_story/advance',
+          {index: current.index}, {token: token});
+        if(!active || specialDialog !== dialog || token !== LSL.auth.getToken()) return;
+        if(data.user) LSL.auth.updateUser(data.user);
+        if(LSL.items && LSL.items.applyItemsPayload) LSL.items.applyItemsPayload(data);
+        current = data.story;
+        if(current) render();
+        else {
+          dialog.querySelector('h2').textContent = '获得特殊道具';
+          line.textContent = '📘 窦尔墩文件';
+          progress.textContent = '已放入道具仓库 · 流水之殇第四关专用';
+          next.textContent = '确定';
+        }
+      } catch(err){
+        error.textContent = err.message || '剧情进度保存失败，请重试';
+      } finally { next.disabled = false; }
+    });
+    render();
+    dialog.showModal();
+  }
+
   async function sendRoundScore(kind){
     const roundId = state.roundId;
     const points = state.roundScore;
@@ -617,6 +675,7 @@
       }
       state.sync = { status: 'ok', message: message, retryLabel: '', expired: false };
       updateSyncDisplay(kind);
+      if(kind === "fail" && data.specialStory && active) playSpecialStory(data.specialStory);
     } catch(err){
       if(state.roundId !== roundId) return;
       if(err.status === 401){
@@ -746,6 +805,7 @@
   }
 
   function startGame(){
+    if(specialDialog || (state.screen === "fail" && state.sync && state.sync.status === "syncing")) return;
     if(!LSL.auth.isLoggedIn()){
       LSL.auth.expire('', '请先登录后再开始游戏');
       return;
@@ -2405,15 +2465,26 @@
     }
   }
 
-  function handleShow(){
+  async function handleShow(){
     active = true;
+    state.screen = 'idle';
     lastTs = performance.now();
     if(LSL.presence) LSL.presence.setGame('lol_ge');
+    const token = LSL.auth.getToken();
+    const runId = state.runId;
+    try {
+      const data = await LSL.api.get('/api/lol_ge/special_story', {token: token});
+      if(!active || state.runId !== runId) return;
+      if(data.story){ playSpecialStory(data.story); return; }
+    } catch(err) {
+      if(!active || state.runId !== runId) return;
+    }
     startGame();
   }
 
   function handleHide(){
     active = false;
+    if(specialDialog){ specialDialog.close(); specialDialog.remove(); specialDialog = null; }
     if(LSL.presence) LSL.presence.setGame('');
     state.runId++;
     state.failing = false;
@@ -2448,7 +2519,7 @@
     });
 
     window.addEventListener('keydown', (e) => {
-      if(!active || e.repeat) return;
+      if(!active || e.repeat || specialDialog) return;
       const k = e.key.toLowerCase();
       const targetTag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
       const onControl = targetTag === 'button' || targetTag === 'input' || targetTag === 'textarea' || targetTag === 'select' || targetTag === 'a';
