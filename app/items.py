@@ -23,7 +23,9 @@ ITEM_PP_POTION = "pp_potion"
 PP_RESTORE_AMOUNT = 10
 PURCHASE_LIMIT = 99
 
-ITEM_ORDER = (ITEM_PP_POTION,)
+ITEM_DOU_ER_DUN = "dou_er_dun_file"
+DOU_ER_DUN_USES = 3
+ITEM_ORDER = (ITEM_PP_POTION, ITEM_DOU_ER_DUN)
 
 ITEM_CATALOG = {
     ITEM_PP_POTION: {
@@ -37,6 +39,12 @@ ITEM_CATALOG = {
         "description": "使用一次，回复场上精灵所有技能各 10 PP（不超过上限）；"
                        "使用药水占用本回合行动，本回合不能使用技能。",
     },
+    ITEM_DOU_ER_DUN: {
+        "id": ITEM_DOU_ER_DUN, "name": "窦尔墩文件", "emoji": "📘",
+        "price": None, "ppRestore": 0, "usage": "stage_04", "purchasable": False,
+        "short": "第四关专用 · 沉默大专军士长两回合",
+        "description": "通关第三关后在LOL哥真胆大失败并完成特殊剧情获得。永久持有，每局最多使用三次；消耗一次行动，立即解除狂暴并沉默大专军士长两回合（含本回合）。",
+    },
 }
 ITEM_IDS = ITEM_ORDER
 ITEM_NAMES = {item_id: ITEM_CATALOG[item_id]["name"] for item_id in ITEM_ORDER}
@@ -44,6 +52,7 @@ ITEM_NAMES = {item_id: ITEM_CATALOG[item_id]["name"] for item_id in ITEM_ORDER}
 
 def _copy_item(definition):
     return {
+        "purchasable": definition.get("purchasable", True),
         "id": definition["id"],
         "name": definition["name"],
         "emoji": definition["emoji"],
@@ -200,6 +209,8 @@ def register_item_routes(router, storage):
         definition = ITEM_CATALOG.get(item_id)
         if definition is None:
             raise ApiError(400, "INVALID_ITEM", "道具不存在")
+        if not definition.get("purchasable", True):
+            raise ApiError(403, "ITEM_NOT_FOR_SALE", "该道具只能通过特殊剧情获得")
         quantity = body.get("quantity", 1)
         if (isinstance(quantity, bool) or not isinstance(quantity, int)
                 or quantity < 1 or quantity > PURCHASE_LIMIT):
