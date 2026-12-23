@@ -108,6 +108,11 @@ class AdminStore:
                     if equipped not in normalized.get("unlockedTitles", []):
                         raise DataFileError("用户 {} 装配了尚未获得的称号 {}".format(username, equipped))
                 normalized["equippedTitle"] = equipped
+            if "douErDunStoryIndex" in item:
+                index = item["douErDunStoryIndex"]
+                if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+                    raise DataFileError("特殊剧情进度不合法")
+                normalized["douErDunStoryIndex"] = index
             if "items" in item:
                 raw_items = item.get("items")
                 if not isinstance(raw_items, dict):
