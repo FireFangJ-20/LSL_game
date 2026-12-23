@@ -336,7 +336,7 @@
   }
   function points(s) {
     if (s.practice || s.outcome!=='won') return 0;
-    const base=s.stage*10000;
+    const base=s.stage*5000;
     const remaining=Math.floor(100*(s.tiredMax-s.tired)/s.tiredMax);
     return base+remaining*(base/100);
   }

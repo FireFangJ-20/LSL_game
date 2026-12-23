@@ -67,7 +67,9 @@
             "bu_shui_la"
           ]
         }
-      ]
+      ],
+      "items": {},
+      "liushuiDefeatedBosses": []
     },
     {
       "username": "test02",
@@ -136,7 +138,9 @@
             "bu_shui_la"
           ]
         }
-      ]
+      ],
+      "items": {},
+      "liushuiDefeatedBosses": []
     },
     {
       "username": "test03",
@@ -205,7 +209,9 @@
             "bu_shui_la"
           ]
         }
-      ]
+      ],
+      "items": {},
+      "liushuiDefeatedBosses": []
     }
   ]
 }

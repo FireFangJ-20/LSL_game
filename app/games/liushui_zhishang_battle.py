@@ -283,6 +283,9 @@ class LiuShuiZhiShangBattle:
         self.player_status_block_until = None
         self.player_damage_half_from = None
         self.player_damage_half_until = None
+        # BOSS 侧强化封锁（玩家技能【喷二四救世光】）
+        self.boss_buff_block_from = None
+        self.boss_buff_block_until = None
 
     # ============================================================
     # 查询
@@ -305,6 +308,8 @@ class LiuShuiZhiShangBattle:
         self.boss = self.boss_defs[index]
         self.boss_state = self.boss_states[index]
         self._load_boss_skills()
+        self.boss_buff_block_from = None
+        self.boss_buff_block_until = None
 
     def _skill_effect(self, skill_id):
         definition = self.boss_skills.get(skill_id) or {}
@@ -378,6 +383,12 @@ class LiuShuiZhiShangBattle:
             self.round if round_no is None else round_no,
         )
 
+    def _boss_buff_block_turns(self, round_no=None):
+        return self._round_range_left(
+            self.boss_buff_block_from, self.boss_buff_block_until,
+            self.round if round_no is None else round_no,
+        )
+
     def _boss_has_stage_floor_zero(self):
         passive = self.boss.get("passive")
         return (
@@ -386,8 +397,11 @@ class LiuShuiZhiShangBattle:
         )
 
     def _change_boss_stage(self, key, delta):
-        """修改 BOSS 能力等级；被动「属性等级无法被减少到0以下」会阻止降到负数。"""
+        """修改 BOSS 能力等级；被动「属性等级无法被减少到0以下」会阻止降到负数，
+        玩家【喷二四救世光】生效期间则阻止 BOSS 提升能力等级。"""
         if key not in self.boss_state["stages"]:
+            return 0
+        if delta > 0 and self._boss_buff_block_turns() > 0:
             return 0
         old = self.boss_state["stages"][key]
         new = _clamp_stage(old, delta)
@@ -470,6 +484,9 @@ class LiuShuiZhiShangBattle:
             "playerEffects": {
                 "statusBlockTurns": self._player_status_block_turns(),
                 "damageHalfTurns": self._player_damage_half_turns(),
+            },
+            "bossEffects": {
+                "buffBlockTurns": self._boss_buff_block_turns(),
             },
             "activePetId": active_pet["id"],
             "bossIndex": self.boss_index,
@@ -611,14 +628,15 @@ class LiuShuiZhiShangBattle:
             self.boss_state["stats"]["spe"], self.boss_state["stages"].get("spe", 0)
         )
         boss_priority = self._boss_skill_priority(boss_skill)
+        player_priority = int(SKILL_BY_ID.get(skill_id, {}).get("priority", 0) or 0)
         # 持盾时先结算玩家技能，避免军士长夺取速度后在破盾前已经行动。
         shielded = self.boss_state.get("disguised", False)
         if shielded or boss_skill is None:
             player_first = True
-        elif boss_priority > 0:
-            player_first = False
-        elif boss_priority < 0:
+        elif player_priority > boss_priority:
             player_first = True
+        elif boss_priority > player_priority:
+            player_first = False
         else:
             player_first = player_speed >= boss_speed
         if player_first:
@@ -997,9 +1015,7 @@ class LiuShuiZhiShangBattle:
         if buff:
             for key, delta in buff.items():
                 if key in self.boss_state["stages"]:
-                    self.boss_state["stages"][key] = _clamp_stage(
-                        self.boss_state["stages"][key], delta
-                    )
+                    self._change_boss_stage(key, delta)
             self._log(
                 "system",
                 "{} 被击败后，{} 登场，防御与特防等级 +{}".format(
@@ -1147,6 +1163,52 @@ class LiuShuiZhiShangBattle:
                 pet["name"], definition["name"]
             ), "status")
             return
+        if skill_id == "jin_yan":
+            self.boss_state["stages"] = {key: 0 for key in STAT_KEYS}
+            self._log("player", "{} 使用【{}】，消除了 {} 的所有强化等级".format(
+                pet["name"], definition["name"], self.boss_state["name"]
+            ), "status")
+            return
+        if skill_id == "bai_si_xian_jing":
+            for key in STAT_KEYS:
+                pet["stages"][key] = _clamp_stage(pet["stages"][key], 1)
+            self._log("player", "{} 使用【{}】，自身攻击、特攻、防御、特防、速度等级 +1".format(
+                pet["name"], definition["name"]
+            ), "status")
+            return
+        if skill_id == "jue_ming_shuang_si":
+            if self.rng.random() < 0.01:
+                self.boss_state["hp"] = 0
+                self._log("player", "{} 使用【{}】，触发 1% 概率秒杀，{} 倒下了！".format(
+                    pet["name"], definition["name"], self.boss_state["name"]
+                ), "attack")
+            else:
+                self._log("player", "{} 使用【{}】，但没有触发 1% 概率秒杀".format(
+                    pet["name"], definition["name"]
+                ), "status")
+            return
+        if skill_id == "duan_le_lian_xi":
+            missing = max(0, pet["maxHp"] - pet["hp"])
+            healed = self._heal_player(pet, missing // 3, definition["name"])
+            if healed <= 0:
+                self._log("player", "{} 使用【{}】，但已损失体力不足，没有回复体力".format(
+                    pet["name"], definition["name"]
+                ), "status")
+            return
+        if skill_id == "ma_le_ba_zi":
+            changed = False
+            for key in STAT_KEYS:
+                if self._change_boss_stage(key, -1) < 0:
+                    changed = True
+            if changed:
+                self._log("player", "{} 使用【{}】，降低了 {} 的攻击、特攻、防御、特防、速度等级".format(
+                    pet["name"], definition["name"], self.boss_state["name"]
+                ), "status")
+            else:
+                self._log("player", "{} 使用【{}】，但 {} 的属性等级无法被减少到 0 以下".format(
+                    pet["name"], definition["name"], self.boss_state["name"]
+                ), "status")
+            return
         if definition["type"] in ("physical", "special"):
             is_physical = definition["type"] == "physical"
             if is_physical:
@@ -1212,8 +1274,32 @@ class LiuShuiZhiShangBattle:
                     "attack",
                 )
 
+            # 【周厂长是谁】：对对方造成伤害的 1/4 反弹给自己
+            if skill_id == "zhou_chang_zhang_shi_shui" and damage > 0:
+                recoil = damage // 4
+                if recoil > 0:
+                    pet["hp"] = max(0, pet["hp"] - recoil)
+                    self._log(
+                        "player",
+                        "{} 的【{}】反伤 {} 点体力（剩余 {}/{}）".format(
+                            pet["name"], definition["name"], recoil, pet["hp"], pet["maxHp"]
+                        ),
+                        "effect",
+                    )
+
             if self.boss_state["hp"] <= 0:
                 return
+
+            if skill_id == "pen_er_si_jiu_shi_guang":
+                self.boss_buff_block_from = self.round
+                self.boss_buff_block_until = self.round + 2
+                self._log(
+                    "player",
+                    "{} 使用【{}】，{} 在接下来 3 回合内无法进一步提升能力等级".format(
+                        pet["name"], definition["name"], self.boss_state["name"]
+                    ),
+                    "effect",
+                )
 
             # 造成伤害后的回复/附加效果
             if skill_id == "mo_hei":
@@ -1241,7 +1327,7 @@ class LiuShuiZhiShangBattle:
 
     def _heal_player(self, pet, amount, label):
         if amount <= 0 or pet["hp"] <= 0:
-            return
+            return 0
         before = pet["hp"]
         pet["hp"] = min(pet["maxHp"], pet["hp"] + amount)
         healed = pet["hp"] - before
@@ -1249,10 +1335,11 @@ class LiuShuiZhiShangBattle:
             self._log("player", "{} 的【{}】回复了 {} 点体力（当前 {}/{}）".format(
                 pet["name"], label, healed, pet["hp"], pet["maxHp"]
             ), "heal")
+        return healed
 
     def _heal_boss(self, amount, label):
         if amount <= 0 or self.boss_state["hp"] <= 0:
-            return
+            return 0
         before = self.boss_state["hp"]
         self.boss_state["hp"] = min(self.boss_state["maxHp"], before + amount)
         healed = self.boss_state["hp"] - before
@@ -1261,6 +1348,7 @@ class LiuShuiZhiShangBattle:
                 self.boss_state["name"], label, healed,
                 self.boss_state["hp"], self.boss_state["maxHp"]
             ), "heal")
+        return healed
 
     def _random_pick(self, items):
         """用注入的随机源从列表中选择一项（兼容只有 random() 的测试随机源）。"""
@@ -1343,16 +1431,12 @@ class LiuShuiZhiShangBattle:
             return
         if player_skill_id == "bu_shui_la":
             for key in ("def", "spd"):
-                self.boss_state["stages"][key] = _clamp_stage(
-                    self.boss_state["stages"][key], 1
-                )
+                self._change_boss_stage(key, 1)
             self._log("boss", "{} 的防御与特防等级提升".format(self.boss_state["name"]), "status")
             return
         if player_skill_id == "ji_ta_tan_chang":
             for key in ("def", "spd", "spe"):
-                self.boss_state["stages"][key] = _clamp_stage(
-                    self.boss_state["stages"][key], 2
-                )
+                self._change_boss_stage(key, 2)
             self._log("boss", "{} 的防御、特防、速度等级 +2".format(
                 self.boss_state["name"]
             ), "status")
@@ -1377,6 +1461,49 @@ class LiuShuiZhiShangBattle:
             effects["physicalHalfTurns"] = max(effects.get("physicalHalfTurns", 0), 5)
             self._log("boss", "{} 5 回合内受到的物理攻击伤害减半".format(
                 self.boss_state["name"]
+            ), "status")
+            return
+        if player_skill_id == "jin_yan":
+            pet["stages"] = {key: 0 for key in STAT_KEYS}
+            self._log("boss", "{} 使用【{}】，消除了 {} 的所有强化等级".format(
+                self.boss_state["name"], mimic_name, pet["name"]
+            ), "status")
+            return
+        if player_skill_id == "bai_si_xian_jing":
+            deltas = [self._change_boss_stage(key, 1) for key in STAT_KEYS]
+            if any(deltas):
+                self._log("boss", "{} 使用【{}】，自身全能力等级 +1".format(
+                    self.boss_state["name"], mimic_name
+                ), "status")
+            else:
+                self._log("boss", "{} 使用【{}】，但无法进一步提升能力等级".format(
+                    self.boss_state["name"], mimic_name
+                ), "status")
+            return
+        if player_skill_id == "jue_ming_shuang_si":
+            if self.rng.random() < 0.01:
+                pet["hp"] = 0
+                self._log("boss", "{} 使用【{}】，触发 1% 概率秒杀，{} 倒下了！".format(
+                    self.boss_state["name"], mimic_name, pet["name"]
+                ), "attack")
+            else:
+                self._log("boss", "{} 使用【{}】，但没有触发 1% 概率秒杀".format(
+                    self.boss_state["name"], mimic_name
+                ), "status")
+            return
+        if player_skill_id == "duan_le_lian_xi":
+            missing = max(0, self.boss_state["maxHp"] - self.boss_state["hp"])
+            healed = self._heal_boss(missing // 3, mimic_name)
+            if healed <= 0:
+                self._log("boss", "{} 使用【{}】，但已损失体力不足，没有回复体力".format(
+                    self.boss_state["name"], mimic_name
+                ), "status")
+            return
+        if player_skill_id == "ma_le_ba_zi":
+            for key in STAT_KEYS:
+                pet["stages"][key] = _clamp_stage(pet["stages"][key], -1)
+            self._log("boss", "{} 使用【{}】，降低了 {} 的全能力等级".format(
+                self.boss_state["name"], mimic_name, pet["name"]
             ), "status")
             return
         if definition["type"] in ("physical", "special"):
@@ -1408,6 +1535,14 @@ class LiuShuiZhiShangBattle:
                 self._log("boss", "{} 进入逆风尿状态，3 回合内每回合额外减少 {} 点体力".format(
                     pet["name"], DOT_DAMAGE
                 ), "effect")
+            elif player_skill_id == "zhou_chang_zhang_shi_shui" and damage > 0:
+                recoil = damage // 4
+                if recoil > 0 and self.boss_state["hp"] > 0:
+                    self.boss_state["hp"] = max(1, self.boss_state["hp"] - recoil)
+                    self._log("boss", "{} 的【{}】反伤 {} 点体力（剩余 {}/{}）".format(
+                        self.boss_state["name"], mimic_name, recoil,
+                        self.boss_state["hp"], self.boss_state["maxHp"]
+                    ), "effect")
             return
         self._log("boss", "{} 使用【{}】，但没有产生效果".format(
             self.boss_state["name"], mimic_name
@@ -1453,7 +1588,7 @@ class LiuShuiZhiShangBattle:
         labels = {"atk": "攻击", "spa": "特攻", "def": "防御", "spd": "特防", "spe": "速度"}
         for key, value in pet["stages"].items():
             if value > 0:
-                boss["stages"][key] = _clamp_stage(boss["stages"][key], value)
+                self._change_boss_stage(key, value)
                 pet["stages"][key] = 0
                 stolen.append(labels[key] + "+" + str(value))
         src, dst = pet["effects"], boss["effects"]
@@ -1485,11 +1620,15 @@ class LiuShuiZhiShangBattle:
             ), "status")
             return
         if skill_id == BOSS_SKILL_KE_KE_NO_SILK:
-            for key in STAT_KEYS:
-                boss["stages"][key] = _clamp_stage(boss["stages"].get(key, 0), 1)
-            self._log("boss", "{} 使用【{}】，自身攻击、特攻、防御、特防、速度等级 +1".format(
-                self.boss_state["name"], definition.get("name", "无丝足之乱耳")
-            ), "status")
+            deltas = [self._change_boss_stage(key, 1) for key in STAT_KEYS]
+            if any(deltas):
+                self._log("boss", "{} 使用【{}】，自身攻击、特攻、防御、特防、速度等级 +1".format(
+                    self.boss_state["name"], definition.get("name", "无丝足之乱耳")
+                ), "status")
+            else:
+                self._log("boss", "{} 使用【{}】，但因【喷二四救世光】的效果无法提升能力等级".format(
+                    self.boss_state["name"], definition.get("name", "无丝足之乱耳")
+                ), "status")
             return
         if skill_id == BOSS_SKILL_KE_KE_PLUCK:
             turns = self._skill_effect(skill_id).get("turns", 5)
@@ -1589,9 +1728,7 @@ class LiuShuiZhiShangBattle:
                     continue
                 if isinstance(delta, bool) or not isinstance(delta, (int, float)):
                     continue
-                self.boss_state["stages"][key] = _clamp_stage(
-                    self.boss_state["stages"][key], int(delta)
-                )
+                self._change_boss_stage(key, int(delta))
             self._set_skill_cooldown(skill_id, 3)
             self._log("boss", "{} 使用【{}】，自身防御、特防等级 +1".format(
                 self.boss_state["name"], definition.get("name", "项目部栖息")

@@ -200,14 +200,14 @@ test('20 秒练习独立结算，不触发第一关的挑战和解锁',()=>{
   assert.deepEqual([s.outcome,s.index,s.rushStart],['practice',10,null]);
 });
 
-test('第一关只奖励通关，满分 2 万，撞红一次扣 2400，板砖扣 3600',()=>{
+test('第一关只奖励通关，满分 1 万，撞红一次扣 1200，板砖扣 1800',()=>{
   const {points}=LSL.runnerLevel;
   const s=create();
   assert.equal(points(s),0);
   play(s,[...opening,...challenge,...ending],30000);
-  assert.equal(points(s),20000);
-  assert.equal(points({...s,tired:24}),17600);
-  assert.equal(points({...s,tired:36}),16400);
+  assert.equal(points(s),10000);
+  assert.equal(points({...s,tired:24}),8800);
+  assert.equal(points({...s,tired:36}),8200);
   assert.equal(points({...s,practice:true}),0);
   assert.equal(points({...s,outcome:'lost'}),0);
 });
@@ -233,9 +233,9 @@ test('第二关从食堂聊到联机，100 后连续 20 面墙都能按一秒节
     play(s,keys.map(k=>[t+(['up','down'].includes(k)?550:300),k]),t+1000);
     assert.ok(s.result.good);
   }
-  assert.deepEqual([s.outcome,s.time,s.like,s.tired,LSL.runnerLevel.points(s)],['won',52500,200,0,40000]);
-  assert.equal(LSL.runnerLevel.points({...s,tired:24}),35200);
-  assert.equal(LSL.runnerLevel.points({...s,tired:98}),20400);
+  assert.deepEqual([s.outcome,s.time,s.like,s.tired,LSL.runnerLevel.points(s)],['won',52500,200,0,20000]);
+  assert.equal(LSL.runnerLevel.points({...s,tired:24}),17600);
+  assert.equal(LSL.runnerLevel.points({...s,tired:98}),10200);
 });
 
 test('第二关深色丝袜墙封整道，无论跑跳滑都在穿线瞬间失败，没回话也没奖励',()=>{
