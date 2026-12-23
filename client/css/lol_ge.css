@@ -159,3 +159,18 @@
   @keyframes shoutPop{0%{opacity:0;transform:scale(.3) rotate(-10deg);}14%{opacity:1;transform:scale(1.12) rotate(3deg);}24%{transform:scale(1) rotate(-2deg);}78%{opacity:1;transform:scale(1) rotate(-2deg) translateY(0);}100%{opacity:0;transform:scale(.94) rotate(-2deg) translateY(-14px);}}
   @keyframes failPop{0%{opacity:0;transform:scale(.25) rotate(-14deg);}55%{opacity:1;transform:scale(1.12) rotate(3deg);}75%{transform:scale(.98) rotate(-2.5deg);}100%{opacity:1;transform:scale(1) rotate(-2deg);}}
   @keyframes popFloat{0%{opacity:0;transform:translate(-50%,18px) scale(.6);}18%{opacity:1;transform:translate(-50%,0) scale(1.08);}30%{transform:translate(-50%,-4px) scale(1);}100%{opacity:0;transform:translate(-50%,-64px) scale(.95);}}
+
+/* 特殊剧情：每页保留原文段落，不与战斗界面叠加操作。 */
+.lol-special-story {
+  box-sizing: border-box; width: min(90vw, 680px); max-height: 85vh;
+  padding: clamp(20px, 4vw, 42px); border: 1px solid #6e8ee7;
+  border-radius: 20px; background: #171d36; color: #f4f7ff;
+  text-align: left; box-shadow: 0 16px 64px #0009;
+}
+.lol-special-story::backdrop { background: #05091ded; }
+.lol-special-story h2 { margin: 0 0 24px; color: #9ab8ff; font-size: 1.2rem; }
+.lol-special-story .story-line { min-height: 7em; white-space: pre-wrap; line-height: 1.8; font-size: clamp(16px, 2.5vw, 22px); }
+.lol-special-story .story-progress { color: #bac8ea; margin: 16px 0; font-size: 14px; }
+.lol-special-story .story-error { color: #ffadad; }
+.lol-special-story .story-next { display: block; margin-left: auto; padding: 12px 28px; border: 0; border-radius: 10px; background: #789bfa; color: #111b35; font-weight: bold; cursor: pointer; }
+.lol-special-story .story-next:disabled { opacity: .5; cursor: wait; }
