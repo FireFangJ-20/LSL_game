@@ -27,6 +27,7 @@ from app.pets import (
 from app.storage import AdminStore
 from app.titles import (
     TITLE_CE_JING_CHE_SI_JI,
+    TITLE_CHONG_PO_MENG_JING,
     TITLE_JIONG_GE_HE_NI_WAN,
     TITLE_KE_KE_XI_LI_DE_JIONG,
     TITLE_LIU_SHUI_LA,
@@ -64,6 +65,7 @@ class TitleModelStorageTests(unittest.TestCase):
                 TITLE_LONG_CHANG_DA_SHU,
                 TITLE_CE_JING_CHE_SI_JI,
                 TITLE_UMEU_QUN_ZHU,
+                TITLE_CHONG_PO_MENG_JING,
                 TITLE_KE_KE_XI_LI_DE_JIONG,
                 TITLE_TONG_LING_KUAI_PAO,
             ),
@@ -82,6 +84,9 @@ class TitleModelStorageTests(unittest.TestCase):
         self.assertEqual(by_id[TITLE_CE_JING_CHE_SI_JI]["description"], "通关流水之殇第三关「测井之道」即可获得")
         self.assertEqual(by_id[TITLE_UMEU_QUN_ZHU]["name"], "UMEU群主")
         self.assertEqual(by_id[TITLE_UMEU_QUN_ZHU]["description"], "通关流水之殇第四关「仙贝的试炼」即可获得")
+        self.assertEqual(by_id[TITLE_CHONG_PO_MENG_JING]["name"], "冲破梦境")
+        self.assertEqual(by_id[TITLE_CHONG_PO_MENG_JING]["description"],
+                         "通关流水之殇外传第一关「囧哥的幻境」即可获得")
         self.assertEqual(by_id[TITLE_KE_KE_XI_LI_DE_JIONG]["name"], "可可吸李的囧")
         self.assertEqual(by_id[TITLE_KE_KE_XI_LI_DE_JIONG]["description"], "得到一只可可系的囧哥即可获得")
         self.assertEqual(by_id[TITLE_TONG_LING_KUAI_PAO]["name"], "统领快跑")
@@ -281,7 +286,7 @@ class TitleApiTests(unittest.TestCase):
         status, data = self.request("GET", "/api/titles", token=token)
         self.assertEqual(status, 200, data)
         self.assertEqual(data["obtainedCount"], 0)
-        self.assertEqual(data["total"], 8)
+        self.assertEqual(data["total"], 9)
         self.assertEqual(data["equippedTitle"], "")
         self.assertIsNone(data["equippedTitleInfo"])
         self.assertEqual(data["unlockedTitles"], [])
@@ -293,6 +298,7 @@ class TitleApiTests(unittest.TestCase):
             TITLE_LONG_CHANG_DA_SHU,
             TITLE_CE_JING_CHE_SI_JI,
             TITLE_UMEU_QUN_ZHU,
+            TITLE_CHONG_PO_MENG_JING,
             TITLE_KE_KE_XI_LI_DE_JIONG,
             TITLE_TONG_LING_KUAI_PAO,
         })

@@ -33,6 +33,7 @@ import threading
 import traceback
 
 from ..errors import ApiError
+from ..items import ITEM_CATALOG, restore_active_pet_pp
 from ..pets import (
     COUNTER_MULTIPLIER,
     PET_LEVEL_HP,
@@ -118,7 +119,7 @@ def _base_stats(skills, max_hp=BASE_HP):
 
 class MarketEngine:
     def __init__(self, award_points=None, rng=None, skills_for=None, record_result=None, pets_for=None,
-                 title_for=None, reward_guard=None):
+                 title_for=None, reward_guard=None, consume_item=None):
         self._award_points = award_points
         self._reward_guard = reward_guard
         self._rng = rng or random.SystemRandom()
@@ -130,6 +131,8 @@ class MarketEngine:
         self._record_result = record_result
         # title_for(username) -> 玩家当前装配称号公开信息（无称号返回 None）
         self._title_for = title_for
+        # consume_item(username, item_id) 原子扣除玩家道具库存（数量不足时抛出 ApiError）
+        self._consume_item = consume_item
         self._lock = threading.RLock()
         self._players = []   # [{"username", "ready", "lastSeen"}]
         self._match = None   # 当前对局（battle / finished）或 None
@@ -230,6 +233,53 @@ class MarketEngine:
             if state["pp"].get(skill, 0) <= 0:
                 raise ApiError(409, "NO_PP", "【{}】的使用次数已用完".format(SKILL_NAMES[skill]))
             self._apply_skill(match, username, skill, now, auto=False)
+            return self._snapshot(username, now)
+
+    def use_item(self, username, item_id, now):
+        """使用道具：回复场上囧哥所有技能 PP，消耗本回合行动（随后轮到对手）。"""
+        with self._lock:
+            self._housekeeping(now)
+            player = self._find_player(username)
+            if player is None:
+                raise ApiError(409, "NOT_IN_MARKET", "你已不在农贸市场")
+            player["lastSeen"] = now
+            match = self._match
+            if match is None or match["phase"] != "battle":
+                raise ApiError(409, "NO_BATTLE", "当前没有进行中的对局")
+            awaiting = match.get("awaitingSwitch") or []
+            if username in awaiting:
+                raise ApiError(409, "SWITCH_REQUIRED", "当前囧哥已经倒下，请先选择下一只囧哥登场")
+            if awaiting:
+                raise ApiError(409, "SWITCH_REQUIRED", "等待对手选择下一只囧哥登场")
+            if match["turn"] != username:
+                raise ApiError(409, "NOT_YOUR_TURN", "还没轮到你出手（超时会自动随机使用技能）")
+            if not isinstance(item_id, str) or item_id not in ITEM_CATALOG:
+                raise ApiError(400, "INVALID_ITEM", "道具不存在")
+            definition = ITEM_CATALOG[item_id]
+            state = match["stats"][username]
+            equipped = match.get("skills", {}).get(username) or list(DEFAULT_SKILLS)
+            new_pp, restored = restore_active_pet_pp(
+                state["pp"], equipped, definition["ppRestore"]
+            )
+            if restored <= 0:
+                raise ApiError(409, "PP_FULL", "场上囧哥所有技能的 PP 已经满了")
+            if self._consume_item is not None:
+                self._consume_item(username, item_id)
+            state["pp"] = new_pp
+            log_start = len(match["log"])
+            pet_name = state.get("petName") or "囧哥"
+            self._log(
+                match,
+                "🧪 {} 对【{}】使用了【{}】，所有技能回复了 {} 点 PP（消耗本回合行动）".format(
+                    username, pet_name, definition["name"], restored
+                ),
+                "item",
+            )
+            self._advance_turn(match, username, now)
+            self._record_animation(
+                match, username, "item", item_id, definition["name"], log_start,
+                {"itemId": item_id, "restoredPp": restored},
+            )
             return self._snapshot(username, now)
 
     def switch_pet(self, username, pet_id, now):

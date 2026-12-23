@@ -16,7 +16,8 @@
     leshan_ge: 'boss-leshan-ge',
     zeng_yong: 'boss-zeng-yong',
     zhou_chang_zhang: 'boss-zhou-chang-zhang',
-    lao_shi_fu_wo_ai_wo_jia: 'boss-wo-ai-wo-jia'
+    lao_shi_fu_wo_ai_wo_jia: 'boss-wo-ai-wo-jia',
+    ke_ke_ying_zi: 'boss-ke-ke-ying-zi'
   };
   var STAT_LABELS = {
     atk: '攻击', def: '防御', spa: '特攻', spd: '特防', spe: '速度'
@@ -245,6 +246,8 @@
             showBanner(bannerEl, actorLabel + (frame.afterFaint ? ' 选择新囧哥登场' : ' 切换了囧哥'), cls, 2200 / speed);
           } else if (action === 'skip') {
             showBanner(bannerEl, actorLabel + (frame.reason ? ' 因' + frame.reason + '无法行动' : ' 跳过行动'), 'system', 1400 / speed);
+          } else if (action === 'item') {
+            showBanner(bannerEl, actorLabel + ' 使用了【' + skillName + '】（消耗本回合行动）', cls, 2600 / speed);
           } else if (action === 'mimic') {
             var mimicOf = frame.mimickedSkillName ? ('【' + frame.mimickedSkillName + '】') : '';
             showBanner(bannerEl, actorLabel + ' 使用【' + skillName + '】模仿了' + mimicOf + '！', 'mimic', 3600 / speed);
@@ -265,6 +268,10 @@
         } else if (action === 'skip') {
           await w(900);
           tailWait = 600;
+        } else if (action === 'item') {
+          addFxClass(actorSprite, 'anim-heal', 1800 / speed);
+          await w(1100);
+          tailWait = 1500;
         } else if (action === 'mimic') {
           addFxClass(actorSprite, 'anim-mimic', 3600 / speed);
           await w(1600);
@@ -298,7 +305,10 @@
 
       // 4) 前后状态差异动画（受击 / 回血 / 能力变化 / 换宠 / 倒下）
       var after = options.capture ? options.capture() : null;
-      if (!isSystem && targetSprite && action !== 'switch' && action !== 'skip') {
+      if (action === 'item' && actorFigure && Number(frame.restoredPp) > 0) {
+        floatText(root, layer, actorFigure, '+' + Number(frame.restoredPp) + ' PP', 'buff');
+      }
+      if (!isSystem && targetSprite && action !== 'switch' && action !== 'skip' && action !== 'item') {
         ringAt(root, layer, targetFigure);
       }
       if (before && after) {
@@ -472,12 +482,13 @@
     };
   })();
 
-  // 道具接口预留：战斗界面「道具」面板可接入这里的统一接口
+  // 道具库存读取入口：实际购买与库存状态由核心模块 LSL.items 管理
   var itemApi = {
-    enabled: false,
-    list: function () { return []; },
-    use: function () {
-      return Promise.resolve({ ok: false, code: 'ITEMS_NOT_AVAILABLE', message: '道具系统暂未开放' });
+    list: function () {
+      return (LSL.items && LSL.items.getItems) ? LSL.items.getItems() : [];
+    },
+    count: function (itemId) {
+      return (LSL.items && LSL.items.getCount) ? LSL.items.getCount(itemId) : 0;
     }
   };
 

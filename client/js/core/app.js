@@ -38,6 +38,10 @@
         if (k === 'escape') LSL.titles.close();
         return;
       }
+      if (LSL.items && LSL.items.isOpen()) {
+        if (k === 'escape') LSL.items.close();
+        return;
+      }
       if (LSL.leaderboard && LSL.leaderboard.isOpen()) {
         if (k === 'escape') LSL.leaderboard.close();
       }
@@ -53,6 +57,7 @@
     LSL.users.init();
     LSL.pets.init();
     LSL.titles.init();
+    LSL.items.init();
     LSL.auth.init();
     LSL.presence.init();
     LSL.lobby.init();

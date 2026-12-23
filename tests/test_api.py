@@ -79,6 +79,7 @@ class CoreAndAuthApiTests(ApiTestBase):
             self.assertEqual(len(resp.read()), 16)
         for path in (
             "/css/battle_ui.css", "/js/core/battle_ui.js", "/img/hero/hero-fire.png",
+            "/css/items.css", "/js/core/items.js",
             "/css/chat_runner.css", "/js/games/chat_runner_scene.js",
             "/js/games/chat_runner_walls.js", "/js/games/chat_runner_level.js",
             "/js/games/chat_runner.js", "/js/games/chat_runner_skills.js",

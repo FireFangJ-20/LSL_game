@@ -12,9 +12,10 @@ ADMIN_FILE = os.path.abspath(os.environ.get("ADMIN_FILE") or os.path.join(BASE_D
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "888"))
 
-# 版本校验：每个版本使用不同的 16 位字符串
-VERSION = "LSL_V0.3.5"
-VERSION_CODE = "V0355VMV5QWNCSLQ"
+# 版本校验：每个版本使用不同的 16 位字符串；VERSION_NAME 为重大版本名称
+VERSION = "LSL_V0.4.0"
+VERSION_NAME = "童灵快跑"
+VERSION_CODE = "V040TLKP8A2M7QX3"
 
 CLIENT_FILE_NAME = "{}.html".format(VERSION)
 CLIENT_FILE = os.path.join(CLIENT_DIR, CLIENT_FILE_NAME)

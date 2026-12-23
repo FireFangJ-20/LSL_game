@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""流水啦！LSL_V0.3.5 服务端启动入口。
+"""流水啦！LSL_V0.4.0「童灵快跑」服务端启动入口。
 
 真正的代码在 app/ 包中：
   app/application.py   组装存储、会话、路由与子游戏
@@ -9,6 +9,7 @@
   app/auth_routes.py   用户系统接口
   app/pets.py          囧哥系统（隆昌厂房/统领C16）
   app/titles.py        称号系统（获得/未获得/装配）
+  app/items.py         道具系统（仓库/商店/战斗道具）
   app/presence_routes.py 所有用户与在线状态/心跳接口
   app/games/           各子游戏模块（LOL哥真胆大、八圣农贸市场大战、流水之殇、灵跑）
 

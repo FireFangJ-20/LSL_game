@@ -20,7 +20,10 @@
 .lszs-stages-title b{font-size:19px;font-weight:900;color:#f2eeff;letter-spacing:.6px;}
 .lszs-stages-title span{font-size:12.5px;font-weight:700;color:#9aa7d6;}
 .lszs-total-chip{flex:none;padding:6px 14px;border-radius:999px;background:rgba(185,168,255,.13);border:1px solid rgba(185,168,255,.36);font-size:13px;font-weight:900;color:#d9d1ff;white-space:nowrap;}
-.lszs-stage-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:10px 14px;}
+.lszs-stage-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));gap:8px 14px;}
+.lszs-stage-card.extra{grid-column:1 / -1;border-color:rgba(255,168,210,.42);background:linear-gradient(155deg,rgba(64,28,72,.94),rgba(18,12,40,.96));}
+.lszs-stage-card.extra .lszs-stage-index{width:auto;padding:0 10px;font-size:12px;letter-spacing:.4px;color:#3a0a28;background:linear-gradient(135deg,#ffd0e6,#ff8ec5 58%,#c45cff);box-shadow:0 5px 12px rgba(190,80,150,.34);}
+.lszs-stage-card.extra::before{background:radial-gradient(circle,rgba(255,150,210,.2),transparent 68%);}
 .lszs-empty{grid-column:1 / -1;display:flex;align-items:center;justify-content:center;padding:40px 20px;border-radius:22px;border:1px dashed rgba(160,190,255,.25);background:rgba(255,255,255,.03);color:#a9b8de;font-size:15px;font-weight:700;}
 .lszs-stage-card{position:relative;min-height:0;display:flex;align-items:center;gap:11px;text-align:left;padding:10px 13px;border-radius:18px;border:1px solid rgba(170,160,255,.26);background:linear-gradient(155deg,rgba(36,28,76,.92),rgba(13,12,36,.96));color:#f4f1ff;cursor:pointer;font-family:var(--font);box-shadow:0 10px 26px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.07);transition:transform .16s,border-color .16s,box-shadow .16s,background .16s;overflow:hidden;}
 .lszs-stage-card::before{content:'';position:absolute;right:-40px;top:-60px;width:170px;height:170px;border-radius:50%;background:radial-gradient(circle,rgba(167,150,255,.2),transparent 68%);pointer-events:none;}

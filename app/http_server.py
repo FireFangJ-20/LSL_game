@@ -42,7 +42,7 @@ class GameHTTPServer(ThreadingHTTPServer):
 
 
 class GameRequestHandler(BaseHTTPRequestHandler):
-    server_version = "LiuShuiLa/0.2.5"
+    server_version = "LiuShuiLa/0.4.0"
     protocol_version = "HTTP/1.1"
 
     # ============================================================

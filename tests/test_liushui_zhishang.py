@@ -16,6 +16,8 @@ from app import create_application, config
 from app.errors import ApiError, DataFileError
 from app.games.liushui_zhishang import (
     BOSS_STAT_KEYS,
+    STAGE_CLEAR_POINTS,
+    STAGE_TITLE_REWARDS,
     STAGES,
     LiuShuiZhiShangGame,
     background_lines,
@@ -29,6 +31,10 @@ from app.games.liushui_zhishang_battle import (
     BATTLE_STATUS_RESERVED,
     BOSS_SKILL_ATTACK,
     BOSS_SKILL_CE_JING_CHE_CHU_JI_SHU,
+    BOSS_SKILL_KE_KE_NO_SILK,
+    BOSS_SKILL_KE_KE_ONLY_LOOK,
+    BOSS_SKILL_KE_KE_PLUCK,
+    BOSS_SKILL_KE_KE_PRIVACY,
     BOSS_SKILL_CHANG_ZHANG_XI_SHUI,
     BOSS_SKILL_CHANG_GUI_WEI_YAN,
     BOSS_SKILL_DUN_RU_JING_GUAN_LOU,
@@ -52,6 +58,7 @@ from app.pets import default_pets, make_pet
 from app.storage import AdminStore
 from app.titles import (
     TITLE_CE_JING_CHE_SI_JI,
+    TITLE_CHONG_PO_MENG_JING,
     TITLE_LONG_CHANG_DA_SHU,
     TITLE_UMEU_QUN_ZHU,
     TITLE_ZOU_CHU_CHU_ZU_WU,
@@ -66,6 +73,7 @@ EXPECTED_STAGE_NAMES = [
     "科大双雄",
     "冷战之剑",
     "哈工谜团",
+    "囧哥的幻境",
 ]
 
 
@@ -91,8 +99,8 @@ class SeqRng:
 class LiuShuiZhiShangStageDataTests(unittest.TestCase):
     def test_stages_are_ordered_and_named_as_required(self):
         self.assertEqual([stage["name"] for stage in STAGES], EXPECTED_STAGE_NAMES)
-        self.assertEqual([stage["order"] for stage in STAGES], list(range(1, 9)))
-        self.assertEqual(len({stage["id"] for stage in STAGES}), 8)
+        self.assertEqual([stage["order"] for stage in STAGES], list(range(1, 10)))
+        self.assertEqual(len({stage["id"] for stage in STAGES}), 9)
         for stage in STAGES:
             self.assertTrue(stage["id"])
             self.assertTrue(stage["subtitle"])
@@ -273,6 +281,102 @@ class LiuShuiZhiShangStageDataTests(unittest.TestCase):
         other = build_battle_reservation(STAGES[7])
         self.assertEqual(other["bossCount"], 0)
         self.assertEqual(other["bossNames"], [])
+
+    def test_extra_stage_script_boss_and_rewards(self):
+        stage = STAGES[-1]
+        self.assertEqual(stage["id"], "stage_extra_01")
+        self.assertEqual(stage["order"], 9)
+        self.assertEqual(stage["name"], "囧哥的幻境")
+        self.assertEqual(stage["extraLabel"], "外传一")
+        self.assertTrue(stage["extra"])
+        self.assertTrue(stage["implemented"])
+        self.assertEqual(STAGE_TITLE_REWARDS["stage_extra_01"], TITLE_CHONG_PO_MENG_JING)
+        self.assertEqual(STAGE_CLEAR_POINTS["stage_extra_01"], 925655)
+
+        self.assertEqual(
+            background_lines(stage),
+            [
+                "流水线的轰鸣停了。",
+                "囧哥是被自己的手抖醒的——手里还攥着那个塑料袋，袋口打了三个结，结打得比出厂标准还紧。",
+                "车间隔间。灯管在头顶嗡嗡响，像一只不肯死的蚊子。",
+                "他在床沿坐了大概有十分钟，什么也没干。然后他从口袋里摸出手机，屏幕亮起来，刺得他眯了一下眼。",
+                "QQ 的对话框还停在那里。",
+                "头像没变，还是辣个。",
+            ],
+        )
+        dialogues = stage["dialogues"]
+        self.assertGreaterEqual(len(dialogues), 30)
+        self.assertEqual(dialogues[0]["text"], "他的拇指在键盘上敲了四个字。")
+        self.assertEqual(dialogues[1]["speaker"], "囧哥")
+        self.assertEqual(dialogues[1]["text"], "（自言自语）诶对，突然好奇。")
+        self.assertIn("他的拇指停在发送键上", " ".join(
+            line["text"] for line in public_battle_dialogues(stage)["win"]
+        ))
+
+        choices = public_stage_choices(stage)
+        self.assertEqual(choices["enter"]["label"], "选项一：「你是可可吗？」（进入战斗）")
+        self.assertEqual(choices["enter"]["next"], "battle")
+        self.assertEqual(choices["enter"]["dialogues"][0]["text"],
+                         "影子偏了偏头，像是在认真思考这个问题。")
+        self.assertEqual(choices["enter"]["dialogues"][1]["text"], "我是可可。")
+        self.assertEqual(choices["enter"]["dialogues"][-1]["text"], "我让你看个够。")
+        self.assertEqual(choices["decline"]["label"],
+                         "选项二：「那条消息，我发不出去了。」（不进入战斗）")
+        self.assertEqual(choices["decline"]["next"], "return")
+        self.assertEqual(choices["decline"]["dialogues"][0]["text"],
+                         "影子点点头，像是早就知道。")
+        self.assertEqual(choices["decline"]["dialogues"][-1]["text"],
+                         "不然你半夜爬起来，打什么字呢？")
+        battle_dialogues = public_battle_dialogues(stage)
+        self.assertEqual(len(battle_dialogues["win"]), 9)
+        self.assertEqual(battle_dialogues["win"][0]["text"], "白的地方开始掉色。")
+        self.assertEqual(battle_dialogues["win"][-1]["text"],
+                         "他的拇指停在发送键上，停了很久。")
+        self.assertEqual(len(battle_dialogues["lose"]), 7)
+        self.assertEqual(battle_dialogues["lose"][0]["text"], "囧哥是被自己的流水声吵醒的。")
+        self.assertEqual(battle_dialogues["lose"][-1]["text"],
+                         "像有人在很远的地方，用指甲敲着玻璃。")
+
+        summary = public_stage_summary(stage)
+        self.assertTrue(summary["extra"])
+        self.assertEqual(summary["extraLabel"], "外传一")
+        self.assertEqual(summary["status"], "available")
+        self.assertFalse(summary["battleReserved"])
+        self.assertEqual(summary["bossNames"], ["可可的影子"])
+        self.assertNotIn("dialogues", summary)
+
+        detail = public_stage_detail(stage)
+        self.assertEqual(detail["name"], "囧哥的幻境")
+        self.assertTrue(detail["extra"])
+        self.assertEqual(detail["choices"]["enter"]["next"], "battle")
+        self.assertEqual(detail["choices"]["decline"]["next"], "return")
+
+        bosses = public_bosses(stage)
+        self.assertEqual(len(bosses), 1)
+        boss = bosses[0]
+        self.assertEqual(boss["id"], "ke_ke_ying_zi")
+        self.assertEqual(boss["name"], "可可的影子")
+        self.assertEqual(boss["element"], "coco")
+        self.assertEqual(boss["elementLabel"], "可可系")
+        self.assertEqual(boss["stats"], {
+            "hp": 1000, "atk": 100, "def": 95, "spa": 105, "spd": 90, "spe": 90,
+        })
+        self.assertEqual(boss["passive"]["id"], "stage_floor_zero")
+        self.assertEqual(boss["passive"]["name"], "属性等级无法被减少到0以下")
+        self.assertEqual(
+            [skill["name"] for skill in boss["skills"]],
+            ["你只能看着", "无丝足之乱耳", "一毛不拔", "个人隐私"],
+        )
+        self.assertEqual(
+            [skill["id"] for skill in boss["skills"]],
+            [BOSS_SKILL_KE_KE_ONLY_LOOK, BOSS_SKILL_KE_KE_NO_SILK,
+             BOSS_SKILL_KE_KE_PLUCK, BOSS_SKILL_KE_KE_PRIVACY],
+        )
+        self.assertEqual([skill["type"] for skill in boss["skills"]],
+                         ["status", "status", "status", "special"])
+        self.assertEqual(boss["skills"][3]["power"], 1.6)
+        self.assertEqual(boss["skills"][2]["effect"]["turns"], 5)
+        self.assertEqual(boss["skills"][3]["effect"]["turns"], 3)
 
 
 class BossBattleLogicTests(unittest.TestCase):
@@ -1281,6 +1385,172 @@ class BossBattleLogicTests(unittest.TestCase):
         self.assertGreater(default_six.boss_state["hp"], 0)
         self.assertEqual(sum(pet["hp"] for pet in default_six.pets), 0)
 
+    def test_extra_stage_boss_ai_order_and_skill_effects(self):
+        boss = STAGES[-1]["bosses"][0]
+        skills = ["tu_ran_hao_qi", "bu_shui_la", "po_jie", "yao_yan"]
+        battle = LiuShuiZhiShangBattle(
+            boss, self.make_team(2, level=4, skills=skills),
+            rng=FixedRng(0.99), crit_enabled=False,
+        )
+        initial = battle.snapshot()
+        self.assertEqual(initial["boss"]["passive"]["id"], "stage_floor_zero")
+        self.assertEqual(initial["boss"]["passive"]["name"], "属性等级无法被减少到0以下")
+        self.assertEqual(initial["playerEffects"], {
+            "statusBlockTurns": 0, "damageHalfTurns": 0,
+        })
+
+        # 第一回合：无丝足之乱耳，全能力 +1
+        self.assertEqual(battle.choose_boss_skill(), BOSS_SKILL_KE_KE_NO_SILK)
+        snap = battle.player_use_skill("tu_ran_hao_qi")
+        self.assertEqual(snap["boss"]["lastSkill"], BOSS_SKILL_KE_KE_NO_SILK)
+        self.assertEqual(snap["boss"]["stages"], {
+            "atk": 1, "def": 1, "spa": 1, "spd": 1, "spe": 1,
+        })
+        self.assertEqual(snap["boss"]["hp"], 959)
+        self.assertEqual(snap["playerEffects"], {
+            "statusBlockTurns": 0, "damageHalfTurns": 0,
+        })
+
+        # 第二回合：一毛不拔，属性技能当回合起 5 回合内无效
+        self.assertEqual(battle.choose_boss_skill(), BOSS_SKILL_KE_KE_PLUCK)
+        snap = battle.player_use_skill("bu_shui_la")
+        self.assertEqual(snap["boss"]["lastSkill"], BOSS_SKILL_KE_KE_PLUCK)
+        self.assertEqual(snap["boss"]["stages"]["def"], 1)
+        self.assertEqual(snap["boss"]["stages"]["spd"], 1)
+        self.assertEqual(snap["playerEffects"], {
+            "statusBlockTurns": 5, "damageHalfTurns": 0,
+        })
+        self.assertTrue(all(value == 0 for value in snap["team"][0]["stages"].values()))
+        self.assertTrue(any(
+            "一毛不拔" in item["text"] and "没有产生效果" in item["text"]
+            for item in snap["log"]
+        ))
+
+        # 第三回合：个人隐私，特攻伤害并使接下来 3 回合伤害减半
+        self.assertEqual(battle.choose_boss_skill(), BOSS_SKILL_KE_KE_PRIVACY)
+        snap = battle.player_use_skill("tu_ran_hao_qi")
+        self.assertEqual(snap["boss"]["lastSkill"], BOSS_SKILL_KE_KE_PRIVACY)
+        self.assertEqual(snap["boss"]["hp"], 948)
+        self.assertEqual(snap["team"][0]["hp"], 343)
+        self.assertEqual(snap["playerEffects"], {
+            "statusBlockTurns": 4, "damageHalfTurns": 3,
+        })
+        self.assertTrue(any("个人隐私减半" in item["text"] for item in snap["log"]))
+
+        # 玩家存在强化等级时：你只能看着，清除全部囧哥强化等级
+        battle.pets[0]["stages"]["atk"] = 2
+        battle.pets[1]["stages"]["def"] = 1
+        self.assertEqual(battle.choose_boss_skill(), BOSS_SKILL_KE_KE_ONLY_LOOK)
+        snap = battle.player_use_skill("tu_ran_hao_qi")
+        self.assertEqual(snap["boss"]["lastSkill"], BOSS_SKILL_KE_KE_ONLY_LOOK)
+        self.assertEqual(snap["boss"]["hp"], 937)
+        self.assertEqual(snap["playerEffects"], {
+            "statusBlockTurns": 3, "damageHalfTurns": 2,
+        })
+        for pet in snap["team"]:
+            self.assertTrue(all(value == 0 for value in pet["stages"].values()))
+        self.assertTrue(any("强化等级" in item["text"] for item in snap["log"]))
+
+        # 一毛不拔持续 5 回合，第 7 回合到期；期间个人隐私持续刷新伤害减半
+        self.assertEqual(battle.choose_boss_skill(), BOSS_SKILL_KE_KE_PRIVACY)
+        snap = battle.player_use_skill("tu_ran_hao_qi")
+        self.assertEqual(snap["boss"]["hp"], 926)
+        self.assertEqual(snap["team"][0]["hp"], 186)
+        self.assertEqual(snap["playerEffects"], {
+            "statusBlockTurns": 2, "damageHalfTurns": 3,
+        })
+        self.assertEqual(battle.choose_boss_skill(), BOSS_SKILL_KE_KE_PRIVACY)
+        snap = battle.player_use_skill("tu_ran_hao_qi")
+        self.assertEqual(snap["boss"]["hp"], 915)
+        self.assertEqual(snap["team"][0]["hp"], 29)
+        self.assertEqual(snap["playerEffects"], {
+            "statusBlockTurns": 1, "damageHalfTurns": 3,
+        })
+
+        # 第 7 回合旧的一毛不拔已结束：用你只能看着消耗 BOSS 行动后，属性技能恢复可用
+        battle.pets[0]["stages"]["atk"] = 1
+        self.assertEqual(battle.choose_boss_skill(), BOSS_SKILL_KE_KE_ONLY_LOOK)
+        snap = battle.player_use_skill("bu_shui_la")
+        self.assertEqual(snap["boss"]["lastSkill"], BOSS_SKILL_KE_KE_ONLY_LOOK)
+        self.assertEqual(snap["playerEffects"]["statusBlockTurns"], 0)
+        self.assertEqual(snap["team"][0]["stages"]["def"], 1)
+        self.assertEqual(snap["team"][0]["stages"]["spd"], 1)
+        self.assertEqual(snap["boss"]["hp"], 915)
+        self.assertEqual(snap["team"][0]["hp"], 29)
+
+    def test_extra_stage_boss_passive_stops_stage_reduction_at_zero(self):
+        boss = STAGES[-1]["bosses"][0]
+        battle = LiuShuiZhiShangBattle(
+            boss,
+            self.make_team(1, level=4, skills=["po_jie", "tu_ran_hao_qi", "bu_shui_la", "yao_yan"]),
+            rng=FixedRng(0.99), crit_enabled=False,
+        )
+        battle.boss_state["stages"]["def"] = 1
+        battle.boss_state["stages"]["spd"] = 2
+        battle._apply_player_action(battle.active_pet, "po_jie")
+        self.assertEqual(battle.boss_state["stages"]["def"], 0)
+        self.assertEqual(battle.boss_state["stages"]["spd"], 1)
+        self.assertFalse(any(
+            "无法被减少到 0 以下" in item["text"] for item in battle.log
+        ))
+        battle._apply_player_action(battle.active_pet, "po_jie")
+        self.assertEqual(battle.boss_state["stages"]["def"], 0)
+        self.assertEqual(battle.boss_state["stages"]["spd"], 0)
+        # 已经为 0 时不会降到负数，并给出被动提示
+        battle.log.clear()
+        battle._apply_player_action(battle.active_pet, "po_jie")
+        self.assertEqual(battle.boss_state["stages"]["def"], 0)
+        self.assertEqual(battle.boss_state["stages"]["spd"], 0)
+        self.assertTrue(any(
+            "无法被减少到 0 以下" in item["text"] for item in battle.log
+        ))
+
+    def test_extra_stage_requires_six_level_four_pets_with_power_skills(self):
+        boss = STAGES[-1]["bosses"][0]
+        power_skills = ["yao_yan", "chuan_xi", "tu_ran_hao_qi", "po_jie"]
+
+        def run(team):
+            battle = LiuShuiZhiShangBattle(
+                boss, team, rng=FixedRng(0.99), crit_enabled=False
+            )
+            while not battle.finished and battle.round < 160:
+                if self.switch_after_faint(battle):
+                    continue
+                pet = battle.active_pet
+                action = None
+                for sid in ("yao_yan", "chuan_xi", "tu_ran_hao_qi", "po_jie"):
+                    if sid in pet["skills"] and pet["pp"].get(sid, 0) > 0:
+                        action = sid
+                        break
+                if action is None:
+                    break
+                battle.player_use_skill(action)
+            return battle
+
+        six = run(self.make_team(6, level=4, skills=power_skills))
+        self.assertTrue(six.finished)
+        self.assertEqual(six.winner, "player")
+        self.assertEqual(six.boss_state["hp"], 0)
+        self.assertGreaterEqual(len([pet for pet in six.pets if pet["hp"] > 0]), 1)
+
+        five = run(self.make_team(5, level=4, skills=power_skills))
+        self.assertTrue(five.finished)
+        self.assertEqual(five.winner, "boss")
+        self.assertGreater(five.boss_state["hp"], 0)
+        self.assertEqual(sum(pet["hp"] for pet in five.pets), 0)
+
+        weak = run(self.make_team(
+            6, level=4, skills=["tu_ran_hao_qi", "ai_dui_le", "pao_bu", "po_jie"]
+        ))
+        self.assertTrue(weak.finished)
+        self.assertEqual(weak.winner, "boss")
+        self.assertGreater(weak.boss_state["hp"], 0)
+
+        low = run(self.make_team(6, level=3, skills=power_skills))
+        self.assertTrue(low.finished)
+        self.assertEqual(low.winner, "boss")
+        self.assertGreater(low.boss_state["hp"], 0)
+
 
 class LiuShuiProgressStorageTests(unittest.TestCase):
     def test_cleared_stages_storage_roundtrip_and_validation(self):
@@ -1386,10 +1656,10 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         self.assertEqual(status, 200, data)
         self.assertEqual(data["gameId"], "liushui_zhishang")
         self.assertEqual(data["gameName"], "流水之殇")
-        self.assertEqual(data["total"], 8)
-        self.assertEqual(data["stageCount"], 8)
+        self.assertEqual(data["total"], 9)
+        self.assertEqual(data["stageCount"], 9)
         self.assertEqual([stage["name"] for stage in data["stages"]], EXPECTED_STAGE_NAMES)
-        self.assertEqual([stage["order"] for stage in data["stages"]], list(range(1, 9)))
+        self.assertEqual([stage["order"] for stage in data["stages"]], list(range(1, 10)))
         for stage in data["stages"]:
             self.assertNotIn("dialogues", stage)
             self.assertGreater(stage["dialogueCount"], 0)
@@ -1419,14 +1689,22 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         self.assertFalse(fourth["unlocked"])
         self.assertEqual(fourth["status"], "available")
         self.assertEqual(fourth["bossNames"], ["大专军士长"])
-        for stage in data["stages"][4:]:
+        for stage in data["stages"][4:8]:
             self.assertFalse(stage["unlocked"])
             self.assertFalse(stage["cleared"])
             self.assertEqual(stage["status"], "coming_soon")
             self.assertTrue(stage["battleReserved"])
+        extra = data["stages"][8]
+        self.assertEqual(extra["id"], "stage_extra_01")
+        self.assertTrue(extra["extra"])
+        self.assertEqual(extra["extraLabel"], "外传一")
+        self.assertTrue(extra["unlocked"])
+        self.assertFalse(extra["cleared"])
+        self.assertEqual(extra["status"], "available")
+        self.assertFalse(extra["battleReserved"])
         self.assertEqual(data["progress"], {
             "clearedStages": [],
-            "unlockedStages": ["stage_01"],
+            "unlockedStages": ["stage_01", "stage_extra_01"],
         })
 
     def test_stage_detail_locked_and_first_stage_script(self):
@@ -1502,7 +1780,7 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         self.assertEqual(stages["stage_03"]["bossNames"], ["老师傅我爱我家"])
         self.assertFalse(stages["stage_04"]["unlocked"])
         self.assertEqual(data["progress"]["clearedStages"], ["stage_01", "stage_02"])
-        self.assertEqual(data["progress"]["unlockedStages"], ["stage_01", "stage_02", "stage_03"])
+        self.assertEqual(data["progress"]["unlockedStages"], ["stage_01", "stage_02", "stage_03", "stage_extra_01"])
 
         status, data = self.request("GET", "/api/liushui_zhishang/stage?stageId=stage_02", token=token)
         self.assertEqual(status, 200, data)
@@ -1640,7 +1918,7 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         self.assertEqual(final["unlockedTitles"][0]["name"], "走出出租屋")
         self.assertEqual(final["progress"], {
             "clearedStages": ["stage_01"],
-            "unlockedStages": ["stage_01", "stage_02"],
+            "unlockedStages": ["stage_01", "stage_02", "stage_extra_01"],
         })
         self.assertIn("走出出租屋", final["message"])
         self.assertEqual(final["pointsReward"], 10000)
@@ -1781,7 +2059,7 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         self.assertIn("40000 积分", final["message"])
         self.assertEqual(final["progress"], {
             "clearedStages": ["stage_01", "stage_02"],
-            "unlockedStages": ["stage_01", "stage_02", "stage_03"],
+            "unlockedStages": ["stage_01", "stage_02", "stage_03", "stage_extra_01"],
         })
         status, data = self.request("GET", "/api/liushui_zhishang/stages", token=token)
         stages = {item["id"]: item for item in data["stages"]}
@@ -1894,7 +2172,7 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         self.assertEqual(final["user"]["totalPoints"], 100000)
         self.assertEqual(final["progress"], {
             "clearedStages": ["stage_01", "stage_02", "stage_03"],
-            "unlockedStages": ["stage_01", "stage_02", "stage_03", "stage_04"],
+            "unlockedStages": ["stage_01", "stage_02", "stage_03", "stage_04", "stage_extra_01"],
         })
         with open(self.admin_file, "r", encoding="utf-8") as f:
             saved = json.load(f)
@@ -1930,13 +2208,137 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         self.assertEqual(final["pointsReward"], 0)
         self.assertEqual(final["user"]["totalPoints"], 0)
         self.assertEqual(final["progress"]["clearedStages"], [])
-        self.assertEqual(final["progress"]["unlockedStages"], ["stage_01"])
+        self.assertEqual(final["progress"]["unlockedStages"], ["stage_01", "stage_extra_01"])
         status, data = self.request("GET", "/api/liushui_zhishang/stages", token=token)
         stages = {item["id"]: item for item in data["stages"]}
         self.assertFalse(stages["stage_01"]["cleared"])
         self.assertFalse(stages["stage_02"]["unlocked"])
         status, data = self.request("GET", "/api/titles", token=token)
         self.assertEqual(data["obtainedCount"], 0)
+
+    def test_extra_stage_always_unlocked_and_clear_awards_points_and_title(self):
+        name = "LiushuiExtra"
+        token = self.register(name)
+        learned = list(SKILL_ORDER[:10])
+        equipped = ["yao_yan", "chuan_xi", "tu_ran_hao_qi", "po_jie"]
+        team = [
+            make_pet(
+                "pet_{:04d}".format(index), "water", location="backpack",
+                assembled=(index == 1), level=4, learned=learned, equipped=equipped,
+            )
+            for index in range(1, 7)
+        ]
+        self.set_team(name, team)
+        game = self.application.games.get("liushui_zhishang")
+        game._rng = FixedRng(0.99)
+
+        # 外传独立于主线进度，初始即解锁；主线第二关仍锁定
+        status, data = self.request("GET", "/api/liushui_zhishang/stages", token=token)
+        self.assertEqual(status, 200, data)
+        stages = {item["id"]: item for item in data["stages"]}
+        self.assertTrue(stages["stage_extra_01"]["extra"])
+        self.assertEqual(stages["stage_extra_01"]["extraLabel"], "外传一")
+        self.assertTrue(stages["stage_extra_01"]["unlocked"])
+        self.assertEqual(stages["stage_extra_01"]["status"], "available")
+        self.assertFalse(stages["stage_02"]["unlocked"])
+        self.assertEqual(data["progress"], {
+            "clearedStages": [],
+            "unlockedStages": ["stage_01", "stage_extra_01"],
+        })
+
+        status, data = self.request(
+            "GET", "/api/liushui_zhishang/stage?stageId=stage_extra_01", token=token
+        )
+        self.assertEqual(status, 200, data)
+        detail = data["stage"]
+        self.assertEqual(detail["name"], "囧哥的幻境")
+        self.assertTrue(detail["extra"])
+        self.assertEqual(detail["choices"]["enter"]["next"], "battle")
+        self.assertEqual(detail["choices"]["decline"]["next"], "return")
+        boss_detail = detail["bosses"][0]
+        self.assertEqual(boss_detail["name"], "可可的影子")
+        self.assertEqual(boss_detail["elementLabel"], "可可系")
+        self.assertEqual(boss_detail["passive"]["id"], "stage_floor_zero")
+
+        status, data = self.request("POST", "/api/liushui_zhishang/battle/start", {
+            "stageId": "stage_extra_01",
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["stage"]["name"], "囧哥的幻境")
+        battle = data["battle"]
+        self.assertEqual(battle["boss"]["name"], "可可的影子")
+        self.assertEqual(battle["boss"]["element"], "coco")
+        self.assertEqual(battle["boss"]["hp"], 1000)
+        self.assertEqual(battle["boss"]["passive"]["name"], "属性等级无法被减少到0以下")
+        self.assertEqual(battle["playerEffects"], {
+            "statusBlockTurns": 0, "damageHalfTurns": 0,
+        })
+        self.assertEqual(len(battle["team"]), 6)
+
+        final = None
+        for _ in range(180):
+            snap = final["battle"] if final else data["battle"]
+            if snap["finished"]:
+                break
+            if snap.get("awaitingSwitch"):
+                replacement = next(
+                    pet for pet in snap["team"]
+                    if pet["hp"] > 0 and pet["id"] != snap["activePetId"]
+                )
+                body = {"action": "switch", "petId": replacement["id"]}
+            else:
+                active = next(
+                    pet for pet in snap["team"] if pet["id"] == snap["activePetId"]
+                )
+                body = None
+                for sid in ("yao_yan", "chuan_xi", "tu_ran_hao_qi", "po_jie"):
+                    if active["pp"].get(sid, 0) > 0:
+                        body = {"skill": sid}
+                        break
+                self.assertIsNotNone(body)
+            status, final = self.request(
+                "POST", "/api/liushui_zhishang/battle/action", body, token=token
+            )
+            self.assertEqual(status, 200, final)
+
+        self.assertIsNotNone(final)
+        self.assertTrue(final["battle"]["finished"])
+        self.assertEqual(final["battle"]["winner"], "player")
+        self.assertEqual(final["battle"]["boss"]["hp"], 0)
+        self.assertTrue(final["stageCleared"])
+        self.assertEqual(final["pointsReward"], 925655)
+        self.assertEqual([title["id"] for title in final["unlockedTitles"]],
+                         [TITLE_CHONG_PO_MENG_JING])
+        self.assertEqual(final["unlockedTitles"][0]["name"], "冲破梦境")
+        self.assertIn("冲破梦境", final["message"])
+        self.assertIn("925655 积分", final["message"])
+        self.assertEqual(final["user"]["totalPoints"], 925655)
+        # 通关外传不会解锁主线第二关
+        self.assertEqual(final["progress"], {
+            "clearedStages": ["stage_extra_01"],
+            "unlockedStages": ["stage_01", "stage_extra_01"],
+        })
+
+        status, data = self.request("GET", "/api/liushui_zhishang/stages", token=token)
+        stages = {item["id"]: item for item in data["stages"]}
+        self.assertTrue(stages["stage_extra_01"]["cleared"])
+        self.assertFalse(stages["stage_02"]["unlocked"])
+        self.assertTrue(stages["stage_01"]["unlocked"])
+
+        status, data = self.request("GET", "/api/titles", token=token)
+        self.assertEqual(status, 200, data)
+        self.assertGreaterEqual(data["obtainedCount"], 1)
+        self.assertIn(TITLE_CHONG_PO_MENG_JING, data["unlockedTitles"])
+        by_id = {item["id"]: item for item in data["titles"]}
+        self.assertTrue(by_id[TITLE_CHONG_PO_MENG_JING]["obtained"])
+        self.assertEqual(by_id[TITLE_CHONG_PO_MENG_JING]["name"], "冲破梦境")
+
+        with open(self.admin_file, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        user = next(u for u in saved["users"] if u["username"] == name)
+        self.assertEqual(user["liushuiClearedStages"], ["stage_extra_01"])
+        self.assertIn(TITLE_CHONG_PO_MENG_JING, user["unlockedTitles"])
+        self.assertEqual(user["totalPoints"], 925655)
 
     def test_liushui_routes_require_current_version_and_valid_json(self):
         token = self.register("LiushuiD")

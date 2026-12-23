@@ -12,6 +12,7 @@
   POST /api/market/ready   {"ready": bool} 准备/取消准备/结算后再来一局
   POST /api/market/action      {"skill": "<技能 id>"} 当前回合释放携带技能
                               或 {"action": "switch", "petId": "<囧哥 id>"} 主动切换囧哥（消耗回合）
+                              或 {"action": "item", "itemId": "pp_potion"} 使用道具（消耗回合）
   POST /api/market/switch      {"petId": "<囧哥 id>"} 主动切换囧哥（等价于 action=switch）
 """
 
@@ -19,6 +20,7 @@ import time
 
 from ..config import VERSION
 from ..errors import ApiError
+from ..items import ITEM_CATALOG, consume_item_from_storage, item_catalog_with_counts
 from ..pets import backpack_battle_pets, ensure_pets, public_element_meta
 from ..responses import ok
 from ..skills import public_skill_catalog
@@ -63,6 +65,9 @@ class MarketGame(BaseGame):
                 user = storage.find_user(db, username)
             return public_title_for_user(user) if user else None
 
+        def consume_item(username, item_id):
+            consume_item_from_storage(storage, username, item_id)
+
         self.engine = MarketEngine(
             award_points=storage.award_points,
             rng=rng,
@@ -70,6 +75,7 @@ class MarketGame(BaseGame):
             record_result=storage.record_market_result,
             title_for=title_for,
             reward_guard=anti_cheat.allow_market_reward if anti_cheat is not None else None,
+            consume_item=consume_item,
         )
 
     def register_routes(self, router):
@@ -133,14 +139,39 @@ class MarketGame(BaseGame):
                 return value.strip()
         return ""
 
+    @staticmethod
+    def _item_id(body):
+        for key in ("itemId", "item"):
+            value = body.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return ""
+
+    def _items_for(self, username):
+        with self.storage.lock:
+            db = self.storage.load()
+            user = self.storage.find_user(db, username)
+        return item_catalog_with_counts(user) if user else []
+
     def _handle_action(self, ctx):
         body = ctx.json()
         action = body.get("action") or body.get("type")
         pet_id = self._switch_pet_id(body)
+        item_id = self._item_id(body)
+        is_item = action in ("item", "use_item") or (
+            not body.get("skill") and not pet_id and bool(item_id)
+        )
         is_switch = action in ("switch", "switch_pet", "change_pet") or (
-            not body.get("skill") and bool(pet_id)
+            not body.get("skill") and bool(pet_id) and not is_item
         )
         now = time.time()
+        if is_item:
+            if item_id not in ITEM_CATALOG:
+                raise ApiError(400, "INVALID_ITEM", "道具不存在")
+            data = self.engine.use_item(ctx.username, item_id, now)
+            status, payload = self._response(ctx.username, now, data)
+            payload["items"] = self._items_for(ctx.username)
+            return status, payload
         if is_switch:
             if not pet_id:
                 raise ApiError(400, "INVALID_PET", "请选择要切换的囧哥")

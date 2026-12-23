@@ -24,6 +24,7 @@ TITLE_ZOU_CHU_CHU_ZU_WU = "zou_chu_chu_zu_wu"
 TITLE_LONG_CHANG_DA_SHU = "long_chang_da_shu"
 TITLE_CE_JING_CHE_SI_JI = "ce_jing_che_si_ji"
 TITLE_UMEU_QUN_ZHU = "umeu_qun_zhu"
+TITLE_CHONG_PO_MENG_JING = "chong_po_meng_jing"
 TITLE_KE_KE_XI_LI_DE_JIONG = "ke_ke_xi_li_de_jiong"
 TITLE_TONG_LING_KUAI_PAO = "tong_ling_kuai_pao"
 
@@ -34,6 +35,7 @@ TITLE_ORDER = (
     TITLE_LONG_CHANG_DA_SHU,
     TITLE_CE_JING_CHE_SI_JI,
     TITLE_UMEU_QUN_ZHU,
+    TITLE_CHONG_PO_MENG_JING,
     TITLE_KE_KE_XI_LI_DE_JIONG,
     TITLE_TONG_LING_KUAI_PAO,
 )
@@ -80,6 +82,13 @@ TITLE_CATALOG = {
         "emoji": "👑",
         "theme": "story",
         "description": "通关流水之殇第四关「仙贝的试炼」即可获得",
+    },
+    TITLE_CHONG_PO_MENG_JING: {
+        "id": TITLE_CHONG_PO_MENG_JING,
+        "name": "冲破梦境",
+        "emoji": "🌅",
+        "theme": "story",
+        "description": "通关流水之殇外传第一关「囧哥的幻境」即可获得",
     },
     TITLE_KE_KE_XI_LI_DE_JIONG: {
         "id": TITLE_KE_KE_XI_LI_DE_JIONG,
