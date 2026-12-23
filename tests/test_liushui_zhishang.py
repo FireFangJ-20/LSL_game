@@ -359,7 +359,7 @@ class LiuShuiZhiShangStageDataTests(unittest.TestCase):
         self.assertEqual(boss["element"], "coco")
         self.assertEqual(boss["elementLabel"], "可可系")
         self.assertEqual(boss["stats"], {
-            "hp": 1000, "atk": 100, "def": 95, "spa": 105, "spd": 90, "spe": 90,
+            "hp": 5000, "atk": 100, "def": 95, "spa": 105, "spd": 90, "spe": 90,
         })
         self.assertEqual(boss["passive"]["id"], "stage_floor_zero")
         self.assertEqual(boss["passive"]["name"], "属性等级无法被减少到0以下")
@@ -1406,7 +1406,7 @@ class BossBattleLogicTests(unittest.TestCase):
         self.assertEqual(snap["boss"]["stages"], {
             "atk": 1, "def": 1, "spa": 1, "spd": 1, "spe": 1,
         })
-        self.assertEqual(snap["boss"]["hp"], 959)
+        self.assertEqual(snap["boss"]["hp"], 4959)
         self.assertEqual(snap["playerEffects"], {
             "statusBlockTurns": 0, "damageHalfTurns": 0,
         })
@@ -1430,7 +1430,7 @@ class BossBattleLogicTests(unittest.TestCase):
         self.assertEqual(battle.choose_boss_skill(), BOSS_SKILL_KE_KE_PRIVACY)
         snap = battle.player_use_skill("tu_ran_hao_qi")
         self.assertEqual(snap["boss"]["lastSkill"], BOSS_SKILL_KE_KE_PRIVACY)
-        self.assertEqual(snap["boss"]["hp"], 948)
+        self.assertEqual(snap["boss"]["hp"], 4948)
         self.assertEqual(snap["team"][0]["hp"], 343)
         self.assertEqual(snap["playerEffects"], {
             "statusBlockTurns": 4, "damageHalfTurns": 3,
@@ -1443,7 +1443,7 @@ class BossBattleLogicTests(unittest.TestCase):
         self.assertEqual(battle.choose_boss_skill(), BOSS_SKILL_KE_KE_ONLY_LOOK)
         snap = battle.player_use_skill("tu_ran_hao_qi")
         self.assertEqual(snap["boss"]["lastSkill"], BOSS_SKILL_KE_KE_ONLY_LOOK)
-        self.assertEqual(snap["boss"]["hp"], 937)
+        self.assertEqual(snap["boss"]["hp"], 4937)
         self.assertEqual(snap["playerEffects"], {
             "statusBlockTurns": 3, "damageHalfTurns": 2,
         })
@@ -1454,14 +1454,14 @@ class BossBattleLogicTests(unittest.TestCase):
         # 一毛不拔持续 5 回合，第 7 回合到期；期间个人隐私持续刷新伤害减半
         self.assertEqual(battle.choose_boss_skill(), BOSS_SKILL_KE_KE_PRIVACY)
         snap = battle.player_use_skill("tu_ran_hao_qi")
-        self.assertEqual(snap["boss"]["hp"], 926)
+        self.assertEqual(snap["boss"]["hp"], 4926)
         self.assertEqual(snap["team"][0]["hp"], 186)
         self.assertEqual(snap["playerEffects"], {
             "statusBlockTurns": 2, "damageHalfTurns": 3,
         })
         self.assertEqual(battle.choose_boss_skill(), BOSS_SKILL_KE_KE_PRIVACY)
         snap = battle.player_use_skill("tu_ran_hao_qi")
-        self.assertEqual(snap["boss"]["hp"], 915)
+        self.assertEqual(snap["boss"]["hp"], 4915)
         self.assertEqual(snap["team"][0]["hp"], 29)
         self.assertEqual(snap["playerEffects"], {
             "statusBlockTurns": 1, "damageHalfTurns": 3,
@@ -1475,7 +1475,7 @@ class BossBattleLogicTests(unittest.TestCase):
         self.assertEqual(snap["playerEffects"]["statusBlockTurns"], 0)
         self.assertEqual(snap["team"][0]["stages"]["def"], 1)
         self.assertEqual(snap["team"][0]["stages"]["spd"], 1)
-        self.assertEqual(snap["boss"]["hp"], 915)
+        self.assertEqual(snap["boss"]["hp"], 4915)
         self.assertEqual(snap["team"][0]["hp"], 29)
 
     def test_extra_stage_boss_passive_stops_stage_reduction_at_zero(self):
@@ -1505,8 +1505,9 @@ class BossBattleLogicTests(unittest.TestCase):
             "无法被减少到 0 以下" in item["text"] for item in battle.log
         ))
 
-    def test_extra_stage_requires_six_level_four_pets_with_power_skills(self):
+    def test_extra_stage_five_thousand_hp_reference_team_cannot_clear(self):
         boss = STAGES[-1]["bosses"][0]
+        self.assertEqual(boss["stats"]["hp"], 5000)
         power_skills = ["yao_yan", "chuan_xi", "tu_ran_hao_qi", "po_jie"]
 
         def run(team):
@@ -1529,9 +1530,9 @@ class BossBattleLogicTests(unittest.TestCase):
 
         six = run(self.make_team(6, level=4, skills=power_skills))
         self.assertTrue(six.finished)
-        self.assertEqual(six.winner, "player")
-        self.assertEqual(six.boss_state["hp"], 0)
-        self.assertGreaterEqual(len([pet for pet in six.pets if pet["hp"] > 0]), 1)
+        self.assertEqual(six.winner, "boss")
+        self.assertGreater(six.boss_state["hp"], 3000)
+        self.assertEqual(sum(pet["hp"] for pet in six.pets), 0)
 
         five = run(self.make_team(5, level=4, skills=power_skills))
         self.assertTrue(five.finished)
@@ -2268,12 +2269,17 @@ class LiuShuiZhiShangApiTests(unittest.TestCase):
         battle = data["battle"]
         self.assertEqual(battle["boss"]["name"], "可可的影子")
         self.assertEqual(battle["boss"]["element"], "coco")
-        self.assertEqual(battle["boss"]["hp"], 1000)
+        self.assertEqual(battle["boss"]["hp"], 5000)
+        self.assertEqual(battle["boss"]["maxHp"], 5000)
         self.assertEqual(battle["boss"]["passive"]["name"], "属性等级无法被减少到0以下")
         self.assertEqual(battle["playerEffects"], {
             "statusBlockTurns": 0, "damageHalfTurns": 0,
         })
         self.assertEqual(len(battle["team"]), 6)
+        # 5000 体力用于验证难度；此处直接压低战斗内 BOSS 体力以覆盖通关奖励流程
+        session = game._battles.get(name)
+        self.assertIsNotNone(session)
+        session["battle"].boss_state["hp"] = 50
 
         final = None
         for _ in range(180):
