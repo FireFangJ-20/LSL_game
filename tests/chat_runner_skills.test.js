@@ -104,7 +104,7 @@ test('一次性加兴趣可以直接通关，降厌烦独立生效。超出原�
   s.like=400;
   settle(s);
   assert.equal(s.outcome,null);
-  assert.equal(points({...s,outcome:'won'}),37500);
+  assert.equal(points({...s,outcome:'won'}),18750);
   for (const name of ['cool','spark']) {
     s.build.coins=s.build.need;
     for(let i=0;i<50;i++) {

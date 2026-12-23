@@ -576,7 +576,15 @@ class MarketEngine:
             match["turn"] = self._first_actor(match)
             match["turnStartedAt"] = now
         else:
-            match["turn"] = username
+            acted = match.get("acted") or []
+            order = match.get("order") or [username]
+            other = order[1] if order and order[0] == username else order[0]
+            # 因反伤在自己回合倒下时，原使用者已行动过，替补登场后应轮到对手；
+            # 对手尚未行动时会补完本回合剩余行动权。
+            if username in acted and other not in acted:
+                match["turn"] = other
+            else:
+                match["turn"] = username
             match["turnStartedAt"] = now
         self._record_animation(
             match, username, "switch", "", "选择囧哥登场", log_start,

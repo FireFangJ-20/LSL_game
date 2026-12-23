@@ -307,6 +307,39 @@ class MarketNewSkillTests(unittest.TestCase):
         # 2.0 * 100 - 90 = 110
         self.assertEqual(self.match_of(snap)["stats"]["Bob"]["hp"], 500 - 110)
 
+    def test_zhou_recoil_self_ko_does_not_give_substitute_extra_turn(self):
+        def pets_for(name):
+            if name == "Alice":
+                return [
+                    {"id": "a1", "name": "A1", "element": "water", "level": 4,
+                     "skills": ["zhou_chang_zhang_shi_shui"], "assembled": True},
+                    {"id": "a2", "name": "A2", "element": "water", "level": 4,
+                     "skills": ["ai_dui_le"], "assembled": False},
+                ]
+            return [{"id": "b1", "name": "B1", "element": "water", "level": 4,
+                     "skills": ["ai_dui_le"], "assembled": True}]
+
+        engine = MarketEngine(rng=FakeRng(0.99), pets_for=pets_for)
+        engine.enter("Alice", 1000.0)
+        engine.enter("Bob", 1000.0)
+        engine.set_ready("Alice", True, 1000.0)
+        snap = engine.set_ready("Bob", True, 1000.0)
+        match = self.match_of(snap)
+        self.assertEqual(match["turn"], "Alice")
+        engine._match["stats"]["Alice"]["hp"] = 30
+        engine._match["stats"]["Bob"]["hp"] = 500
+        snap = engine.act("Alice", "zhou_chang_zhang_shi_shui", 1001.0)
+        match = self.match_of(snap)
+        self.assertEqual(match["phase"], "battle")
+        self.assertEqual(match["stats"]["Alice"]["hp"], 0)
+        self.assertEqual(match["awaitingSwitch"], ["Alice"])
+        # Alice 行动权已消耗，替补登场后应由尚未行动的 Bob 出手。
+        snap = engine.switch_pet("Alice", "a2", 1002.0)
+        match = self.match_of(snap)
+        self.assertEqual(match["activePet"]["Alice"], "a2")
+        self.assertEqual(match["turn"], "Bob")
+        self.assertEqual(match["round"], 1)
+
 
 class LiuShuiBattleNewSkillTests(unittest.TestCase):
     def make_team(self, skills, count=1, level=4, element="water"):
@@ -408,7 +441,7 @@ class LiuShuiBattleNewSkillTests(unittest.TestCase):
         self.assertEqual(miss.boss_state["hp"], 3000)
 
     def test_boss_mimic_covers_new_skills(self):
-        boss = STAGES[3]["bosses"][0]  # 老师傅我爱我家（有【有！】）
+        boss = STAGES[2]["bosses"][0]  # 老师傅我爱我家（有【有！】）
         battle = LiuShuiZhiShangBattle(
             boss,
             self.make_team(["bai_si_xian_jing", "jin_yan", "jue_ming_shuang_si",
@@ -435,6 +468,27 @@ class LiuShuiBattleNewSkillTests(unittest.TestCase):
         battle.rng = FakeRng(0.005)
         battle._apply_boss_mimic("jue_ming_shuang_si", pet)
         self.assertEqual(pet["hp"], 0)
+
+        # 【有！】模仿【喷二四救世光】：除伤害外也封锁玩家接下来 3 回合的强化。
+        pen_battle = LiuShuiZhiShangBattle(
+            boss, self.make_team(["bu_shui_la", "pen_er_si_jiu_shi_guang"]),
+            rng=FakeRng(0.99), crit_enabled=False,
+        )
+        pen_pet = pen_battle.active_pet
+        pen_battle._apply_boss_mimic("pen_er_si_jiu_shi_guang", pen_pet)
+        self.assertLess(pen_pet["hp"], 500)
+        pen_battle.round += 1
+        pen_battle._apply_player_action(pen_pet, "bu_shui_la")
+        self.assertEqual(pen_pet["stages"],
+                         {"atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0})
+        self.assertTrue(any("无法提升属性等级" in item["text"] for item in pen_battle.log))
+        pen_battle.round += 2
+        pen_battle._apply_player_action(pen_pet, "bu_shui_la")
+        self.assertEqual(pen_pet["stages"]["def"], 0)
+        pen_battle.round += 1
+        pen_battle._apply_player_action(pen_pet, "bu_shui_la")
+        self.assertEqual(pen_pet["stages"]["def"], 1)
+        self.assertEqual(pen_pet["stages"]["spd"], 1)
 
 
 if __name__ == "__main__":
