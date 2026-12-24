@@ -250,6 +250,14 @@
     LSL.sfx.click();
   }
 
+  var VICTORY_AUDIO = '/audio/chat_runner_guitar.mp3';
+  function startVictoryAudio() {
+    if (LSL.sfx && LSL.sfx.startLoop) LSL.sfx.startLoop(VICTORY_AUDIO, 0.55);
+  }
+  function stopVictoryAudio() {
+    if (LSL.sfx && LSL.sfx.stopLoop) LSL.sfx.stopLoop();
+  }
+
   function showToast(text, isError) {
     if (!ui.toast) return;
     ui.toast.textContent = text || '';
@@ -593,6 +601,7 @@
 
   function backToStages() {
     if (LSL.battleUI && LSL.battleUI.music) LSL.battleUI.music.stop();
+    stopVictoryAudio();
     state.stage = null;
     state.battle = null;
     state.displayBattle = null;
@@ -1073,6 +1082,7 @@
     syncBattlePanelUI();
     if (!state.result) {
       ui.battleResult.classList.add('hidden');
+      stopVictoryAudio();
     }
   }
 
@@ -1237,6 +1247,8 @@
     var battle = state.battle || {};
     var stage = state.stage || {};
     var won = battle.winner === 'player';
+    if (won) startVictoryAudio();
+    else stopVictoryAudio();
     var lines = stage.battleDialogues
       ? (won ? (stage.battleDialogues.win || []) : (stage.battleDialogues.lose || []))
       : [];
@@ -1304,6 +1316,7 @@
     state.busy = true;
     ui.enterBattleBtn.disabled = true;
     ui.nextBtn.disabled = true;
+    stopVictoryAudio();
     if (LSL.battleUI && LSL.battleUI.music) LSL.battleUI.music.start();
     try {
       var data = await LSL.api.post('/api/liushui_zhishang/battle/start', {
@@ -1354,6 +1367,7 @@
   function start() {
     var user = LSL.auth.getUser();
     if (!user || !LSL.auth.isLoggedIn()) return;
+    stopVictoryAudio();
     state.active = true;
     state.busy = false;
     state.stage = null;
@@ -1386,6 +1400,7 @@
     state.busy = false;
     state.animating = false;
     if (LSL.battleUI && LSL.battleUI.music) LSL.battleUI.music.stop();
+    stopVictoryAudio();
     hideToast();
     if (LSL.presence) LSL.presence.setGame('');
   }
@@ -1544,6 +1559,7 @@
     });
     ui.resultRetry.addEventListener('click', function () {
       playClick();
+      stopVictoryAudio();
       state.result = null;
       if (ui.battleResult) ui.battleResult.classList.add('hidden');
       enterBattle();
