@@ -157,19 +157,19 @@ class CoreAndAuthApiTests(ApiTestBase):
         games = data["games"]
         self.assertEqual(
             [g["id"] for g in games],
-            ["lol_ge", "market", "liushui_zhishang", "chat_runner", "slot_5", "slot_6"],
+            ["lol_ge", "market", "liushui_zhishang", "chat_runner", "military_club_split", "slot_6"],
         )
         self.assertEqual(
             [g["status"] for g in games],
-            ["available"] * 4 + ["coming_soon"] * 2,
+            ["available"] * 5 + ["coming_soon"],
         )
         self.assertEqual((games[3]["order"], games[3]["name"]), (4, "灵跑"))
         self.assertEqual(games[3]["chips"], ["诶对了", "突然好奇", "hello"])
         self.assertEqual(games[2]["name"], "流水之殇")
         self.assertEqual(games[2]["order"], 3)
-        self.assertEqual((games[4]["order"], games[4]["tag"]), (5, "预留位置"))
+        self.assertEqual((games[4]["order"], games[4]["tag"]), (5, "单人剧情谈判"))
         self.assertEqual((games[5]["order"], games[5]["tag"]), (6, "预留位置"))
-        self.assertEqual([g["action_label"] for g in games[4:]], ["敬请期待", "敬请期待"])
+        self.assertEqual([g["action_label"] for g in games[4:]], ["进入回忆", "敬请期待"])
         for game in games:
             for field in ("order", "name", "tag", "emoji", "description", "chips",
                           "footer_note", "action_label", "action_icon", "status", "theme"):
