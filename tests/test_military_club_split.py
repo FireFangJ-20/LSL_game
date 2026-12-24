@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from app import create_application, config
 from app.errors import ApiError
+from app.games.military_club_split import RATING_POINTS
 from app.games.military_club_split_content import CLAUSES, OPTIONS, VALID_FINAL, HARD
 from app.games.military_club_split_engine import (
     RunState, RuleError, new_run, transition, evaluate_kevin, vote_failures,
@@ -215,6 +216,10 @@ class MilitaryClubSplitApi(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.app=create_application(admin_file=os.path.join(self.temp.name,"admin.json"))
         self.app.initialize()
+        self.app.storage.save({"users": [
+            {"username": "testA", "password": "test1234", "totalPoints": 100},
+            {"username": "testB", "password": "test1234", "totalPoints": 200},
+        ]})
         self.tok=self.app.sessions.create("testA")
         self.other=self.app.sessions.create("testB")
         self.base="/api/military_club_split"
@@ -261,7 +266,46 @@ class MilitaryClubSplitApi(unittest.TestCase):
                 "X-LSL-Version": config.VERSION, "X-LSL-Code": config.VERSION_CODE,
                 "Authorization": "Bearer " + self.tok}, raw_body=json.dumps({
                 "gameId": "military_club_split", "points": 85, "roundId": "test-1", "success": True}).encode())
-        self.assertEqual(err.exception.code, "NEGOTIATION_NO_POINTS")
+        self.assertEqual(err.exception.code, "NEGOTIATION_SERVER_SETTLED")
+
+    def test_rating_rewards_once_and_refresh(self):
+        game = self.app.games.get("military_club_split")
+        self.assertEqual(RATING_POINTS, {"S":100000, "A":50000, "B":20000, "BE":5000})
+        expected_total = 100
+        for grade, reward in RATING_POINTS.items():
+            with self.subTest(grade=grade):
+                run = self.req("POST", "/start", {"restart": True}, self.tok)["run"]
+                # 服务端规则测试已覆盖完整路线；用终局前快照覆盖所有评级及真实账户结算。
+                state = route_to_vote("empathy" if grade == "S" else "formal")
+                state.run_id = run["runId"]
+                if grade == "B":
+                    state.trust = 0
+                    state.pj = 100
+                    state.permanent_cj -= 30
+                    state.permanent_ck -= 30
+                if grade == "BE":
+                    state.emergency_used = True
+                    state.pk = 50
+                game._runs["testA"] = state
+                action = {"runId": state.run_id, "expectedRevision": state.revision,
+                          "actionId":"final", "type":"vote", "approve":True,
+                          "pointsReward":999999, "grade":"S"}
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    results = list(pool.map(lambda _: self.req("POST","/action",action,self.tok),range(4)))
+                expected_total += reward
+                self.assertEqual(sum(not r["duplicate"] for r in results), 1)
+                for result in results:
+                    self.assertEqual(result["run"]["outcome"]["grade"], grade)
+                    self.assertEqual(result["run"]["outcome"]["pointsReward"], reward)
+                    self.assertEqual(result["user"]["totalPoints"], expected_total)
+                self.assertEqual(self.req("GET","/state",token=self.tok)["user"]["totalPoints"], expected_total)
+                self.assertEqual(self.req("POST","/start",{},self.tok)["run"]["outcome"]["pointsReward"],reward)
+                with self.assertRaises(ApiError):
+                    self.req("POST","/action",{**action,"actionId":"new-final",
+                        "expectedRevision": results[0]["run"]["revision"]},self.tok)
+                db = self.app.storage.load()
+                self.assertEqual(self.app.storage.find_user(db,"testA")["totalPoints"],expected_total)
+                self.assertEqual(self.app.storage.find_user(db,"testB")["totalPoints"],200)
 
     def test_abandon_requires_confirmation_and_restart(self):
         a=self.req("POST","/start",{},self.tok)["run"]
@@ -270,6 +314,8 @@ class MilitaryClubSplitApi(unittest.TestCase):
             self.req("POST","/abandon",action,self.tok)
         end=self.req("POST","/abandon",{**action,"confirm":True},self.tok)["run"]
         self.assertEqual(end["phase"],"ABANDONED")
+        self.assertEqual(end["outcome"]["pointsReward"],0)
+        self.assertEqual(self.app.storage.find_user(self.app.storage.load(),"testA")["totalPoints"],100)
         self.assertEqual(self.req("POST","/start",{},self.tok)["run"]["runId"],a["runId"])
         self.assertNotEqual(self.req("POST","/start",{"restart":True},self.tok)["run"]["runId"],a["runId"])
 
