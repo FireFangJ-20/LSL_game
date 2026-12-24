@@ -261,6 +261,38 @@ class LolDropApiTests(unittest.TestCase):
         self.assertEqual(status, 200, full)
         self.assertEqual(full["user"]["totalPoints"], 48750)
 
+    def test_runner_fourth_stage_scoring_and_retry(self):
+        token = self.register("RunnerShadow")
+        win = dict(gameId="chat_runner", stage=4, roundId="shadow", success=True,
+                   tired=105, tiredMax=140, points=25000)
+        for invalid in (dict(stage=5), dict(tiredMax=220), dict(points=40000), dict(success=False)):
+            status, _ = self.request("POST", "/api/score", {**win, **invalid}, token=token)
+            self.assertEqual(status, 400)
+        for added in (25000, 0):
+            status, data = self.request("POST", "/api/score", win, token=token)
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data["added"], added)
+            self.assertEqual(data["user"]["totalPoints"], 25000)
+        status, full = self.request("POST", "/api/score", dict(
+            win, roundId="shadow-perfect", tired=0, points=40000), token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(full["added"], 40000)
+
+    def test_runner_boss_needs_defeat_and_grants_title_once(self):
+        token = self.register("RunnerBoss")
+        win = dict(gameId="chat_runner", stage=5, roundId="boss", success=True,
+                   tired=0, tiredMax=100, points=50000)
+        for hp in (None, 1, False, -1):
+            status, _ = self.request("POST", "/api/score", dict(win, bossHp=hp), token=token)
+            self.assertEqual(status, 400)
+        for rid, added, unlock in (("boss", 50000, True), ("boss", 0, False), ("again", 50000, False)):
+            status, data = self.request("POST", "/api/score", dict(win, roundId=rid, bossHp=0), token=token)
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data["added"], added)
+            self.assertEqual(any(t["name"] == "水肥足啊" for t in data["unlockedTitles"]), unlock)
+        status, data = self.request("POST", "/api/titles/equip", {"titleId":"shui_fei_zu_a"}, token=token)
+        self.assertEqual(status, 200, data)
+
     def test_successful_completion_drop_persists_and_deduplicates(self):
         token = self.register("DropApiA")
         status, data = self.request("GET", "/api/pets", token=token)

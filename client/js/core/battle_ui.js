@@ -456,11 +456,15 @@
       playNow();
     }
 
-    function stop() {
+    function pause() {
       desired = false;
       removeUnlockListeners();
+      if (audio) audio.pause();
+    }
+
+    function stop() {
+      pause();
       if (audio) {
-        try { audio.pause(); } catch (err) { /* ignore */ }
         try { audio.currentTime = 0; } catch (err) { /* ignore */ }
       }
     }
@@ -476,6 +480,7 @@
     return {
       src: SRC,
       start: start,
+      pause: pause,
       stop: stop,
       isPlaying: isPlaying,
       isDesired: isDesired

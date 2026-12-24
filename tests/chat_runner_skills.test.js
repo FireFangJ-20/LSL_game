@@ -127,11 +127,14 @@ test('一次性加兴趣可以直接通关，降厌烦独立生效。超出原�
 });
 
 // 只从动作入口过墙，按游戏时间操作。中间一次挑战全程左右镜像。
-function run(seed,priority) {
-  const s=fresh(seed);
-  const to=t=>advance(s,t-s.time);
+function run(seed,priority,stage=3) {
+  const s=create(false,'hello',stage,seed);
+  const to=t=>{
+    const events=advance(s,t-s.time);
+    assert.ok(!events.some(e=>e.type==='blocked'),'无误发路线不能靠护盾过墙');
+  };
   const input=(t,k)=>{to(t);control(s,k);};
-  let peak=0,rushes=0;
+  let peak=0,rushes=0,black=0;
   while(!s.outcome && s.time<150000) {
     if(s.choices) {
       const ids=s.choices.map(c=>c.id);
@@ -145,20 +148,22 @@ function run(seed,priority) {
       to(s.rushStart+7200);
     } else {
       const row=s.next,t=row.at,from=s.move.to;
+      if (row.items.some(i=>i.taboo)) black++;
       const lane=row.green.lanes.reduce((a,b)=>Math.abs(a-from)<Math.abs(b-from)?a:b);
       if(s.fullSpeed) {
-        assert.equal(t-s.time,960);
+        assert.equal(t-s.time,stage===4?840:960);
         assert.ok(Math.abs(lane-from)<=1);
         peak++;
       }
-      for(let i=0;i<Math.abs(lane-from);i++) input(t-650+190*i,lane<from?'left':'right');
-      if(row.level) input(t-390,row.level===1?'up':'down');
+      const lead=stage===3?650:Math.abs(lane-from)===2?780:540;
+      for(let i=0;i<Math.abs(lane-from);i++) input(t-lead+190*i,lane<from?'left':'right');
+      if(row.level) input(t-(stage===3?390:340),row.level===1?'up':'down');
       to(t);
     }
   }
-  assert.deepEqual([s.outcome,s.mistakes,s.tired,s.like,points(s)],['won',0,0,420,30000],'seed '+seed);
+  assert.deepEqual([s.outcome,s.mistakes,s.tired,s.like,points(s)],['won',0,0,stage===3?420:560,stage*10000],'seed '+seed);
   assert.ok(s.time>52500 && peak>=20 && s.build.level>=4);
-  return {time:s.time,peak,rushes,level:s.build.level,owned:s.build.owned};
+  return {time:s.time,peak,rushes,black:black/s.index,level:s.build.level,owned:s.build.owned};
 }
 test('100 个种子 × 四种选牌顺序均有零误发路线，工资流能多次升级，稀有牌能抽到',()=>{
   const results=[];
@@ -170,4 +175,92 @@ test('100 个种子 × 四种选牌顺序均有零误发路线，工资流能多
   assert.ok(results.some(r=>r.level>=10));
   assert.ok(results.some(r=>r.owned.duo));
   assert.deepEqual(run(23,[]),results[22]);
+});
+
+test('第四关速度更快、黑墙更密，100 个种子的四种选牌顺序都有无伤路线',()=>{
+  for (const priority of [[],['read','duo','spark'],['raise','save','calm','green'],['vip','limit','shield','green']]) {
+    const fourth=Array.from({length:100},(_,i)=>run(i+1,priority,4));
+    const middle=key=>fourth.map(x=>x[key]).sort((a,b)=>a-b)[50];
+    assert.ok(middle('black')>.60);
+    assert.ok(middle('peak')>35);
+    assert.ok(fourth.some(x=>x.rushes===4));
+    if (!priority.length) {
+      const third=Array.from({length:100},(_,i)=>run(i+1,priority).time).sort((a,b)=>a-b);
+      assert.ok(middle('time')>third[50] && middle('time')<third[50]*1.25);
+    }
+  }
+});
+
+test('第四关磁铁要换到对应道才能捡，激活后能跨道吸金币并获得额外工资',()=>{
+  for (const collect of [true,false]) {
+    const s=create(false,'hello',4,23);
+    advance(s,3510);
+    control(s,'up');
+    advance(s,1840);
+    control(s,'down');
+    advance(s,1620);
+    if (collect) control(s,'left');
+    const at=s.next.pickup.at;
+    const events=advance(s,at-s.time);
+    assert.equal(events.some(e=>e.type==='pickup' && e.kind==='magnet'),collect);
+    if (collect) control(s,'right');
+    assert.equal(s.gear.magnetUntil,collect?at+6000:0);
+    const coins=s.build.coins;
+    advance(s,s.next.at-s.time-1);
+    assert.equal(s.build.coins-coins,collect?3:0);
+  }
+});
+
+test('流水啦期间保留磁铁剩余时间，恰好过期的跨道金币不再自动入账',()=>{
+  const s=create(false,'hello',4,23);
+  advance(s,2000);
+  s.like=84;
+  s.gear.magnetUntil=s.next.at+500;
+  advance(s,s.next.at-s.time-340);
+  control(s,'up');
+  advance(s,340);
+  assert.equal(s.phase,'warning');
+  for (const [offset,k] of [[-900,'right'],[300,'up'],[1700,'left'],[2500,'left'],
+    [3500,'down'],[4500,'right'],[5300,'right'],[6100,'left'],[6900,'right']]) {
+    advance(s,s.rushStart+offset-s.time);
+    control(s,k);
+  }
+  advance(s,s.rushStart+7200-s.time);
+  assert.equal(s.phase,'normal');
+  assert.equal(s.gear.magnetUntil-s.time,500);
+  const lane=[-1,0,1].find(l=>!s.next.green.lanes.includes(l));
+  s.next.coins=[s.time+499,s.time+500];
+  for(let pos=s.move.to;pos>lane;pos--) {
+    control(s,'left');
+    advance(s,190);
+  }
+  const before=s.build.coins;
+  advance(s,s.gear.magnetUntil-s.time);
+  assert.equal(s.build.coins-before,1);
+});
+
+test('护盾只挡一次红屏，不发送话题，不扣兴趣，不消耗好印象。两种黑墙都能穿盾',()=>{
+  const s=create(false,'hello',4,23);
+  advance(s,2000);
+  s.gear.shield=true;
+  s.build.owned.shield=1;
+  const trap=()=>LSL.runnerWalls.makeWall({at:s.time+1000,lane:1,level:0},1,s);
+  s.next=trap();
+  const events=advance(s,1000);
+  assert.ok(events.some(e=>e.type==='blocked'));
+  assert.ok(!events.some(e=>e.type==='sent'));
+  assert.deepEqual([s.gear.shield,s.like,s.tired,s.mistakes,s.build.shieldAt],[false,12,0,0,0]);
+  s.next=trap();
+  advance(s,1000);
+  assert.deepEqual([s.like,s.mistakes,s.tired],[0,1,0]);
+  assert.ok(s.build.shieldAt>s.time);
+  for (const name of ['丝袜','看看脚']) {
+    const fail=create(false,'hello',4,23);
+    advance(fail,2000);
+    fail.gear.shield=true;
+    fail.next=LSL.runnerWalls.makeWall({at:3000,lane:1,level:1,taboo:true,tabooName:name,doubleTrap:true},1,fail);
+    assert.equal(new Set(fail.next.items.filter(i=>i.taboo).map(i=>i.name)).size,2);
+    advance(fail,2000);
+    assert.deepEqual([fail.time,fail.outcome,fail.lastTrap,points(fail)],[3000,'lost',name,0]);
+  }
 });

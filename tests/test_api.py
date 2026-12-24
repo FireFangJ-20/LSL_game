@@ -84,6 +84,8 @@ class CoreAndAuthApiTests(ApiTestBase):
             "/js/games/chat_runner_walls.js", "/js/games/chat_runner_level.js",
             "/js/games/chat_runner.js", "/js/games/chat_runner_skills.js",
             "/img/chat_runner/canteen.svg", "/img/chat_runner/farm.svg", "/img/chat_runner/manga.svg",
+            "/js/games/chat_runner_boss.js", "/img/chat_runner/dawn.svg",
+            "/img/chat_runner/shadow.svg", "/audio/chat_runner_guitar.mp3",
             "/img/chat_runner/jiong.jpg", "/img/chat_runner/lanzhou.png", "/img/chat_runner/cow.png",
             "/img/chat_runner/lanzhou-daydream.png",
         ):
