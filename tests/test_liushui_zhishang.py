@@ -774,29 +774,45 @@ class BossBattleLogicTests(unittest.TestCase):
         self.assertEqual(snap["round"], round_before + 1)
         self.assertEqual(snap["activePetId"], replacement_id)
 
-    def test_shang_forced_switch_timeline_does_not_merge_player_action(self):
-        """【商可耍起】换宠帧只包含换宠结果，玩家后续行动必须作为独立帧记录。"""
+    def test_shang_forced_switch_requires_new_skill_choice_in_separate_action(self):
+        """【商可耍起】换宠后不沿用旧技能；玩家必须为登场囧哥重新选择行动。"""
         boss = STAGES[2]["bosses"][0]
         battle = LiuShuiZhiShangBattle(
             boss, self.make_team(6, level=2), rng=FixedRng(0.99), crit_enabled=False
         )
         initial_boss_hp = battle.boss_state["hp"]
         snap = battle.player_use_skill("ai_dui_le")
+        self.assertTrue(snap["pendingAction"])
+        self.assertEqual(snap["boss"]["lastSkill"], BOSS_SKILL_SHANG_KE_SHUA_QI)
         timeline = snap["timeline"]
-        self.assertEqual([frame["actor"] for frame in timeline], ["boss", "player"])
-        boss_frame, player_frame = timeline
+        self.assertEqual([frame["actor"] for frame in timeline], ["boss"])
+        boss_frame = timeline[0]
         self.assertEqual(boss_frame["skillName"], "商可耍起")
         self.assertEqual(boss_frame["state"]["boss"]["hp"], initial_boss_hp)
         self.assertEqual(len(boss_frame["logs"]), 1)
         self.assertIn("商可耍起", boss_frame["logs"][0]["text"])
         self.assertNotIn("诶对了", boss_frame["logs"][0]["text"])
         self.assertNotEqual(boss_frame["state"]["activePetId"], "pet_0001")
+        self.assertEqual(boss_frame["state"]["activePetId"], snap["activePetId"])
+        active_index = int(snap["activePetId"].split("_")[1]) - 1
+        # 原囧哥的技能没有消耗，新囧哥尚未行动
+        self.assertEqual(snap["team"][0]["pp"]["ai_dui_le"], 40)
+        self.assertEqual(snap["team"][active_index]["pp"]["ai_dui_le"], 40)
+        self.assertEqual(snap["boss"]["hp"], initial_boss_hp)
+
+        # 玩家再次选择技能，由新登场囧哥执行，BOSS 本回合不会再次行动
+        snap = battle.player_use_skill("ai_dui_le")
+        self.assertFalse(snap["pendingAction"])
+        self.assertEqual(snap["round"], 1)
+        self.assertEqual([frame["actor"] for frame in snap["timeline"]], ["player"])
+        player_frame = snap["timeline"][0]
         self.assertEqual(player_frame["skillName"], "诶对了")
         self.assertLess(player_frame["state"]["boss"]["hp"], initial_boss_hp)
         self.assertEqual(player_frame["state"]["activePetId"], boss_frame["state"]["activePetId"])
         self.assertEqual(len(player_frame["logs"]), 1)
         self.assertIn("诶对了", player_frame["logs"][0]["text"])
         self.assertNotIn("商可耍起", player_frame["logs"][0]["text"])
+        self.assertEqual(snap["team"][active_index]["pp"]["ai_dui_le"], 39)
 
     def test_player_first_timeline_keeps_each_action_state_separate(self):
         """先手玩家攻击帧与后手 BOSS 攻击帧各自只反映本帧的 HP 变化。"""
@@ -1306,7 +1322,7 @@ class BossBattleLogicTests(unittest.TestCase):
         self.assertEqual(snap["team"][2]["pp"]["yao_yan"], 9)
         self.assertEqual(snap["boss"]["lastSkill"], BOSS_SKILL_SHANG_KE_SHUA_QI)
 
-    def test_stage_three_shang_ke_shua_qi_new_pet_attacks_same_action_when_skill_matches(self):
+    def test_stage_three_shang_ke_shua_qi_does_not_inherit_matching_skill(self):
         boss = STAGES[2]["bosses"][0]
         team = self.make_team(3, level=2, skills=["yao_yan", "po_jie", "bu_shui_la", "chuan_xi"])
         battle = LiuShuiZhiShangBattle(
@@ -1319,6 +1335,16 @@ class BossBattleLogicTests(unittest.TestCase):
         }
         snap = battle.player_use_skill("yao_yan")
         self.assertEqual(snap["boss"]["lastSkill"], BOSS_SKILL_SHANG_KE_SHUA_QI)
+        self.assertTrue(snap["pendingAction"])
+        self.assertEqual(snap["round"], 1)
+        self.assertEqual(snap["activePetId"], "pet_0003")
+        self.assertEqual(snap["boss"]["hp"], 2640)
+        self.assertEqual(snap["team"][2]["pp"]["yao_yan"], 10)
+        self.assertEqual(snap["team"][0]["pp"]["yao_yan"], 10)
+        self.assertEqual(snap["team"][2]["hp"], 200)
+
+        # 重新选择技能后由新登场囧哥行动，BOSS 不再重复行动
+        snap = battle.player_use_skill("yao_yan")
         self.assertFalse(snap["pendingAction"])
         self.assertEqual(snap["round"], 1)
         self.assertEqual(snap["activePetId"], "pet_0003")
