@@ -1,6 +1,6 @@
 # 流水啦！LSL_V0.4.2「童灵快跑」—— 模块化联网游戏大厅
 
-LSL_V0.4.2（版本名称 **「童灵快跑」**）是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、称号系统（装配与展示）、道具仓库 / 道具商店（PP 药水等战斗道具）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 6 个子游戏席位（4 个已开放：**LOL哥真胆大**、**八圣农贸市场大战**、**流水之殇**、**灵跑**；2 个预留席位：**新游戏席位 · 五**、**新游戏席位 · 六**，等待开发者接入）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
+LSL_V0.4.2（版本名称 **「童灵快跑」**）是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、称号系统（装配与展示）、道具仓库 / 道具商店（PP 药水等战斗道具）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 6 个子游戏席位（5 个已开放：**LOL哥真胆大**、**八圣农贸市场大战**、**流水之殇**、**灵跑**、**回忆篇：军协的分裂**；1 个预留席位：**新游戏席位 · 六**，等待开发者接入）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
 
 > 协作开发请先阅读 **[docs/开发指南.md](docs/开发指南.md)**：其中写明了模块边界、HTTP 接口规范、新增接口/新增子游戏的完整步骤与客户端模块契约。
 
@@ -34,7 +34,9 @@ game/
 │       ├── liushui_zhishang.py  流水之殇关卡目录、背景对话与接口
 │       ├── liushui_zhishang_battle.py  流水之殇 BOSS 战斗规则（支持单/多 BOSS）
 │       ├── chat_runner.py    灵跑（单人跑酷）
-│       ├── slot5.py          预留游戏席位五（PlaceholderGame，等待接入）
+│       ├── military_club_split.py          回忆篇：军协的分裂（第五槽、接口）
+│       ├── military_club_split_engine.py   谈判规则、AI、表决
+│       ├── military_club_split_content.py  条款和剧情配置
 │       └── slot6.py          预留游戏席位六（PlaceholderGame，等待接入）
 ├── client/                   客户端（静态资源）
 │   ├── LSL_V0.4.2.html       客户端外壳（核心屏幕骨架 + 资源引用）
@@ -232,7 +234,7 @@ python3 -m unittest discover -s tests -v
 
 ## 游戏大厅（6 个子游戏席位）
 
-登录后进入游戏大厅，卡片由服务端 `GET /api/games` 返回的元数据动态渲染，当前共 6 个席位（4 个已开放 + 2 个预留）：
+登录后进入游戏大厅，卡片由服务端 `GET /api/games` 返回的元数据动态渲染，当前共 6 个席位（5 个已开放 + 1 个预留）：
 
 1. **LOL哥真胆大**：原版深夜潜行玩法，`Q` 喘气、`W` 抽纸、`E` 关耳机，坚持 60 秒到天亮；每局得分计入累计积分。**成功通关有 20% 概率掉落一只囧哥并直接进入隆昌厂房，每天 23:00-23:30 限时提升至 80%**（水系 30%、火系 30%、草系 30%、可可系 10%）。
 2. **八圣农贸市场大战**：在线 1V1 回合制对战（规则见下）。
@@ -246,7 +248,7 @@ python3 -m unittest discover -s tests -v
    - 心魔战中，基础牌每次升 2 级，专属牌每次升 1 级，均为 5 级封顶。「金钟罩」限时免疫飞踢，「高压水泵」增强水柱，「脱毛仪」缩短锁枪时间。换形时注意血条图标和两侧路牌。
    - 所有关卡发出「吉他弹唱」时都会播放约 12 秒的弹唱录音。可用右上角的声音按钮静音。
    - 五关分别奖励 5000–1 万、1–2 万、1.5–3 万、2–4 万、2.5–5 万积分，零厌烦满分。正式通关有 20% 概率掉落囧哥，掉落中水、火、草各 30%，可可 10%。练习和失败无奖励。
-5. **新游戏席位 · 五**（`slot_5`，预留）：第 5 个游戏席位虚位以待，`status: "coming_soon"`，服务端占位模块为 `app/games/slot5.py`。
+5. **回忆篇：军协的分裂**（`military_club_split`）：单人剧情谈判。扮演囧哥，在18次常规操作、3次紧急磋商内与 Kevin 协商五个议题，最终表决并获得 S/A/B/BE 结局。本关仅产生关卡评价，暂不计入账号积分。详见 [规则与开发说明](docs/军协的分裂.md)。
 6. **新游戏席位 · 六**（`slot_6`，预留）：第 6 个游戏席位虚位以待，`status: "coming_soon"`，服务端占位模块为 `app/games/slot6.py`。
 
 预留席位使用 `PlaceholderGame` 注册到 `build_game_registry()`，大厅自动显示「敬请期待」禁用卡片；其他开发者接入时在 `app/games/slot5.py` / `slot6.py` 或新的 `BaseGame` 模块中实现服务端规则，并新增对应客户端模块注册 `LSL.games.register` 即可，详见 `docs/开发指南.md`。
@@ -420,7 +422,7 @@ python3 -m unittest discover -s tests -v
 | POST | `/api/score` | 是 | `points`, `roundId`, 可选 `gameId`/`success`：累加 LOL哥真胆大 或灵跑得分（同一 `roundId` 只计一次）；`success: true` 时按规则判定囧哥掉落并在响应返回 `droppedPet` 与 `unlockedTitles`。服务器本地反外挂模块可能对异常上报返回 400 `SCORE_TOO_HIGH` 或 429 `SCORE_RATE_LIMITED` |
 | GET | `/api/leaderboard` | 是 | 积分排行榜：`[{rank, username, title}]`，不含积分；`title` 为已装配称号公开信息或 `null` |
 | GET | `/api/market/leaderboard` | 是 | 农贸市场排行榜：`[{rank, username, wins, games, winRate, title}]` |
-| GET | `/api/games` | 是 | 大厅全部子游戏卡片的元数据列表（当前 6 个：4 个已开放 + 2 个预留席位） |
+| GET | `/api/games` | 是 | 大厅全部子游戏卡片的元数据列表（当前 6 个：5 个已开放 + 1 个预留席位） |
 | GET | `/api/market/state` | 是 | 农贸市场/对局快照（轮询、心跳、触发超时与掉线处理；对局快照含 `animSeq` 与最近 `animations` 动画帧） |
 | POST | `/api/market/enter` | 是 | `{}`：进入农贸市场；满员返回 409 `MARKET_FULL`「人满了，你只能看着」 |
 | POST | `/api/market/leave` | 是 | `{}`：离开农贸市场；对战中离开判负 |
@@ -431,7 +433,6 @@ python3 -m unittest discover -s tests -v
 | GET | `/api/liushui_zhishang/stage?stageId=...` | 是 | 单个关卡详情 `stage`（含 `background`、`dialogues`、`choices.enter/decline`、`bosses`（含 `passive`）、`battleDialogues.win/lose`、`titleGate`/`battleAvailable`（仅带称号检测的关卡）、`extra`、`unlocked`、`cleared`）；未解锁返回 403 `STAGE_LOCKED`，缺少/不存在返回 400 `INVALID_STAGE` / 404 `STAGE_NOT_FOUND` |
 | POST | `/api/liushui_zhishang/battle/start` | 是 | `{"stageId": "..."}`：开始已开放关卡战斗（当前主线 `stage_01`～`stage_04` 与外传 `stage_extra_01`）；返回 `stage`、`battle`（回合快照）、`skillCatalog`、`progress`；未解锁 403 `STAGE_LOCKED`，未装配关卡前置称号 403 `STAGE_TITLE_REQUIRED`，未开发关卡 409 `STAGE_COMING_SOON`「敬请期待」 |
 | POST | `/api/liushui_zhishang/battle/action` | 是 | `{"skill": "ai_dui_le"}` 使用当前囧哥携带的技能；`{"action": "switch", "petId": "..."}` 切换囧哥（通常消耗行动；`awaitingSwitch=true` 时用于选择倒下后的替补且不消耗额外回合）；或 `{"action": "item", "itemId": "pp_potion"}` 使用道具（回复场上囧哥所有技能 10 PP，消耗本回合行动，库存不足 409 `NO_ITEM`）；返回最新 `battle` 快照（含 `pendingAction`、`awaitingSwitch`、`timeline` 动画帧，`pendingAction=true` 表示【商可耍起】强制换上的囧哥等待玩家重新选择本回合行动；`awaitingSwitch=true` 表示当前囧哥倒下，需先选择下一只存活的囧哥登场），战斗结束时附带 `stageCleared`、`clearedStages`、`pointsReward`、`unlockedTitles`、`progress`、`user`、`items`、`message` |
-
 静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*`、`client/img/*`、`client/audio/*` 下的在线资源；`/LSL_V0.4.2.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
 
 ## 说明与限制
