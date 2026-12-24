@@ -33,6 +33,7 @@ from app.titles import (
     TITLE_LIU_SHUI_LA,
     TITLE_LONG_CHANG_DA_SHU,
     TITLE_ORDER,
+    TITLE_SHUI_FEI_ZU_A,
     TITLE_TONG_LING_KUAI_PAO,
     TITLE_UMEU_QUN_ZHU,
     TITLE_ZOU_CHU_CHU_ZU_WU,
@@ -68,6 +69,7 @@ class TitleModelStorageTests(unittest.TestCase):
                 TITLE_CHONG_PO_MENG_JING,
                 TITLE_KE_KE_XI_LI_DE_JIONG,
                 TITLE_TONG_LING_KUAI_PAO,
+                TITLE_SHUI_FEI_ZU_A,
             ),
         )
         catalog = title_catalog()
@@ -286,7 +288,7 @@ class TitleApiTests(unittest.TestCase):
         status, data = self.request("GET", "/api/titles", token=token)
         self.assertEqual(status, 200, data)
         self.assertEqual(data["obtainedCount"], 0)
-        self.assertEqual(data["total"], 9)
+        self.assertEqual(data["total"], len(TITLE_ORDER))
         self.assertEqual(data["equippedTitle"], "")
         self.assertIsNone(data["equippedTitleInfo"])
         self.assertEqual(data["unlockedTitles"], [])
@@ -301,6 +303,7 @@ class TitleApiTests(unittest.TestCase):
             TITLE_CHONG_PO_MENG_JING,
             TITLE_KE_KE_XI_LI_DE_JIONG,
             TITLE_TONG_LING_KUAI_PAO,
+            TITLE_SHUI_FEI_ZU_A,
         })
         for item in data["titles"]:
             self.assertFalse(item["obtained"])

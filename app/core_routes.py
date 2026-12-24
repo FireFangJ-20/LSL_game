@@ -69,6 +69,9 @@ def register_core_routes(router, storage, sessions, games, anti_cheat=None):
                     )
                 before_titles = set(owned_title_ids(user))
                 user["totalPoints"] += points
+                stage_hook = getattr(target_game, "on_stage_cleared", None)
+                if success and stage_hook:
+                    stage_hook(user, body.get("stage"))
                 if drop_hook is not None:
                     extra_reward = drop_hook(user, db)
                 if not success and game_id and round_id and body.get("success") is False:

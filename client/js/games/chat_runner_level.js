@@ -3,6 +3,7 @@
   'use strict';
   const {course,makeWall,hitFor,moveMs,timing,body}=LSL.runnerWalls;
   const skills=LSL.runnerSkills;
+  const boss=LSL.runnerBoss;
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
   const bufferMs=120;
   const rushGap=400;
@@ -61,12 +62,18 @@
   ];
 
   function create(practice=false,greeting='诶对了',stage=1,seed=Math.random()*4294967296) {
-    const s={practice,stage,goal:practice?100:[0,100,200,420][stage],tiredMax:100,fullSpeed:false,time:0,distance:0,index:0,like:12,tired:0,hits:0,mistakes:0,
+    const s={practice,stage,goal:practice?100:[0,100,200,420,560,320][stage],tiredMax:100,fullSpeed:false,time:0,distance:0,index:0,like:12,tired:0,hits:0,mistakes:0,
       ramp:{at:0,origin:0,from:practice?1.45:1.7,to:practice?1.45:1.8,ms:5200},
       move:{from:0,to:0,start:0},action:{dir:0,start:0,end:0},buffer:0,
       phase:'normal',rushStart:null,rushRows:[],fragments:[],bricks:0,
       coldAt:10000,coldSince:0,replies:[],outcome:null};
-    if (stage===3 && !practice) s.build=skills.start(seed);
+    if (stage>=3 && !practice) s.build=skills.start(seed);
+    if (stage===5 && !practice) s.boss=boss.create();
+    if (stage>=4 && !practice) {
+      s.gear={shield:false,magnetUntil:0};
+      s.ramp.from=2.08;
+      s.ramp.to=2.15;
+    }
     if (practice) normal(s);
     else {
       // 问候独占一面光屏，不占普通墙序号，也不计入兴趣命中。
@@ -85,16 +92,29 @@
   function normal(s) {
     // 触发预告的必定是一次兴趣命中，故恢复时总有完整的十秒。
     // 只在最后一排穿线时重启，避免逐帧累加暂停时长产生误差。
-    if (s.phase==='rush') resetCold(s);
+    if (s.phase==='rush') {
+      resetCold(s);
+      if (s.gear && s.gear.frozen>0) {
+        s.gear.magnetUntil=s.time+s.gear.frozen;
+        s.gear.frozen=0;
+      }
+    }
     const template=s.practice?course[s.index]:s.build?skills.wall(s):s.stage===2?secondWall(s):course[route[s.index%route.length]];
     // 一面墙生成后锁定穿线时间，分数只改变下一面。间隔以 10 ms 为单位。
-    const gap=s.build?2200-10*Math.round(124*excitement(s)):
+    const gap=s.boss?boss.change(s):s.gear?1850-10*Math.round(101*excitement(s)):s.build?2200-10*Math.round(124*excitement(s)):
       Math.max(s.stage===2 && !s.fullSpeed?1010:1000,3200-10*Math.round(220*excitement(s)));
     const at=s.practice?template.at:s.time+gap;
     s.next=makeWall({...template,at},s.index,s);
     if (s.build) {
       // 金币在话题前抵达。宽绿屏的两条道都能领到同一份工资。
-      s.next.coins=[s.next.at-340,s.next.at-130];
+      const row=s.next;
+      if (s.boss) boss.hazards(s,row);
+      row.coins=s.gear?[row.at-210,row.at-70]:[row.at-340,row.at-130];
+      // 第 3 面前给磁铁，接着每八面轮换。已有护盾时改给磁铁。
+      if (s.gear && s.index%8===2) {
+        const kind=s.index%16===10 && !s.gear.shield?'shield':'magnet';
+        row.pickup={kind,at:row.at-330};
+      }
     }
     s.phase='normal';
   }
@@ -104,7 +124,7 @@
     const p=clamp((t-move.start)/moveMs,0,1);
     const x=move.from+(move.to-move.from)*p*p*(3-2*p);
     const lane=Math.abs(x)===.5 ? move.to : Math.round(x);
-    const elapsed=t-action.start, motion=timing(action.dir);
+    const elapsed=t-action.start, motion=timing(action.dir,s);
     // 延长腾空和贴地的时间，起手和收招仍在判定边界到位。
     const extent=action.dir ? clamp(Math.min(elapsed/motion.first,
       (motion.duration-elapsed)/(motion.duration-motion.last)),0,1) : 0;
@@ -119,7 +139,7 @@
     const row=s.next;
     if (!row || s.phase!=='normal' || s.time<row.cueAt || !row.level) return null;
     const left=row.at-s.time;
-    const motion=timing(row.level);
+    const motion=timing(row.level,s);
     const buffered=s.buffer===row.level;
     const start=buffered?s.action.end:s.action.start;
     const covered=(buffered || (!s.buffer && s.action.dir===row.level)) &&
@@ -130,7 +150,7 @@
   }
 
   function startAction(s,dir) {
-    s.action={dir,start:s.time,end:s.time+timing(dir).duration};
+    s.action={dir,start:s.time,end:s.time+timing(dir,s).duration};
     s.buffer=0;
   }
   function control(s,dir) {
@@ -159,9 +179,9 @@
 
   function retarget(s) {
     if (s.practice) return;
-    const to=(1.8+(s.build?1.7:1.55)*excitement(s))*(s.phase==='normal'?1:1.35);
+    const to=s.boss?(s.boss.form.gap===1000?4.4:2.8):(s.gear?2.15+1.85*excitement(s):1.8+(s.build?1.7:1.55)*excitement(s))*(s.phase==='normal'?1:1.35);
     if (to===s.ramp.to) return;
-    const ms=s.phase==='warning'?1600:s.phase==='rush'?rushGap:Math.min(1500,s.next.gap);
+    const ms=s.boss?320:s.phase==='warning'?1600:s.phase==='rush'?rushGap:Math.min(1500,s.next.gap);
     s.ramp={at:s.time,origin:s.distance,from:speed(s),to,ms};
   }
 
@@ -193,7 +213,14 @@
   function settle(s) {
     if (s.practice) return;
     if (s.reason==='taboo' || s.tired>=s.tiredMax) s.outcome='lost';
-    else if (s.like>=s.goal) s.outcome='won';
+    else if (s.boss) {
+      if (s.boss.hp===0) s.outcome='won';
+      else if (s.like>=s.goal && !s.boss.power) {
+        s.boss.power=s.time+20000;
+        s.boss.lock=0;
+        s.boss.nextShot=Math.max(s.time,s.boss.nextShot);
+      }
+    } else if (s.like>=s.goal) s.outcome='won';
     if (s.outcome) {
       s.next=null;
       s.choices=null;
@@ -208,8 +235,19 @@
       if (s.fragments.length===4) {
         item={name:'板砖消息',brick:true,value:-20,parts:s.fragments};
         s.fragments=[];
-        s.bricks++;
       }
+    }
+    // 护盾拦下整条误发，黑墙、普通碎句和冷场不消耗护盾。
+    if (s.boss && boss.immune(s) && !item.good) {
+      s.result={at:s.time,...poseAt(s),blocked:true,name:item.name};
+      events.push({type:'blocked',immune:true,item:s.result});
+      return;
+    }
+    if (s.gear?.shield && !item.good && !item.taboo && !item.fragment) {
+      s.gear.shield=false;
+      s.result={at:s.time,...poseAt(s),blocked:true,name:item.name};
+      events.push({type:'blocked',item:s.result});
+      return;
     }
     let trigger=false;
     if (item.greeting) {
@@ -231,6 +269,7 @@
       s.mistakes++;
     } else if (!item.fragment) {
       s.like=Math.max(0,s.like+item.value);
+      if (item.brick) s.bricks++;
       const penalty=skills.penalty(s,item.brick?36:24);
       item={...item,penalty};
       s.tired=Math.min(s.tiredMax,s.tired+penalty);
@@ -245,7 +284,8 @@
     if (trigger) {
       s.phase='warning';
       s.rushStart=s.time+1600;
-      s.mirror=s.build?.gate===2;
+      if (s.gear) s.gear.frozen=Math.max(0,s.gear.magnetUntil-s.time);
+      s.mirror=s.build?.gate%2===0;
       s.rushRows=rush.map((items,i)=>({
         items:s.mirror?items.map(it=>({...it,lane:-it.lane})):items,
         at:s.rushStart+rushGap*(i+1)
@@ -297,7 +337,8 @@
     const until=s.time+delta;
     const events=[];
     while (!s.outcome && !s.choices && s.time<until) {
-      const next=Math.min(until,s.next?.coins?.[0]??Infinity,s.next?.at??Infinity,s.replies[0]?.at??Infinity,
+      const shot=s.boss?boss.shotAt(s.boss):Infinity;
+      const next=Math.min(until,shot,s.next?.wave?.at??Infinity,s.next?.pickup?.at??Infinity,s.next?.coins?.[0]??Infinity,s.next?.at??Infinity,s.replies[0]?.at??Infinity,
         s.phase==='warning'?s.rushStart:Infinity,s.practice?20000:s.coldAt,
         s.buffer?s.action.end:Infinity);
       s.distance=distanceAt(s,next);
@@ -309,15 +350,28 @@
         s.rushIndex=0;
         s.next=s.rushRows[0];
       }
+      if (s.next?.wave?.at===s.time) boss.impact(s,poseAt(s));
+      if (s.next?.pickup?.at===s.time) {
+        const {kind}=s.next.pickup;
+        s.next.pickup=null;
+        if (s.next.green.lanes.includes(poseAt(s).lane)) {
+          if (kind==='shield') s.gear.shield=true;
+          else s.gear.magnetUntil=s.time+6000;
+          events.push({type:'pickup',kind});
+        }
+      }
       if (s.next?.coins?.[0]===s.time) {
         s.next.coins.shift();
-        if (s.next.green.lanes.includes(poseAt(s).lane)) {
-          events.push({type:'coin',amount:skills.collect(s.build)});
+        const magnet=s.gear?.magnetUntil>s.time;
+        if (magnet || s.next.green.lanes.includes(poseAt(s).lane)) {
+          // 磁铁每面墙再吸一枚路肩金币。两枚都享受涨薪，普通宽屏仍只发一份。
+          const amount=skills.collect(s.build)+(magnet && !s.next.coins.length?skills.collect(s.build):0);
+          events.push({type:'coin',amount});
         }
       }
       if (s.next && s.time>=s.next.at) cross(s,events);
       if (!s.practice && s.reason!=='taboo' && s.time>=s.coldAt) {
-        if (s.tired<s.tiredMax) {
+        if (s.tired<s.tiredMax && !(s.boss && boss.immune(s))) {
           const penalty=skills.penalty(s,2);
           s.tired=Math.min(s.tiredMax,s.tired+penalty);
           if (penalty) s.reason='cold';
@@ -325,6 +379,7 @@
         }
         s.coldAt+=1000;
       }
+      if (shot===s.time && s.boss.lock<=s.time) boss.shoot(s);
       settle(s);
       if (s.practice && s.time>=20000) s.outcome='practice';
       while (s.replies.length && s.time>=s.replies[0].at) {

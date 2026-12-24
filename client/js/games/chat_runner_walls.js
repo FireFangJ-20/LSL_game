@@ -5,7 +5,14 @@
   const jump={duration:960, first:90, last:870};
   const slide={duration:900, first:50, last:850};
   const run={duration:0, first:0, last:0};
-  const timing=level=>level===1 ? jump : level===-1 ? slide : run;
+  // 第四关极速间隔 840 ms，缩短收招，仍能提前约 3/4 秒做动作。
+  const quickJump={duration:820,first:80,last:750};
+  const quickSlide={duration:780,first:50,last:730};
+  function timing(level,player) {
+    if (!level) return run;
+    if (player?.gear) return level===1?quickJump:quickSlide;
+    return level===1?jump:slide;
+  }
   const fun = {name:'日常趣事',value:8};
   const guitar = {name:'吉他弹唱',value:12};
   const course = [
@@ -40,16 +47,17 @@
     const {move,action,buffer}=player;
     const cueAt=Math.max(player.time+(player.practice && index?620:0),step.at-1650);
     // 已经预输入了另一动作时，保留完整的恢复、换道和起跳时间。
-    const free=action.end+timing(buffer).duration;
+    const free=action.end+timing(buffer,player).duration;
     // 极速段不能延后穿线。横移与跳滑独立，上一动作太晚时按已排队的身位留出口。
-    const fixed=player.fullSpeed;
+    const fixed=player.boss || player.fullSpeed || (player.gear && step.at-player.time<=1100);
     const ready=Math.max(cueAt+300,move.start+moveMs,buffer && !fixed?free:0);
     if (fixed && free+340>step.at) {
       const elapsed=step.at-action.end;
-      const jumping=buffer===1 && elapsed>=jump.first && elapsed<=jump.last;
+      const queued=timing(buffer,player);
+      const jumping=buffer===1 && elapsed>=queued.first && elapsed<=queued.last;
       step={...step,level:jumping?1:0,wide:player.build && step.wide};
     }
-    const motion=timing(step.level);
+    const motion=timing(step.level,player);
     const lead=!buffer && step.at-player.time<=1200 && step.level ? 240 : (motion.first+motion.last)/2;
     const earliest=lane=>Math.max(ready+Math.abs(lane-move.to)*(moveMs+80),free)+lead+100;
     // 先择可达道，再放整块绿屏。必要时改变道或推迟到达，保持形状和格数。
@@ -75,9 +83,12 @@
     if (step.taboo) {
       const blocked=items.filter(item=>!item.good && item.levels.length===3);
       const trap=blocked.find(item=>item.lanes[0]===move.to) || blocked[index%blocked.length];
-      trap.name='丝袜';
-      trap.taboo=true;
-      delete trap.value;
+      for (const panel of step.doubleTrap?blocked:[trap]) {
+        const first=step.tabooName||'丝袜';
+        panel.name=panel===trap?first:first==='丝袜'?'看看脚':'丝袜';
+        panel.taboo=true;
+        delete panel.value;
+      }
     }
     return {at,cueAt,gap:at-player.time,green,items,reply:step.reply,level:step.level};
   }

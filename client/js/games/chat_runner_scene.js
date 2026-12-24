@@ -347,23 +347,70 @@
       }
     }
 
+    function toolBadge(x,y,kind,k) {
+      const magnet=kind==='magnet',color=magnet?'#ffa7f4':'#72eeff';
+      c.save();
+      c.translate(x,y);
+      c.scale(k,k);
+      glow(0,0,55,color+'ac');
+      path([[-30,-17],[-17,-30],[17,-30],[30,-17],[30,17],[17,30],[-17,30],[-30,17]],'#191839',color,4);
+      if (magnet) {
+        path([[-13,-14],[-13,8],[-8,14],[8,14],[13,8],[13,-14]],null,'#ff68bb',10);
+        for (const sign of [-1,1]) rect(13*sign-5,-18,10,9,'#fff');
+      } else {
+        path([[-17,-12],[0,-19],[17,-12],[14,7],[0,20],[-14,7]],'#1ca1dd',color,3);
+        path([[-8,-2],[-1,5],[9,-7]],null,'#fff',4);
+      }
+      c.restore();
+    }
+    function shieldBubble(x,y) {
+      c.save();
+      glow(x,y,110,'#2cb6ff52');
+      c.strokeStyle='#75edff';
+      c.lineWidth=3;
+      c.beginPath();
+      c.ellipse(x,y,84,94,0,0,Math.PI*2);
+      c.stroke();
+      c.lineWidth=6;
+      c.beginPath();
+      c.ellipse(x,y,77,87,0,3.65,4.28);
+      c.stroke();
+      c.restore();
+    }
+
     // 金币平贴跑道前进，提前穿线，让玩家在话题墙到达前看到工资入账。
-    function salary(state) {
+    function salary(state,pose) {
       const row=state.next;
       if (!row?.coins) return;
       const {distanceAt}=LSL.runnerLevel;
       const start=distanceAt(state,row.at-row.gap);
-      for (const at of row.coins) {
+      const progress=at=>{
         const end=distanceAt(state,at);
-        const p=1-(end-state.distance)/Math.min(4.15,end-start);
+        return 1-(end-state.distance)/Math.min(4.15,end-start);
+      };
+      if (row.pickup) {
+        const {at,kind}=row.pickup;
+        const z=wallDepth(Math.max(0,progress(at)));
+        for (const lane of row.green.lanes) {
+          const side=lane>0?-1:1;
+          toolBadge(cx+(lane+side*.32)*span(z),depth(z)+16,kind,.68+z*.4);
+        }
+      }
+      for (const at of row.coins) {
+        const p=progress(at);
         if (p<=0) continue;
         const z=wallDepth(p);
-        for (const lane of row.green.lanes) {
+        const side=at===row.coins.at(-1)?1:-1;
+        const magnetic=state.gear?.magnetUntil>at;
+        // 吸附时额外一枚从路肩飞来，普通工资也会偏向玩家所在的道。
+        const sources=magnetic && side===1?[...row.green.lanes,-1.6]:row.green.lanes;
+        for (const lane of sources) {
           c.save();
           c.globalAlpha=Math.min(1,p*7);
-          // 把两枚币分置在同一道两侧，避免在中道时全部被角色挡住。
-          const side=at===row.at-130?1:-1;
-          c.translate(cx+(lane+side*.35)*span(z),depth(z)+7);
+          const pull=magnetic?p*p:0;
+          const offset=lane===-1.6?-.37:side*.35;
+          const x=(lane+(pose.x-lane)*pull+offset)*span(z);
+          c.translate(cx+x,depth(z)+7-32*Math.sin(p*Math.PI)*pull);
           const k=.55+.55*z;
           c.scale(k,k);
           glow(0,0,45,'#ffbe29cc');
@@ -435,6 +482,130 @@
       rect(cx-1.47*laneWidth,base-3,laneWidth*2.94,6,'#ffb869');
     }
 
+    const guise=new Image();
+    guise.src='img/chat_runner/lanzhou.png';
+    // 心魔悬在光屏上沿。腿、飞踢和状态栏使用同一形态配色。
+    function demon(state,pose) {
+      const b=state.boss,t=state.time,form=b.form;
+      const color=form?.color||pink;
+      const cy=(portrait?412:184)+Math.sin(t/260)*5;
+      const size=portrait?1.44:.91;
+      c.save();
+      c.translate(cx,cy);
+      c.scale(size,size);
+      glow(0,3,118,'#f82c91c9');
+      c.lineWidth=3;
+      c.strokeStyle=color;
+      c.setLineDash([24,7,3,7]);
+      c.lineDashOffset=-t*.04;
+      c.beginPath();c.ellipse(0,0,74,42,0,0,Math.PI*2);c.stroke();
+      c.setLineDash([]);
+      for (const side of [-1,1]) {
+        c.save();
+        c.scale(side,1);
+        path([[25,8],[59,-21],[94,-15],[119,-32],[102,1],[81,2],[91,18],[59,13],[42,26]],'#270d44',pink,3);
+        path([[47,11],[77,-7],[97,-8]],null,color,3);
+        path([[16,-18],[46,-49],[42,-19],[28,-5]],'#240b36',pink,3);
+        c.translate(11,37);
+        c.rotate(.18*side*Math.sin(t/230)-.12);
+        const legs=form?.name==='黑丝'?'#251634':form?.name==='白丝'?'#fff':'#ffc2a0';
+        rect(-8,-3,15,36,ink);
+        rect(-6,0,11,30,legs);
+        rect(-7,26,20,9,ink);
+        rect(-5,26,16,6,legs);
+        c.restore();
+      }
+      path([[-23,14],[23,14],[33,46],[-33,46]],'#432657','#ff779b',3);
+      if (guise.naturalWidth) {
+        c.imageSmoothingEnabled=false;
+        c.drawImage(guise,-39,-35,78,72);
+      }
+      rect(-18,-2,35,5,'#6d133abb');
+      for (const dx of [-14,9]) rect(dx,-2,7,4,'#ff3841');
+      c.restore();
+      if (t-b.lastShot>=100 || t<b.lock) return;
+      // 水柱沿角色的真实位置瞄准心魔，留出光屏中央的文字。
+      const side=pose.x<-.35?-1:1;
+      const x=cx+pose.x*laneWidth+side*58,y=line-cellH*(1+pose.jump-.5*pose.slide)-7;
+      const ty=cy+size*22;
+      const hot=b.power>t;
+      c.save();
+      c.lineCap='round';
+      c.beginPath();c.moveTo(x,y);
+      const bend=side*(portrait?150:215);
+      c.bezierCurveTo(x+bend,y-145,cx+bend*1.7,ty+35,cx,ty);
+      for(const [wide,paint] of [[hot?32:22,hot?'#ffbd4577':'#0276e88a'],[12,hot?'#ffdf56':'#24e1ff'],[4,'#ffffff']]) {
+        c.strokeStyle=paint;c.lineWidth=wide;c.stroke();
+      }
+      c.setLineDash([8,35]);
+      c.lineDashOffset=-t*.52;c.lineWidth=8;c.stroke();
+      for (let i=0;i<14;i++) {
+        const u=(t/265+i/14)%1,a=i*2.4;
+        rect(cx+Math.cos(a)*u*60,ty+Math.sin(a)*u*37+u*u*18,5,6,i%2?mint:'#fff');
+      }
+      c.restore();
+    }
+
+    function cannon(state,pose) {
+      const side=pose.x<-.35?-1:1;
+      c.save();
+      c.translate(cx+pose.x*laneWidth,line-cellH*(1+pose.jump-.5*pose.slide));
+      c.scale(side,1);
+      c.translate(44,8);
+      c.rotate(.75);
+      const locked=state.boss.lock>state.time;
+      rect(-12,-27,25,46,ink);
+      rect(-8,-21,17,36,locked?'#c67ccd':'#30ccff');
+      rect(-4,-19,5,29,'#e9ffff');
+      rect(-15,-25,31,12,ink);
+      rect(-12,-23,25,7,locked?'#fd4a90':'#ffcf54');
+      rect(-12,7,24,8,ink);
+      c.restore();
+    }
+
+    function wave(state) {
+      const row=state.next,attack=row.wave;
+      if(!attack) return;
+      const u=1-(attack.at-state.time)/(row.gap/2);
+      const d=wallDepth(.47+.53*u),size=span(d),rh=cellH*size/laneWidth;
+      const y=depth(d);
+      c.save();
+      c.textAlign='center';c.textBaseline='middle';
+      for(const {lane,level,kind} of attack.cells) {
+        const x=cx+lane*size,cy=y-(level+1.5)*rh;
+        c.save();c.translate(x,cy);
+        const kick=kind==='飞踢',fruit=kind==='可可果';
+        const color=kick?'#ff627f':fruit?'#ffbd5d':'#de8aff';
+        const width=kick?size*.93:size*.65;
+        rect(-width/2,-rh*.45,width,rh*.9,kick?'#560e35da':'#1a1038e8');
+        c.strokeStyle=color;c.lineWidth=3;c.strokeRect(-width/2,-rh*.45,width,rh*.9);
+        const z=rh/78;
+        c.scale(z,z);
+        if(kick) {
+          c.translate(-20,0);c.rotate(.22+u*.25);
+          const fill=state.boss.form.name==='黑丝'?'#2e1947':state.boss.form.name==='白丝'?'#fff':'#ffc49e';
+          for (const n of [0,1,2]) rect(-91+n*6,-16+n*13,43-n*6,4,'#fb7290');
+          path([[-44,-19],[10,-25],[22,-6],[44,-6],[55,1],[54,17],[42,23],[0,23],[-13,12],[-42,14]],fill,'#ff96ab',4);
+          path([[13,-21],[5,-4],[4,14]],null,'#b47492',3);
+          c.rotate(-.22-u*.25);
+          c.font='900 27px sans-serif';c.fillStyle='#fff';c.fillText('踢',101,0);
+        } else {
+          if (fruit) {
+            c.translate(-52,0);
+            c.beginPath();c.ellipse(0,3,16,24,.48,0,Math.PI*2);c.fillStyle='#af512a';c.fill();c.stroke();
+            path([[4,-16],[10,-30],[27,-27],[13,-17]],'#97f67b');
+            path([[4,-14],[-7,-3],[-11,17]],null,'#ffcb66',4);
+            c.translate(52,0);
+          } else {
+            c.beginPath();c.moveTo(-57,20);c.bezierCurveTo(-5,18,-80,-12,-27,-23);c.stroke();
+          }
+          c.font='900 26px sans-serif';c.fillStyle=color;c.fillText(kind,18,0);
+        }
+        c.restore();
+      }
+      c.restore();
+    }
+
     function draw(state, pose, time, cue, daydream) {
       const showDream=daydream && dream.naturalWidth>0;
       if (dreamSky!==showDream) skyline(showDream);
@@ -446,17 +617,24 @@
         const gap = portrait?201:314;
         for (const side of [-1,1]) {
           card(cx+side*gap, (portrait?615:403)+Math.sin(time*2+side)*5,portrait ? .85 : 1,
-            state.build?(side<0?'领工资':'选技能'):state.stage===2?(side<0?'拼豆':'星露谷'):(side<0?'日常趣事':'高中故事'),0,state.stage>=2 || side<0,side*.085);
+            state.boss?(side<0?'水柱连射':'双倍伤害'):state.gear?(side<0?'工资磁铁':'防撞护盾'):state.build?(side<0?'领工资':'选技能'):state.stage===2?(side<0?'拼豆':'星露谷'):(side<0?'日常趣事':'高中故事'),0,state.stage>=2 || side<0,side*.085);
+        }
+        if (state.gear && !state.boss) {
+          for (const side of [-1,1]) toolBadge(cx+side*gap,portrait?551:337,side<0?'magnet':'shield',.92);
         }
         hero(cx,portrait?805:513,time,portrait?1.43:1.26,0,0,0);
         return;
       }
 
+      if (state.boss) demon(state,pose);
       if (state.phase==='rush') rushTrack(state);
-      else if (state.next) { wall(state,cue); salary(state); }
+      else if (state.next) { wall(state,cue); salary(state,pose); }
+      if (state.next?.wave) wave(state);
       const x = cx+pose.x*laneWidth;
       rect(x-65,line-5,130,10,'#edffff');
       hero(x,line,time,1,pose.jump,pose.slide,pose.lean);
+      if (state.boss) cannon(state,pose);
+      if (state.gear?.shield || state.boss?.power>state.time) shieldBubble(x,line-heightOf(pose.level));
       // 每个括号代表实际参与判定的一格。
       for (const level of LSL.runnerWalls.body[pose.level]) {
         const bottom=line-cellH*(level+1)-5;
@@ -474,7 +652,7 @@
             const r = 57+age*.18;
             c.globalAlpha=1-age/600;
             rect(cx+state.result.lane*laneWidth+Math.cos(a)*r,line-heightOf(state.result.level)+Math.sin(a)*r,7,7,
-              state.result.fragment?'#ddd6ff':state.result.good ? mint : pink);
+              state.result.blocked?'#72eeff':state.result.fragment?'#ddd6ff':state.result.good ? mint : pink);
           }
           c.globalAlpha=1;
         }

@@ -28,6 +28,8 @@ TITLE_CHONG_PO_MENG_JING = "chong_po_meng_jing"
 TITLE_KE_KE_XI_LI_DE_JIONG = "ke_ke_xi_li_de_jiong"
 TITLE_TONG_LING_KUAI_PAO = "tong_ling_kuai_pao"
 
+TITLE_SHUI_FEI_ZU_A = "shui_fei_zu_a"
+
 TITLE_ORDER = (
     TITLE_LIU_SHUI_LA,
     TITLE_JIONG_GE_HE_NI_WAN,
@@ -38,6 +40,7 @@ TITLE_ORDER = (
     TITLE_CHONG_PO_MENG_JING,
     TITLE_KE_KE_XI_LI_DE_JIONG,
     TITLE_TONG_LING_KUAI_PAO,
+    TITLE_SHUI_FEI_ZU_A,
 )
 
 TITLE_CATALOG = {
@@ -96,6 +99,13 @@ TITLE_CATALOG = {
         "emoji": "🍫",
         "theme": "pet",
         "description": "得到一只可可系的囧哥即可获得",
+    },
+    TITLE_SHUI_FEI_ZU_A: {
+        "id": TITLE_SHUI_FEI_ZU_A,
+        "name": "水肥足啊",
+        "emoji": "🌊",
+        "theme": "water",
+        "description": "在灵跑第五关击败心魔，完成第一大关",
     },
     TITLE_TONG_LING_KUAI_PAO: {
         "id": TITLE_TONG_LING_KUAI_PAO,
