@@ -681,28 +681,7 @@ class LiuShuiZhiShangBattle:
             if boss_skill == BOSS_SKILL_SHANG_KE_SHUA_QI:
                 switched = self._apply_boss_skill(boss_skill, pet)
                 if switched and not self.finished:
-                    new_pet = self.active_pet
-                    if (skill_id in new_pet["skills"]
-                            and new_pet["pp"].get(skill_id, 0) > 0):
-                        # 先记录 BOSS 强制换宠帧，再结算新登场囧哥的后续行动帧
-                        self._record_timeline(
-                            "boss", "skill", boss_skill, boss_skill_name,
-                            {"target": "player", "forcedSwitch": True}
-                        )
-                        # 新登场的囧哥携带同一技能：本回合直接用它完成玩家选择的行动
-                        new_pet["pp"][skill_id] -= 1
-                        self._apply_player_action(new_pet, skill_id)
-                        if self.boss_state["hp"] <= 0:
-                            self._handle_boss_defeated()
-                        if new_pet["hp"] <= 0 and not self.finished:
-                            self._handle_active_faint()
-                        self._record_timeline("player", "skill", skill_id, player_skill_name,
-                                              {"target": "boss"})
-                        before = self._hp_signature()
-                        self._end_round()
-                        self._record_round_end_if_changed(before)
-                        return self.snapshot()
-                    # 新囧哥没有该技能：本回合尚未结束，等待玩家为它选择行动
+                    # 强制换上的囧哥不继承玩家原先选择的技能，本回合等待重新选择行动
                     self.pending_attack = True
                     self._record_timeline(
                         "boss", "skill", boss_skill, boss_skill_name,

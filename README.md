@@ -308,7 +308,7 @@ python3 -m unittest discover -s tests -v
   - BOSS **老师傅我爱我家**（火系）：六项数值为体力 **2640**、攻击 90、防御 90、特攻 90、特防 90、速度 90；四个技能 PP 无限：
     - **有！**：必定后手（`priority: -1`），模仿囧哥本回合使用的技能效果；攻击技能按 BOSS 自身数值与玩家重新结算，属性技能同样复制效果（如模仿【破解】降低玩家防御/特防、模仿【补水啦】强化自身等）。
     - **测井车出击输**：50% 概率随机击杀一名玩家场下的存活囧哥（不会击杀当前出战囧哥；冷却 6 回合）。
-    - **商可耍起**：必定先手（`priority: 1`），强制随机将一名场下存活囧哥换上并重置临时能力等级；新登场的囧哥本回合仍可攻击：若它携带玩家本次选择的技能，则直接由它完成该行动；否则返回快照 `pendingAction: true`，下一次 `/battle/action` 由新囧哥执行且 BOSS 不会再次行动（也可选择切换消耗本回合）。冷却 6 回合。
+    - **商可耍起**：必定先手（`priority: 1`），强制随机将一名场下存活囧哥换上并重置临时能力等级；新登场的囧哥本回合仍可攻击，但不会沿用玩家原先选择的技能：返回快照 `pendingAction: true`，由玩家为它重新选择技能或道具，下一次 `/battle/action` 由新囧哥执行且 BOSS 不会再次行动（也可选择切换消耗本回合）。冷却 6 回合。
     - **项目部栖息**：自身防御、特防等级 +1（BOSS 在防御/特防等级均未达到 +3 时使用，冷却 6 回合）。
   - 出招逻辑：有可强制切换的场下囧哥且【商可耍起】冷却结束时优先使用【商可耍起】；有场下囧哥且【测井车出击输】冷却结束时使用【测井车出击输】；防御/特防等级未满 +3 且【项目部栖息】冷却结束时使用【项目部栖息】；其余回合使用【有！】。
   - 平衡基准：按 6 只 2 级、携带威力 **1.7**（突然好奇）与 **1.9**（谣言 / 喘息）技能的水系囧哥推演，优先使用 1.9 攻击技能可刚好通关（最后一只剩余约 38 体力）；5 只同配置无法通关；6 只仅携带初始四技能（最高威力 1.6）也无法通关。由于 BOSS 为火系，水系 / 可可系囧哥更有利，草系会被克制。
@@ -430,7 +430,7 @@ python3 -m unittest discover -s tests -v
 | GET | `/api/liushui_zhishang/stages` | 是 | 按顺序返回流水之殇全部关卡摘要：`stages: [{id, order, name, subtitle, emoji, difficulty, description, dialogueCount, bossCount, bossNames, implemented, status, battleReserved, extra, extraLabel, unlocked, cleared}]`、`progress: {clearedStages, unlockedStages}`、`total`、`stageCount` |
 | GET | `/api/liushui_zhishang/stage?stageId=...` | 是 | 单个关卡详情 `stage`（含 `background`、`dialogues`、`choices.enter/decline`、`bosses`（含 `passive`）、`battleDialogues.win/lose`、`titleGate`/`battleAvailable`（仅带称号检测的关卡）、`extra`、`unlocked`、`cleared`）；未解锁返回 403 `STAGE_LOCKED`，缺少/不存在返回 400 `INVALID_STAGE` / 404 `STAGE_NOT_FOUND` |
 | POST | `/api/liushui_zhishang/battle/start` | 是 | `{"stageId": "..."}`：开始已开放关卡战斗（当前主线 `stage_01`～`stage_04` 与外传 `stage_extra_01`）；返回 `stage`、`battle`（回合快照）、`skillCatalog`、`progress`；未解锁 403 `STAGE_LOCKED`，未装配关卡前置称号 403 `STAGE_TITLE_REQUIRED`，未开发关卡 409 `STAGE_COMING_SOON`「敬请期待」 |
-| POST | `/api/liushui_zhishang/battle/action` | 是 | `{"skill": "ai_dui_le"}` 使用当前囧哥携带的技能；`{"action": "switch", "petId": "..."}` 切换囧哥（通常消耗行动；`awaitingSwitch=true` 时用于选择倒下后的替补且不消耗额外回合）；或 `{"action": "item", "itemId": "pp_potion"}` 使用道具（回复场上囧哥所有技能 10 PP，消耗本回合行动，库存不足 409 `NO_ITEM`）；返回最新 `battle` 快照（含 `pendingAction`、`awaitingSwitch`、`timeline` 动画帧，`pendingAction=true` 表示【商可耍起】强制换上的囧哥未携带所选技能，等待玩家为它选择本回合行动；`awaitingSwitch=true` 表示当前囧哥倒下，需先选择下一只存活的囧哥登场），战斗结束时附带 `stageCleared`、`clearedStages`、`pointsReward`、`unlockedTitles`、`progress`、`user`、`items`、`message` |
+| POST | `/api/liushui_zhishang/battle/action` | 是 | `{"skill": "ai_dui_le"}` 使用当前囧哥携带的技能；`{"action": "switch", "petId": "..."}` 切换囧哥（通常消耗行动；`awaitingSwitch=true` 时用于选择倒下后的替补且不消耗额外回合）；或 `{"action": "item", "itemId": "pp_potion"}` 使用道具（回复场上囧哥所有技能 10 PP，消耗本回合行动，库存不足 409 `NO_ITEM`）；返回最新 `battle` 快照（含 `pendingAction`、`awaitingSwitch`、`timeline` 动画帧，`pendingAction=true` 表示【商可耍起】强制换上的囧哥等待玩家重新选择本回合行动；`awaitingSwitch=true` 表示当前囧哥倒下，需先选择下一只存活的囧哥登场），战斗结束时附带 `stageCleared`、`clearedStages`、`pointsReward`、`unlockedTitles`、`progress`、`user`、`items`、`message` |
 
 静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*`、`client/img/*`、`client/audio/*` 下的在线资源；`/LSL_V0.4.2.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
 
