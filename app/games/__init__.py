@@ -63,7 +63,7 @@ def build_game_registry(storage, anti_cheat=None):
     registry.register(LiuShuiZhiShangGame(storage))
     registry.register(ChatRunnerGame())
     # 第五槽：单人剧情谈判；第六槽仍预留。
-    registry.register(MilitaryClubSplitGame())
+    registry.register(MilitaryClubSplitGame(storage))
     registry.register(Slot6Game())
     return registry
 

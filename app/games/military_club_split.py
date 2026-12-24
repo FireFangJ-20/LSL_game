@@ -13,6 +13,9 @@ from .military_club_split_engine import (
 )
 
 
+RATING_POINTS = {"S": 100000, "A": 50000, "B": 20000, "BE": 5000}
+
+
 class MilitaryClubSplitGame(BaseGame):
     id = "military_club_split"
     meta = {
@@ -23,14 +26,15 @@ class MilitaryClubSplitGame(BaseGame):
         "action_label": "进入回忆", "action_icon": "▶", "status": "available", "theme": "violet",
     }
 
-    def __init__(self):
+    def __init__(self, storage):
+        self.storage = storage
         self._runs = {}
         self._requests = {}
         self._lock = threading.RLock()
 
     def validate_score(self, points, round_id, success, body):
-        # 本关评级不是积分；拒绝通过旧客户端积分接口冒充本关结算。
-        raise ApiError(400, "NEGOTIATION_NO_POINTS", "回忆篇关卡评价不计入账号积分")
+        # 账号积分只能由服务端依据最终评级发放，拒绝客户端自行上报。
+        raise ApiError(400, "NEGOTIATION_SERVER_SETTLED", "回忆篇积分由服务端结算，不能自行上报")
 
     def register_routes(self, router):
         base = "/api/" + self.id
@@ -39,10 +43,15 @@ class MilitaryClubSplitGame(BaseGame):
         router.add("POST", base + "/action", self._act, auth=True)
         router.add("POST", base + "/abandon", self._abandon, auth=True)
 
-    @staticmethod
-    def _response(ctx, state, duplicate=False):
+    def _response(self, ctx, state, duplicate=False):
+        user_data = None
+        if state is not None and state.phase in TERMINAL:
+            with self.storage.lock:
+                user = self.storage.find_user(self.storage.load(), ctx.username)
+                if user is not None:
+                    user_data = self.storage.public_user(user)
         return ok(version=VERSION, serverTime=time.time(), me=ctx.username,
-                  run=public_snapshot(state), duplicate=duplicate)
+                  run=public_snapshot(state), duplicate=duplicate, user=user_data)
 
     def _state(self, ctx):
         with self._lock:
@@ -81,6 +90,14 @@ class MilitaryClubSplitGame(BaseGame):
                 updated = transition(state, data)
             except RuleError as exc:
                 raise ApiError(409, exc.code, str(exc)) from exc
+            # 只在本局首次进入结算状态时发放积分。锁覆盖存储入账和状态提交，
+            # 重试、并发请求、重复查询、刷新及返回大厅都不会再次入账。
+            if updated.phase in TERMINAL:
+                reward = RATING_POINTS[updated.outcome["grade"]] if updated.phase in ("WIN", "LOSS") else 0
+                if reward:
+                    if self.storage.award_points(username, reward) is None:
+                        raise ApiError(401, "UNAUTHORIZED", "登录已过期，请重新登录")
+                updated.outcome["pointsReward"] = reward
             self._runs[username] = updated
             requests[request_id] = signature
             return self._response(ctx, updated)
