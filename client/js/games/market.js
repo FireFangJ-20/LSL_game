@@ -21,6 +21,13 @@
   var countdownTimer = null;
   var $ = function (s) { return rootEl.querySelector(s); };
   function playClick(){ LSL.sfx.ensureContext(); LSL.sfx.click(); }
+  var VICTORY_AUDIO = '/audio/chat_runner_guitar.mp3';
+  function startVictoryAudio(){
+    if(LSL.sfx && LSL.sfx.startLoop) LSL.sfx.startLoop(VICTORY_AUDIO, 0.55);
+  }
+  function stopVictoryAudio(){
+    if(LSL.sfx && LSL.sfx.stopLoop) LSL.sfx.stopLoop();
+  }
   var MARKET_POLL_MS = 1000;   // 状态轮询间隔（毫秒）
 
   const market = {
@@ -74,12 +81,14 @@
     market.animating = false;
     market.pendingData = null;
     if (LSL.battleUI && LSL.battleUI.music) LSL.battleUI.music.stop();
+    stopVictoryAudio();
     hideMarketToast();
   }
 
   function startMarket(){
     const user = LSL.auth.getUser();
     if(LSL.version.isBlocked() || !LSL.auth.isLoggedIn() || !user) return;
+    stopVictoryAudio();
     if(market.pollTimer){ clearInterval(market.pollTimer); market.pollTimer = null; }
     if(countdownTimer){ clearInterval(countdownTimer); countdownTimer = null; }
     market.active = true;
@@ -191,6 +200,7 @@
 
   async function rematchMarket(){
     if(market.acting) return;
+    stopVictoryAudio();
     market.acting = true;
     ui.btnBattleAgain.disabled = true;
     try {
@@ -216,6 +226,7 @@
       if(!window.confirm('对局正在进行中，现在离开会被判负，确定要离开吗？')) return;
     }
     if(market.acting) return;
+    stopVictoryAudio();
     try {
       if(st && st.inMarket){
         market.acting = true;
@@ -585,6 +596,7 @@
     if (showBattle) {
       handleMarketBattleData(data);
     } else {
+      stopVictoryAudio();
       market.displayData = null;
       market.animating = false;
       market.pendingData = null;
@@ -602,6 +614,7 @@
     const m = data.market;
     const me = data.me || (LSL.auth.getUser() ? LSL.auth.getUser().username : '');
     const players = m.players || [];
+    stopVictoryAudio();
     ui.battleResult.classList.add('hidden');
     ui.marketRoom.classList.remove('hidden');
     ui.marketBattle.classList.add('hidden');
@@ -817,7 +830,10 @@
       ui.battleTimerBox.classList.add('hidden');
     }
     syncMarketPanelUI();
-    if (!finished) ui.battleResult.classList.add('hidden');
+    if (!finished) {
+      ui.battleResult.classList.add('hidden');
+      stopVictoryAudio();
+    }
   }
 
   function captureMarketSides() {
@@ -870,11 +886,13 @@
     market.figureRightKey = '';
     market.pendingData = null;
     market.animating = false;
+    if (match.phase !== 'finished') stopVictoryAudio();
     ui.battleResult.classList.add('hidden');
     renderMarketBattle(market.displayData);
   }
 
   async function playMarketAnimations(data, frames) {
+    stopVictoryAudio();
     market.animating = true;
     market.pendingData = null;
     const match = data.market.match;
@@ -937,6 +955,7 @@
       renderBattleResult(data, isMarketParticipant(data));
     } else {
       ui.battleResult.classList.add('hidden');
+      stopVictoryAudio();
     }
     if (market.pendingData) {
       const pending = market.pendingData;
@@ -977,6 +996,7 @@
       renderBattleResult(data, isMarketParticipant(data));
     } else {
       ui.battleResult.classList.add('hidden');
+      stopVictoryAudio();
     }
   }
 
@@ -1038,6 +1058,8 @@
     const me = data.me || (LSL.auth.getUser() ? LSL.auth.getUser().username : '');
     const won = match.winner === me;
     const card = ui.battleResultCard;
+    if (isParticipant && won) startVictoryAudio();
+    else stopVictoryAudio();
     ui.battleResult.classList.remove('hidden');
     card.classList.toggle('lose', isParticipant && !won);
     ui.btnBattleAgain.disabled = false;
