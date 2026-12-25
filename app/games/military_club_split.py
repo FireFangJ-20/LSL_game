@@ -7,14 +7,14 @@ import uuid
 from ..config import VERSION
 from ..errors import ApiError
 from ..responses import ok
+from ..titles import TITLE_MILITARY_CLUB_SPLIT_S, public_title, unlock_title
 from .base import BaseGame
 from .military_club_split_engine import (
     new_run, transition, public_snapshot, RuleError, TERMINAL,
 )
 
 
-# 《军协的分裂》积分收益暂时清零；恢复时改回 {"S": 100000, "A": 50000, "B": 20000, "BE": 5000}。
-RATING_POINTS = {"S": 0, "A": 0, "B": 0, "BE": 0}
+RATING_POINTS = {"S": 50000, "A": 20000, "B": 10000, "BE": 1000}
 
 
 class MilitaryClubSplitGame(BaseGame):
@@ -95,10 +95,21 @@ class MilitaryClubSplitGame(BaseGame):
             # 重试、并发请求、重复查询、刷新及返回大厅都不会再次入账。
             if updated.phase in TERMINAL:
                 reward = RATING_POINTS[updated.outcome["grade"]] if updated.phase in ("WIN", "LOSS") else 0
+                unlocked = []
                 if reward:
-                    if self.storage.award_points(username, reward) is None:
-                        raise ApiError(401, "UNAUTHORIZED", "登录已过期，请重新登录")
+                    # 积分和首次 S 级称号使用同一次原子存储，避免分开入账。
+                    with self.storage.lock:
+                        db = self.storage.load()
+                        user = self.storage.find_user(db, username)
+                        if user is None:
+                            raise ApiError(401, "UNAUTHORIZED", "登录已过期，请重新登录")
+                        user["totalPoints"] += reward
+                        if updated.phase == "WIN" and updated.outcome["grade"] == "S":
+                            if unlock_title(user, TITLE_MILITARY_CLUB_SPLIT_S):
+                                unlocked.append(public_title(TITLE_MILITARY_CLUB_SPLIT_S))
+                        self.storage.save(db)
                 updated.outcome["pointsReward"] = reward
+                updated.outcome["unlockedTitles"] = unlocked
             self._runs[username] = updated
             requests[request_id] = signature
             return self._response(ctx, updated)

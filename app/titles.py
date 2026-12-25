@@ -29,6 +29,7 @@ TITLE_KE_KE_XI_LI_DE_JIONG = "ke_ke_xi_li_de_jiong"
 TITLE_TONG_LING_KUAI_PAO = "tong_ling_kuai_pao"
 
 TITLE_SHUI_FEI_ZU_A = "shui_fei_zu_a"
+TITLE_MILITARY_CLUB_SPLIT_S = "military_club_split_s"
 
 TITLE_ORDER = (
     TITLE_LIU_SHUI_LA,
@@ -41,9 +42,17 @@ TITLE_ORDER = (
     TITLE_KE_KE_XI_LI_DE_JIONG,
     TITLE_TONG_LING_KUAI_PAO,
     TITLE_SHUI_FEI_ZU_A,
+    TITLE_MILITARY_CLUB_SPLIT_S,
 )
 
 TITLE_CATALOG = {
+    TITLE_MILITARY_CLUB_SPLIT_S: {
+        "id": TITLE_MILITARY_CLUB_SPLIT_S,
+        "name": "🥺",
+        "emoji": "",
+        "theme": "story",
+        "description": "以 S 级通关回忆篇：军协的分裂",
+    },
     TITLE_LIU_SHUI_LA: {
         "id": TITLE_LIU_SHUI_LA,
         "name": "流水啦！",
