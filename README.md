@@ -1,6 +1,6 @@
-# 流水啦！LSL_V0.5.0「分裂」—— 模块化联网游戏大厅
+# 流水啦！LSL_V0.5.1「分裂」—— 模块化联网游戏大厅
 
-LSL_V0.5.0（版本名称 **「分裂」**）是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、称号系统（装配与展示）、道具仓库 / 道具商店（PP 药水等战斗道具）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 6 个子游戏席位（5 个已开放：**LOL哥真胆大**、**八圣农贸市场大战**、**流水之殇**、**灵跑**、**回忆篇：军协的分裂**；1 个预留席位：**新游戏席位 · 六**，等待开发者接入）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
+LSL_V0.5.1（版本名称 **「分裂」**）是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、称号系统（装配与展示）、道具仓库 / 道具商店（PP 药水等战斗道具）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 6 个子游戏席位（5 个已开放：**LOL哥真胆大**、**八圣农贸市场大战**、**流水之殇**、**灵跑**、**回忆篇：军协的分裂**；1 个预留席位：**新游戏席位 · 六**，等待开发者接入）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具，也不需要安装额外依赖。
 
 > 协作开发请先阅读 **[docs/开发指南.md](docs/开发指南.md)**：其中写明了模块边界、HTTP 接口规范、新增接口/新增子游戏的完整步骤与客户端模块契约。
 
@@ -39,7 +39,7 @@ game/
 │       ├── military_club_split_content.py  条款和剧情配置
 │       └── slot6.py          预留游戏席位六（PlaceholderGame，等待接入）
 ├── client/                   客户端（静态资源）
-│   ├── LSL_V0.5.0.html       客户端外壳（核心屏幕骨架 + 资源引用）
+│   ├── LSL_V0.5.1.html       客户端外壳（核心屏幕骨架 + 资源引用）
 │   ├── audio/                seer.mp3（战斗背景音乐）
 │   ├── css/                  base / auth / lobby / users / pets / titles / items / lol_ge / market / liushui_zhishang / battle_ui / chat_runner
 │   └── js/
@@ -66,10 +66,11 @@ game/
     ├── V0.3.5/               升级前完整备份（V0.3.5 服务端、客户端、脚本与更新说明）
     ├── V0.4.0/               升级前完整备份（V0.4.0 服务端、客户端、脚本与更新说明）
     ├── V0.4.1/               升级前完整备份（V0.4.1 服务端、客户端、脚本与更新说明）
-    └── V0.4.2/               升级前完整备份（V0.4.2 服务端、客户端、脚本与更新说明）
+    ├── V0.4.2/               升级前完整备份（V0.4.2 服务端、客户端、脚本与更新说明）
+    └── V0.5.0/               升级前完整备份（V0.5.0 服务端、客户端、脚本与更新说明）
 ```
 
-> V0.1 的 `LSL_V0.1.html` 与旧版服务端保存在 `backup/V0.1/`；V0.2.1 / V0.2.2 / V0.2.3 / V0.2.4 / V0.2.5 / V0.3.2 / V0.3.3 / V0.3.4 / V0.3.5 / V0.4.0 / V0.4.1 / V0.4.2 的完整模块化源码分别保存在对应备份目录，线上不再提供旧页面。备份目录不会被 HTTP 服务暴露。
+> V0.1 的 `LSL_V0.1.html` 与旧版服务端保存在 `backup/V0.1/`；V0.2.1 / V0.2.2 / V0.2.3 / V0.2.4 / V0.2.5 / V0.3.2 / V0.3.3 / V0.3.4 / V0.3.5 / V0.4.0 / V0.4.1 / V0.4.2 / V0.5.0 的完整模块化源码分别保存在对应备份目录，线上不再提供旧页面。备份目录不会被 HTTP 服务暴露。
 
 ## 访问与启动
 
@@ -101,11 +102,11 @@ python3 -m unittest discover -s tests -v
 
 ## 版本校验
 
-- 每个客户端版本使用独立的 **16 位版本校验码**；V0.5.0 的配置：
-  - 版本名：`LSL_V0.5.0`
+- 每个客户端版本使用独立的 **16 位版本校验码**；V0.5.1 的配置：
+  - 版本名：`LSL_V0.5.1`
   - 版本名称：`分裂`
-  - 校验码：`V050FENLIE7X2Q9M`
-- 服务端配置在 `app/config.py`（`VERSION` / `VERSION_NAME` / `VERSION_CODE` / `CLIENT_FILE_NAME` / `CLIENT_PATHS`）；客户端配置在 `client/LSL_V0.5.0.html` 的 `<meta name="lsl-version">`、`<meta name="lsl-version-name">`、`<meta name="lsl-version-code">` 以及 `client/js/core/config.js` 的 `CLIENT_VERSION` / `VERSION_NAME` / `VERSION_CODE`。
+  - 校验码：`V051BALANCE7Q2K9`
+- 服务端配置在 `app/config.py`（`VERSION` / `VERSION_NAME` / `VERSION_CODE` / `CLIENT_FILE_NAME` / `CLIENT_PATHS`）；客户端配置在 `client/LSL_V0.5.1.html` 的 `<meta name="lsl-version">`、`<meta name="lsl-version-name">`、`<meta name="lsl-version-code">` 以及 `client/js/core/config.js` 的 `CLIENT_VERSION` / `VERSION_NAME` / `VERSION_CODE`。
 - 客户端所有接口请求都会带上 `X-LSL-Version` 与 `X-LSL-Code` 请求头。除 `/api/health` 外，服务端所有接口都会先校验版本；不匹配时返回 HTTP `426` 与 `VERSION_OUTDATED`，客户端弹出「发现新版本」覆盖层并阻止继续操作。旧版本客户端调用接口时会收到更新提示。
 - **发布下一个版本时**：生成一个新的 16 位校验码，同时更新上述位置与客户端文件名，并备份旧版本客户端。
 
@@ -435,10 +436,10 @@ python3 -m unittest discover -s tests -v
 | GET | `/api/liushui_zhishang/stage?stageId=...` | 是 | 单个关卡详情 `stage`（含 `background`、`dialogues`、`choices.enter/decline`、`bosses`（含 `passive`）、`battleDialogues.win/lose`、`titleGate`/`battleAvailable`（仅带称号检测的关卡）、`extra`、`unlocked`、`cleared`）；未解锁返回 403 `STAGE_LOCKED`，缺少/不存在返回 400 `INVALID_STAGE` / 404 `STAGE_NOT_FOUND` |
 | POST | `/api/liushui_zhishang/battle/start` | 是 | `{"stageId": "..."}`：开始已开放关卡战斗（当前主线 `stage_01`～`stage_04` 与外传 `stage_extra_01`）；返回 `stage`、`battle`（回合快照）、`skillCatalog`、`progress`；未解锁 403 `STAGE_LOCKED`，未装配关卡前置称号 403 `STAGE_TITLE_REQUIRED`，未开发关卡 409 `STAGE_COMING_SOON`「敬请期待」 |
 | POST | `/api/liushui_zhishang/battle/action` | 是 | `{"skill": "ai_dui_le"}` 使用当前囧哥携带的技能；`{"action": "switch", "petId": "..."}` 切换囧哥（通常消耗行动；`awaitingSwitch=true` 时用于选择倒下后的替补且不消耗额外回合）；或 `{"action": "item", "itemId": "pp_potion"}` 使用道具（回复场上囧哥所有技能 10 PP，消耗本回合行动，库存不足 409 `NO_ITEM`）；返回最新 `battle` 快照（含 `pendingAction`、`awaitingSwitch`、`timeline` 动画帧，`pendingAction=true` 表示【商可耍起】强制换上的囧哥等待玩家重新选择本回合行动；`awaitingSwitch=true` 表示当前囧哥倒下，需先选择下一只存活的囧哥登场），战斗结束时附带 `stageCleared`、`clearedStages`、`pointsReward`、`unlockedTitles`、`progress`、`user`、`items`、`message` |
-静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*`、`client/img/*`、`client/audio/*` 下的在线资源；`/LSL_V0.5.0.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
+静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*`、`client/img/*`、`client/audio/*` 下的在线资源；`/LSL_V0.5.1.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
 
 ## 说明与限制
 
 - 登录会话、在线状态/当前游戏与农贸市场/对局状态保存在服务端内存中：**重启服务端后玩家需要重新登录，在线状态会清空，进行中的对局会被清空**；`admin.json` 里的账号、累计积分、囧哥与技能数据不会丢失。
 - 当前使用 HTTP 明文传输，且密码按需求明文保存在 `admin.json` 中，仅适合课程演示 / 小范围测试；正式公网运营建议升级 HTTPS 并改回密码哈希存储。
-- 回滚到旧版本时使用 `backup/V0.4.2/` 或更早的对应备份目录中的完整源码与客户端。注意不要用备份里的 `admin.json` 快照直接覆盖线上较新的玩家数据，除非确认要整体回滚。
+- 回滚到旧版本时使用 `backup/V0.5.0/` 或更早的对应备份目录中的完整源码与客户端。注意不要用备份里的 `admin.json` 快照直接覆盖线上较新的玩家数据，除非确认要整体回滚。
