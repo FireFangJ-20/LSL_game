@@ -31,6 +31,7 @@ from app.titles import (
     TITLE_JIONG_GE_HE_NI_WAN,
     TITLE_KE_KE_XI_LI_DE_JIONG,
     TITLE_LIU_SHUI_LA,
+    TITLE_MILITARY_CLUB_SPLIT_S,
     TITLE_LONG_CHANG_DA_SHU,
     TITLE_ORDER,
     TITLE_SHUI_FEI_ZU_A,
@@ -70,6 +71,7 @@ class TitleModelStorageTests(unittest.TestCase):
                 TITLE_KE_KE_XI_LI_DE_JIONG,
                 TITLE_TONG_LING_KUAI_PAO,
                 TITLE_SHUI_FEI_ZU_A,
+                TITLE_MILITARY_CLUB_SPLIT_S,
             ),
         )
         catalog = title_catalog()
@@ -93,6 +95,8 @@ class TitleModelStorageTests(unittest.TestCase):
         self.assertEqual(by_id[TITLE_KE_KE_XI_LI_DE_JIONG]["description"], "得到一只可可系的囧哥即可获得")
         self.assertEqual(by_id[TITLE_TONG_LING_KUAI_PAO]["name"], "统领快跑")
         self.assertEqual(by_id[TITLE_TONG_LING_KUAI_PAO]["description"], "背包里放满六只囧哥即可获得")
+        self.assertEqual(by_id[TITLE_MILITARY_CLUB_SPLIT_S]["name"], "🥺")
+        self.assertEqual(by_id[TITLE_MILITARY_CLUB_SPLIT_S]["emoji"], "")
         for item in catalog:
             for field in ("id", "name", "emoji", "theme", "description"):
                 self.assertIn(field, item)
@@ -304,6 +308,7 @@ class TitleApiTests(unittest.TestCase):
             TITLE_KE_KE_XI_LI_DE_JIONG,
             TITLE_TONG_LING_KUAI_PAO,
             TITLE_SHUI_FEI_ZU_A,
+            TITLE_MILITARY_CLUB_SPLIT_S,
         })
         for item in data["titles"]:
             self.assertFalse(item["obtained"])

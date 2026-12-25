@@ -4,15 +4,18 @@ import json
 import os
 import tempfile
 import unittest
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 
 from app import create_application, config
 from app.errors import ApiError
+from app.titles import TITLE_MILITARY_CLUB_SPLIT_S, owned_title_ids
 from app.games.military_club_split import RATING_POINTS
-from app.games.military_club_split_content import CLAUSES, OPTIONS, VALID_FINAL, HARD
+from app.games.military_club_split_content import CLAUSES, OPTIONS, VALID_FINAL, HARD, PROPOSAL_PENALTIES
 from app.games.military_club_split_engine import (
     RunState, RuleError, new_run, transition, evaluate_kevin, vote_failures,
     public_snapshot, PACKAGE, TERMINAL,
+    rating_notes,
 )
 
 
@@ -33,13 +36,36 @@ def route_to_vote(last="formal"):
     s = propose(s, "A4.1", "empathy")
     return propose(s, "A5.2", last)
 
+def optimal_route(calms=2):
+    s = play(new_run(), "intro_continue")
+    s = propose(s, "A1.1", "empathy")
+    s = propose(s, "A2.2", "empathy")
+    s = play(s, "private_reply", choice="explain")
+    for _ in range(calms):
+        s = play(s, "calm")
+    s = play(s, "reassure", clauseId="A3")
+    s = propose(s, "A3.1", "exchange", commitmentId=PACKAGE)
+    s = propose(s, "A4.1", "empathy")
+    return propose(s, "A5.1", "empathy")
+
+def basic_route():
+    s = play(new_run(), "intro_continue")
+    s = propose(s, "A1.1")
+    s = propose(s, "A2.2")
+    s = play(s, "calm")
+    s = propose(s, "A3.1", "empathy")
+    s = propose(s, "A4.1")
+    return propose(s, "A5.2")
+
 
 class MilitaryClubSplitRules(unittest.TestCase):
     def test_config_and_initial_values(self):
         self.assertEqual(len(CLAUSES), 5)
         self.assertEqual(len(OPTIONS), 19)
         self.assertEqual([(o.cj, o.ck, o.pj, o.pk) for o in (OPTIONS["A3.1"], OPTIONS["A3.4"])],
-                         [(4, 5, 25, -20), (-12, -10, -15, 30)])
+                         [(4, 5, 36, -20), (-12, -10, -15, 30)])
+        self.assertEqual([OPTIONS[o].pj for o in ("A1.1", "A2.1", "A2.2")], [10, 18, -2])
+        self.assertEqual(len(PROPOSAL_PENALTIES), 11)
         s = new_run()
         self.assertEqual((s.cj, s.ck, s.pj, s.pk, s.trust), (50, 50, 30, 35, 50))
         self.assertEqual((s.phase, s.normal_remaining, s.emergency_remaining), ("INTRO", 18, 3))
@@ -47,7 +73,7 @@ class MilitaryClubSplitRules(unittest.TestCase):
         self.assertEqual((s.phase, s.active, s.normal_remaining), ("NEGOTIATING", "A1", 18))
 
     def test_two_complete_routes_and_no_early_voting(self):
-        for tone, grade, score in (("formal", "A", 85), ("empathy", "S", 86)):
+        for tone, grade, score in (("formal", "A", 84), ("empathy", "A", 85)):
             with self.subTest(tone=tone):
                 s = route_to_vote(tone)
                 self.assertEqual(s.phase, "VOTE")
@@ -61,6 +87,71 @@ class MilitaryClubSplitRules(unittest.TestCase):
                     play(s, "calm")
         with self.assertRaises(RuleError):
             play(play(new_run(),"intro_continue"), "vote", approve=True)
+
+    def test_full_routes_high_difficulty_and_rating_notes(self):
+        for state, grade, score, pj, trust in (
+                (optimal_route(), "S", 88, 34, 72),
+                (optimal_route(calms=1), "A", 88, 40, 72),
+                (basic_route(), "B", 80, 79, 46)):
+            self.assertEqual(state.phase, "VOTE")
+            self.assertEqual(vote_failures(state), [])
+            self.assertEqual((state.pj, state.trust), (pj, trust))
+            self.assertNotIn("outcome", public_snapshot(state))
+            end = play(state, "vote", approve=True)
+            self.assertEqual((end.outcome["grade"], end.outcome["score"]), (grade, score))
+            self.assertEqual(not end.outcome["ratingNotes"], grade == "S")
+        s = optimal_route()
+        s.emergency_used = True
+        self.assertEqual(play(s, "vote", approve=True).outcome["grade"], "A")
+
+    def test_rating_exact_gates(self):
+        s = optimal_route()
+        s.pj, s.pk, s.trust = 35, 15, 70
+        s.permanent_cj += 65 - s.cj
+        s.permanent_ck += 75 - s.ck
+        self.assertEqual(rating_notes(s, 88), [])
+        self.assertEqual(len(rating_notes(s, 87)), 1)
+        for field, value in (("pj", 36), ("pk", 16), ("trust", 69),
+                             ("permanent_cj", s.permanent_cj - 1),
+                             ("permanent_ck", s.permanent_ck - 1),
+                             ("emergency_used", True)):
+            copy = deepcopy(s)
+            setattr(copy, field, value)
+            self.assertEqual(len(rating_notes(copy, 88)), 1)
+        s.flags.remove("PROCESS_AGREED")
+        self.assertEqual(len(rating_notes(s, 88)), 1)
+
+    def test_blind_agreement_and_repeated_unreasonable_proposal_lose(self):
+        s = play(new_run(), "intro_continue")
+        for expected in (41, 73, 100):
+            cid = s.active
+            s = play(s, "accept_counter", clauseId=cid, optionId=s.pending[cid])
+            self.assertEqual(s.pj, expected)
+        self.assertEqual((s.phase, s.outcome["grade"]), ("LOSS", "BE"))
+        self.assertFalse(s.emergency_used)
+        self.assertIn("100", s.reasons[0])
+        s = play(new_run(), "intro_continue")
+        for pk, ck in ((55, 35), (85, 16), (100, 0)):
+            s = propose(s, "A1.3")
+            self.assertEqual((s.pk, s.ck), (pk, ck))
+        self.assertEqual((s.phase, s.outcome["grade"]), ("LOSS", "BE"))
+        self.assertEqual(s.reasons, ["Kevin 派系退出谈判"])
+
+    def test_pressure_atomic_package_and_automatic_clause_event(self):
+        base = play(new_run(), "intro_continue")
+        base = propose(base, "A1.1")
+        base = propose(base, "A2.2", "empathy")
+        base = play(base, "private_reply", choice="explain")
+        base.pj = 77
+        survived = propose(base, "A3.1", "exchange", commitmentId=PACKAGE)
+        self.assertEqual((survived.pj, survived.phase), (99, "NEGOTIATING"))
+        base.pj = 78
+        lost = propose(base, "A3.1", "exchange", commitmentId=PACKAGE)
+        self.assertEqual((lost.pj, lost.phase), (100, "LOSS"))
+        s = propose(play(new_run(), "intro_continue"), "A1.1")
+        s.pj = 68
+        s = play(s, "accept_counter", clauseId="A2", optionId="A2.1")
+        self.assertEqual((s.pj, s.phase), (100, "LOSS"))
 
     def test_eight_valid_combinations_and_pressure_boundary(self):
         for opts in itertools.product(*(sorted(VALID_FINAL[c.id]) for c in CLAUSES)):
@@ -89,12 +180,14 @@ class MilitaryClubSplitRules(unittest.TestCase):
         self.assertEqual(p.agreed, {})
         self.assertIn("A1", p.clues)
         self.assertEqual(p.normal_remaining, before-1)
+        self.assertEqual((p.pk, p.ck), (s.pk + 4 + 9, s.ck))
+        self.assertNotIn("A1.3", p.rejected_options)
         with self.assertRaises(RuleError):
             play(p, "probe", clauseId="A1", optionId="A1.2")
         self.assertEqual(s.normal_remaining, before)
         h = propose(s, "A1.3", "hard")
         self.assertEqual(h.agreed, {})
-        self.assertEqual(h.ck, s.ck-4)
+        self.assertEqual((h.pk, h.ck), (s.pk+12+18, s.ck-4-15))
 
     def test_private_reply_package_and_invalidation(self):
         s = play(new_run(), "intro_continue")
@@ -102,7 +195,7 @@ class MilitaryClubSplitRules(unittest.TestCase):
             propose(s, "A3.1","exchange",commitmentId=PACKAGE)
         s = propose(s, "A1.1")
         s = propose(s, "A2.2","empathy")
-        self.assertEqual(s.pj,37)
+        self.assertEqual(s.pj,45)
         self.assertEqual(s.pk,39)
         with self.assertRaises(RuleError):
             propose(s, "A3.1","exchange",commitmentId=PACKAGE)
@@ -110,7 +203,7 @@ class MilitaryClubSplitRules(unittest.TestCase):
         with self.assertRaises(RuleError):
             play(s,"private_reply",choice="explain")
         a = propose(s,"A3.1","exchange",commitmentId=PACKAGE)
-        self.assertEqual((a.pj,a.pk,a.agreed["A3"]), (62,13,"A3.1"))
+        self.assertEqual((a.pj,a.pk,a.agreed["A3"]), (73,13,"A3.1"))
         self.assertIn("PROCESS_AGREED",a.flags)
         self.assertFalse(public_snapshot(a)["clauses"][2]["canExchange"])
         self.assertTrue(any(m["channel"]=="private" for m in a.log))
@@ -160,13 +253,12 @@ class MilitaryClubSplitRules(unittest.TestCase):
         s=play(new_run(),"intro_continue")
         s.pj=80
         updated=propose(s,"A1.3","formal")
-        self.assertEqual(updated.ck,s.ck-4)
+        self.assertEqual(updated.ck,s.ck-4-15)
         self.assertEqual(updated.trust,s.trust-8)
         self.assertTrue(any("话术变为" in m["text"] for m in updated.log))
-        s.pj=100
-        s.permanent_cj=-46
-        lost=play(s,"calm")
-        self.assertEqual((lost.cj,lost.phase),(0,"LOSS"))
+        s.pj=99
+        lost=propose(s,"A1.3","formal")
+        self.assertEqual((lost.pj,lost.phase),(100,"LOSS"))
         self.assertEqual(lost.outcome["grade"],"BE")
         self.assertLessEqual(lost.pk,100)
 
@@ -270,26 +362,24 @@ class MilitaryClubSplitApi(unittest.TestCase):
 
     def test_rating_rewards_once_and_refresh(self):
         game = self.app.games.get("military_club_split")
-        self.assertEqual(RATING_POINTS, {"S":0, "A":0, "B":0, "BE":0})
+        self.assertEqual(RATING_POINTS, {"S":50000, "A":20000, "B":10000, "BE":1000})
         expected_total = 100
-        for grade, reward in RATING_POINTS.items():
+        for index, grade in enumerate(("A", "B", "BE", "S", "S")):
+            reward = RATING_POINTS[grade]
             with self.subTest(grade=grade):
                 run = self.req("POST", "/start", {"restart": True}, self.tok)["run"]
                 # 服务端规则测试已覆盖完整路线；用终局前快照覆盖所有评级及真实账户结算。
-                state = route_to_vote("empathy" if grade == "S" else "formal")
+                state = (optimal_route() if grade == "S" else basic_route() if grade == "B"
+                         else route_to_vote())
                 state.run_id = run["runId"]
-                if grade == "B":
-                    state.trust = 0
-                    state.pj = 100
-                    state.permanent_cj -= 30
-                    state.permanent_ck -= 30
                 if grade == "BE":
                     state.emergency_used = True
                     state.pk = 50
                 game._runs["testA"] = state
                 action = {"runId": state.run_id, "expectedRevision": state.revision,
                           "actionId":"final", "type":"vote", "approve":True,
-                          "pointsReward":999999, "grade":"S"}
+                          "pointsReward":999999, "grade":"S",
+                          "unlockedTitles":[TITLE_MILITARY_CLUB_SPLIT_S]}
                 with ThreadPoolExecutor(max_workers=4) as pool:
                     results = list(pool.map(lambda _: self.req("POST","/action",action,self.tok),range(4)))
                 expected_total += reward
@@ -297,6 +387,10 @@ class MilitaryClubSplitApi(unittest.TestCase):
                 for result in results:
                     self.assertEqual(result["run"]["outcome"]["grade"], grade)
                     self.assertEqual(result["run"]["outcome"]["pointsReward"], reward)
+                    outcome = result["run"]["outcome"]
+                    self.assertEqual([t["name"] for t in outcome["unlockedTitles"]],
+                                     ["🥺"] if index == 3 else [])
+                    self.assertEqual("倘若当时达成了这样的结果，现在的情况会不不一样呢......" in outcome["text"], grade == "S")
                     self.assertEqual(result["user"]["totalPoints"], expected_total)
                 self.assertEqual(self.req("GET","/state",token=self.tok)["user"]["totalPoints"], expected_total)
                 self.assertEqual(self.req("POST","/start",{},self.tok)["run"]["outcome"]["pointsReward"],reward)
@@ -306,6 +400,17 @@ class MilitaryClubSplitApi(unittest.TestCase):
                 db = self.app.storage.load()
                 self.assertEqual(self.app.storage.find_user(db,"testA")["totalPoints"],expected_total)
                 self.assertEqual(self.app.storage.find_user(db,"testB")["totalPoints"],200)
+                a_user = self.app.storage.find_user(db,"testA")
+                self.assertEqual(owned_title_ids(a_user), [TITLE_MILITARY_CLUB_SPLIT_S] if index >= 3 else [])
+                self.assertEqual(a_user.get("equippedTitle", ""), "")
+                self.assertEqual(owned_title_ids(self.app.storage.find_user(db,"testB")), [])
+                if index >= 3:
+                    self.assertEqual(a_user["unlockedTitles"].count(TITLE_MILITARY_CLUB_SPLIT_S), 1)
+        headers = {"X-LSL-Version":config.VERSION, "X-LSL-Code":config.VERSION_CODE,
+                   "Authorization":"Bearer "+self.tok}
+        response = self.app.router.dispatch("POST", "/api/titles/equip", headers=headers,
+            raw_body=json.dumps({"titleId":TITLE_MILITARY_CLUB_SPLIT_S}).encode())[1]
+        self.assertEqual(response["equippedTitle"], TITLE_MILITARY_CLUB_SPLIT_S)
 
     def test_abandon_requires_confirmation_and_restart(self):
         a=self.req("POST","/start",{},self.tok)["run"]
@@ -315,9 +420,25 @@ class MilitaryClubSplitApi(unittest.TestCase):
         end=self.req("POST","/abandon",{**action,"confirm":True},self.tok)["run"]
         self.assertEqual(end["phase"],"ABANDONED")
         self.assertEqual(end["outcome"]["pointsReward"],0)
+        self.assertEqual(end["outcome"]["unlockedTitles"],[])
         self.assertEqual(self.app.storage.find_user(self.app.storage.load(),"testA")["totalPoints"],100)
         self.assertEqual(self.req("POST","/start",{},self.tok)["run"]["runId"],a["runId"])
         self.assertNotEqual(self.req("POST","/start",{"restart":True},self.tok)["run"]["runId"],a["runId"])
+
+    def test_immediate_pressure_failure_reward_is_idempotent(self):
+        run = self.req("POST", "/start", {}, self.tok)["run"]
+        actions = [{"type": "intro_continue"}] + [
+            {"type": "accept_counter", "clauseId": cid, "optionId": oid}
+            for cid, oid in (("A1", "A1.1"), ("A2", "A2.1"), ("A3", "A3.1"))]
+        for i, action in enumerate(actions):
+            body = {**action, "runId": run["runId"], "expectedRevision": run["revision"], "actionId": str(i)}
+            result = self.req("POST", "/action", body, self.tok)
+            run = result["run"]
+        self.assertEqual((run["phase"], run["outcome"]["pointsReward"]), ("LOSS", 1000))
+        self.assertEqual(result["user"]["totalPoints"], 1100)
+        repeated = self.req("POST", "/action", body, self.tok)
+        self.assertTrue(repeated["duplicate"])
+        self.assertEqual(repeated["user"]["totalPoints"], 1100)
 
 
 if __name__ == "__main__":
