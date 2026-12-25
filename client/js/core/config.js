@@ -6,7 +6,8 @@
   var LSL = window.LSL;
 
   var SERVER_ORIGIN = 'http://47.108.193.109:888';
-  var API_BASE = (/^https?:$/.test(location.protocol) && location.port === '888')
+  var isLoopback = ['localhost', '127.0.0.1', '[::1]'].indexOf(location.hostname) >= 0;
+  var API_BASE = (/^https?:$/.test(location.protocol) && (isLoopback || location.port === '888'))
     ? location.origin
     : SERVER_ORIGIN;
 
