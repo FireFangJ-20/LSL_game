@@ -59,7 +59,7 @@
       return button('tone',t.label,t.id,'mc-tone'+(tone===t.id?' mc-selected':''),disabled);
     }).join('');
     var preview = selected ? '<p class="mc-preview">拟议：'+esc(selected.line)+
-      (run.player.pressure>=80?' <strong>压力过高，实际话术可能升级。</strong>':'')+'</p>' :
+      (run.player.pressure>=80?' <strong>压力过高，实际话术可能升级；达到100将立即失败。</strong>':'')+'</p>' :
       '<p class="mc-preview">先选择方案，再选择话术。</p>';
     var disabled = !selected || (tone!=='tentative' && optionId===c.selected) ||
       (tone==='exchange'&&(!c.canExchange||optionId!=='A3.1')) || (tone==='tentative'&&!c.canProbe);
@@ -99,10 +99,15 @@
     var reward = Number(o.pointsReward) || 0;
     var rewardText = run.phase === 'ABANDONED' ? '主动放弃，不获得积分'
       : reward > 0 ? '获得账号积分：+' + esc(reward) : '本局暂不计积分';
+    var titles = o.unlockedTitles || [];
     return '<div class="mc-end"><section class="mc-card mc-ending"><div class="mc-grade '+(o.won?'mc-good':'')+'">'+
       esc(o.grade || '—')+'</div><h1>'+esc(o.title)+'</h1><p>'+esc(o.text)+'</p>'+
       (o.score!==null && o.score!==undefined?'<h3>关卡评价 '+esc(o.score)+' 分</h3>':'')+
       '<h3>'+rewardText+'</h3>'+
+      (titles.length?'<h3>获得称号：'+titles.map(function(t){return esc(t.name);}).join('、')+'</h3>':'')+
+      (o.won&&o.ratingNotes&&o.ratingNotes.length?
+        '<details class="mc-warning"><summary>S级复盘：未满足的条件</summary><ul>'+
+        o.ratingNotes.map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul></details>':'')+
       '<p class="mc-note">历史上军协并未分裂；失败为回忆中的反事实。</p>'+
       reasonMarkup()+'<div class="mc-summary">囧哥容忍度 '+esc(f.playerTolerance)+' · Kevin容忍度 '+esc(f.kevinTolerance)+
       '<br>囧哥压力 '+esc(f.playerPressure)+' · Kevin压力 '+esc(f.kevinPressure)+' · 信任 '+esc(f.trust)+'</div>'+
@@ -113,8 +118,9 @@
     return '<section class="mc-intro mc-card"><span class="mc-eyebrow">2023 年夏天</span><h1>回忆篇 · 军协的分裂</h1>'+
       (run?run.log.map(function(m){return '<p>'+esc(m.text)+'</p>';}).join(''):'<p>在第一烤场的那个下午，囧哥试着阻止军协走向分裂。</p>')+
       '<div class="mc-guide"><b>玩法</b><p>你扮演囧哥。为五个议题选择方案和话术，留意压力、信任及隐藏的派系立场。</p>'+
-      '<p>普通操作18次；表决失败可以紧急磋商3次。派系容忍度降至零即失败。离开大厅后可恢复未结束的对局（服务器重启除外）。</p>'+
-      '<p>当前暂不计账号积分奖励；主动放弃无奖励。</p></div>'+
+      '<p>普通操作18次；表决失败可以紧急磋商3次。囧哥压力达到100或任一派系容忍度降至零立即失败。无条件让步、反复触及对方底线都会增加风险。</p>'+
+      '<p>S级需要双方高度信任、低压力、公平处理赔偿，并在普通磋商阶段解决分歧。离开大厅后可恢复未结束的对局（服务器重启除外）。</p>'+
+      '<p>结算积分：S 50,000 · A 20,000 · B 10,000 · BE 1,000；S级首次通关解锁称号「🥺」；主动放弃无奖励。</p></div>'+
       button(run?'intro_continue':'start',run?'回到第一烤场':'开始回忆','','mc-primary')+'</section>';
   }
   function render() {
