@@ -96,10 +96,13 @@
   }
   function ending() {
     var o = run.outcome || {}, f = run.finalValues || {};
+    var reward = Number(o.pointsReward) || 0;
+    var rewardText = run.phase === 'ABANDONED' ? '主动放弃，不获得积分'
+      : reward > 0 ? '获得账号积分：+' + esc(reward) : '本局暂不计积分';
     return '<div class="mc-end"><section class="mc-card mc-ending"><div class="mc-grade '+(o.won?'mc-good':'')+'">'+
       esc(o.grade || '—')+'</div><h1>'+esc(o.title)+'</h1><p>'+esc(o.text)+'</p>'+
       (o.score!==null && o.score!==undefined?'<h3>关卡评价 '+esc(o.score)+' 分</h3>':'')+
-      '<h3>'+(run.phase==='ABANDONED'?'主动放弃，不获得积分':'获得账号积分：+'+esc(Number(o.pointsReward)||0))+'</h3>'+
+      '<h3>'+rewardText+'</h3>'+
       '<p class="mc-note">历史上军协并未分裂；失败为回忆中的反事实。</p>'+
       reasonMarkup()+'<div class="mc-summary">囧哥容忍度 '+esc(f.playerTolerance)+' · Kevin容忍度 '+esc(f.kevinTolerance)+
       '<br>囧哥压力 '+esc(f.playerPressure)+' · Kevin压力 '+esc(f.kevinPressure)+' · 信任 '+esc(f.trust)+'</div>'+
@@ -111,7 +114,7 @@
       (run?run.log.map(function(m){return '<p>'+esc(m.text)+'</p>';}).join(''):'<p>在第一烤场的那个下午，囧哥试着阻止军协走向分裂。</p>')+
       '<div class="mc-guide"><b>玩法</b><p>你扮演囧哥。为五个议题选择方案和话术，留意压力、信任及隐藏的派系立场。</p>'+
       '<p>普通操作18次；表决失败可以紧急磋商3次。派系容忍度降至零即失败。离开大厅后可恢复未结束的对局（服务器重启除外）。</p>'+
-      '<p>结算积分：S 100,000 · A 50,000 · B 20,000 · BE 5,000；主动放弃无奖励。</p></div>'+
+      '<p>当前暂不计账号积分奖励；主动放弃无奖励。</p></div>'+
       button(run?'intro_continue':'start',run?'回到第一烤场':'开始回忆','','mc-primary')+'</section>';
   }
   function render() {

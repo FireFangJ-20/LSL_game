@@ -13,7 +13,8 @@ from .military_club_split_engine import (
 )
 
 
-RATING_POINTS = {"S": 100000, "A": 50000, "B": 20000, "BE": 5000}
+# 《军协的分裂》积分收益暂时清零；恢复时改回 {"S": 100000, "A": 50000, "B": 20000, "BE": 5000}。
+RATING_POINTS = {"S": 0, "A": 0, "B": 0, "BE": 0}
 
 
 class MilitaryClubSplitGame(BaseGame):
