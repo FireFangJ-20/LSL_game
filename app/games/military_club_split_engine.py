@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from .military_club_split_content import (
     CLAUSES, BY_CLAUSE, OPTIONS, HARD, VALID_FINAL, CLUES, INTRO,
     TONE_LABEL, TONE_EFFECT, TONE_PREFIX, REACTIONS, PRIVATE_CHOICES, ENDINGS,
+    PROPOSAL_PENALTIES, REPEAT_REJECTED_PENALTY,
 )
 
 NORMAL = 18
@@ -40,6 +41,7 @@ class RunState:
     pressure_applied: set = field(default_factory=set)
     empathy_used: set = field(default_factory=set)
     probes: set = field(default_factory=set)
+    rejected_options: set = field(default_factory=set)
     flags: set = field(default_factory=set)
     clues: dict = field(default_factory=dict)
     promises: list = field(default_factory=list)
@@ -68,7 +70,10 @@ def say(s, who, text, channel="dialogue"):
 
 
 def effect(s, pj=0, pk=0, trust=0, cj=0, ck=0):
-    s.pj, s.pk, s.trust = clamp(s.pj + pj), clamp(s.pk + pk), clamp(s.trust + trust)
+    # 囧哥压力在完整行动结束后统一限制范围和判定，避免交换条件前
+    # 中间值截断到100而错误抵消后续压力（或提前结束）。
+    s.pj += pj
+    s.pk, s.trust = clamp(s.pk + pk), clamp(s.trust + trust)
     s.permanent_cj += cj
     s.permanent_ck += ck
 
@@ -213,7 +218,7 @@ def settle(s, cid, oid, package=False):
                   "个人关系仍然需要面对；承诺承担责任令囧哥感到为难。", pj=8)
         if package:
             event(s, "PROCESS_AGREED", "Kevin",
-                  "费用明细可以先核对清楚，但道歉、补件和维修费用不能免掉。", pj=-8, pk=-4)
+                  "费用明细可以先核对清楚，但道歉、补件和维修费用不能免掉。", pj=-16, pk=-4)
     if oid == "A4.1":
         event(s, "SHARED_HOBBY", "旁白", "两人想起曾经因为共同爱好而相聚的日子。", pj=-10, pk=-10)
     if oid == "A2.1" and s.cj <= 45:
@@ -227,7 +232,14 @@ def rejected(s):
         event(s, "SHAHE_DISPUTE", "旁白", "沙河分社的阴影让双方都感到谈判愈发困难。", pj=4, pk=6)
 
 
-def check_tolerance(s):
+def check_terminal(s):
+    s.pj = clamp(s.pj)
+    if s.pj == 100:
+        say(s, "旁白", "囧哥终于无法承受来自各方的压力，不得不结束谈判。", "event")
+        finish(s, False, ["囧哥个人压力达到100，无法继续谈判"])
+        return False
+    if s.pj >= 80:
+        event(s, "PRESSURE_WARNING_J", "旁白", "囧哥已经很难保持冷静。如果压力继续积累，会谈可能立即失败。")
     for key, val, who, text in (
         ("J", s.cj, "派系成员", "再这样谈下去，我们无法继续支持你了。"),
         ("K", s.ck, "旁白", "Kevin 查看手机后神色凝重，新派耐心快耗尽了。"),
@@ -247,9 +259,26 @@ def vote_failures(s):
             reasons.append(BY_CLAUSE[cid].title + ("尚未确定" if cid not in s.agreed else "未能满足统一协议"))
     if s.pk >= 50:
         reasons.append("Kevin 目前情绪压力过高，需要缓和")
+    if s.pj >= 100:
+        reasons.append("囧哥个人压力达到100")
     if s.cj <= 0 or s.ck <= 0:
         reasons.append("至少一方派系已退出")
     return reasons
+
+
+def rating_notes(s, score):
+    """S 级额外要求；只在终局输出复盘，不暴露实时隐藏量。"""
+    checks = (
+        (score >= 88, "综合评分至少88"),
+        (s.pj <= 35, "囧哥个人压力不高于35"),
+        (s.pk <= 15, "Kevin 个人压力不高于15"),
+        (s.cj >= 65, "囧哥派系容忍度至少65"),
+        (s.ck >= 75, "Kevin 派系容忍度至少75"),
+        (s.trust >= 70, "双方信任度至少70"),
+        ("PROCESS_AGREED" in s.flags, "完成赔偿跨条款协商"),
+        (not s.emergency_used, "不使用紧急磋商"),
+    )
+    return [label for passed, label in checks if not passed]
 
 
 def finish(s, won, reasons=()):
@@ -260,18 +289,23 @@ def finish(s, won, reasons=()):
         # 使用整数算术准确实现非负四舍五入。
         weighted = 10 * s.cj + 5 * s.ck + 15 * s.trust + 10 * (100 - s.pj)
         score = min(100, 60 + (weighted + 50) // 100)
-        grade = "S" if score >= 86 else "A" if score >= 75 else "B"
+        notes = rating_notes(s, score)
+        grade = "S" if not notes else "A" if score >= 82 else "B"
     else:
         score, grade = None, "BE"
     title, text = ENDINGS[grade]
     s.outcome = {"won": won, "grade": grade, "score": score, "title": title,
                  "text": text, "reasons": list(reasons)}
+    if won:
+        s.outcome["ratingNotes"] = notes
     say(s, "旁白", "回到隆昌街头。" + text, "ending")
 
 
 def vote(s, approve):
     if type(approve) is not bool:
         raise RuleError("请明确选择是否通过协议")
+    if not check_terminal(s):
+        return
     reasons = vote_failures(s)
     if not approve:
         reasons.append("囧哥没有通过最终协议")
@@ -338,6 +372,10 @@ def _talk(s, action, typ):
         line = "朋友应当向 Kevin 道歉并承担完整补件及维修费用。"
     say(s, "囧哥", prefix + line)
     if judgment is None:
+        # 假设性试探最多一次/条款，半额内容压力，不扣永久容忍度。
+        penalty = PROPOSAL_PENALTIES.get(oid)
+        if penalty:
+            effect(s, pk=(penalty[0] + 1) // 2)
         s.probes.add(cid)
         s.clues[cid] = CLUES[cid]
         record(s, cid, oid, "hypothesis")
@@ -345,11 +383,20 @@ def _talk(s, action, typ):
         say(s, "系统", "已发现该议题的立场线索；试探没有写入协议。", "event")
         return
     record(s, cid, oid, "public_proposal")
+    penalty = PROPOSAL_PENALTIES.get(oid)
+    if penalty:
+        effect(s, pk=penalty[0], ck=penalty[1])
+        if oid in s.rejected_options:
+            repeat_pk, repeat_ck = REPEAT_REJECTED_PENALTY
+            effect(s, pk=repeat_pk, ck=repeat_ck)
+            say(s, "Kevin", "这个方案我已经明确反对过了，为什么还要再次提出？")
     if cid == "A3" and oid == "A3.4" and s.agreed.get("A2") in VALID_FINAL["A2"]:
         event(s, "DOUBLE_STANDARD", "Kevin",
               "刚刚还在强调军协内部应该公平，怎么到了你朋友这里，就换了一套标准？",
               pj=15, trust=-10)
     kind = judgment["kind"]
+    if kind != "accept":
+        s.rejected_options.add(oid)
     if kind != "accept" and actual == "hard" and cid in s.agreed and s.agreed[cid] != oid:
         event(s, "PROMISE_BROKEN", "Kevin", "前面已经确认的协议现在又要被推翻，让我怎么相信接下来的承诺？", trust=-10)
     if kind == "accept":
@@ -403,8 +450,9 @@ def _action(s, action):
     if remain <= 0:
         raise RuleError("剩余操作次数不足")
     # 所有校验在副本内完成；抛出异常时不影响原对局或次数。
-    if s.pj == 100:
-        effect(s, cj=-5)
+    if s.pj >= 100:
+        check_terminal(s)
+        return
     if s.pk == 100:
         effect(s, ck=-5)
     if typ in ("propose", "probe"):
@@ -452,10 +500,12 @@ def _action(s, action):
     else:
         raise RuleError("未知操作")
     setattr(s, counter_field, remain - 1)
-    if not check_tolerance(s):
+    if not check_terminal(s):
         return
     if s.phase == "NEGOTIATING":
         advance(s)
+        # 自动开启下一议题也可能产生一次性压力（如历史赔偿事件）。
+        check_terminal(s)
     else:
         reasons = vote_failures(s)
         if not reasons:
