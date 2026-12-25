@@ -365,10 +365,10 @@ class ItemApiTests(unittest.TestCase):
         with urllib.request.urlopen(req, timeout=8) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         self.assertEqual(data["version"], config.VERSION)
-        self.assertEqual(data["versionName"], "童灵快跑")
+        self.assertEqual(data["versionName"], "分裂")
         status, data = self.request("GET", "/api/version")
         self.assertEqual(status, 200)
-        self.assertEqual(data["versionName"], "童灵快跑")
+        self.assertEqual(data["versionName"], "分裂")
 
     def test_items_shop_buy_and_warehouse_state(self):
         token = self.register("ItemBuyer")
