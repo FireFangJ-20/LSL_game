@@ -1,0 +1,85 @@
+/* 本关独立界面：暖木与暗金，营造回忆中的谈判桌；不影响其他游戏。 */
+.mc-screen{--mc-bg:#171a22;--mc-card:#23252c;--mc-ink:#f7efe1;--mc-muted:#bfb4a4;
+  --mc-gold:#e1b879;--mc-green:#9ad9b2;--mc-border:#4d443c;
+  color:var(--mc-ink);background:radial-gradient(ellipse at 52% 0%,#473726 0,#202129 49%,#14171e 100%);
+  display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;padding:19px 26px 24px;gap:9px;
+  font-size:14px;line-height:1.45}
+.mc-screen *{box-sizing:border-box}
+.mc-screen h1,.mc-screen h2,.mc-screen h3,.mc-screen p{margin:0}
+.mc-screen h2{font-size:17px;letter-spacing:.03em;color:var(--mc-gold)}
+.mc-screen small,.mc-note{color:var(--mc-muted)}
+.mc-header,.mc-header>div,.mc-header-actions{display:flex;align-items:center;gap:12px}
+.mc-header{justify-content:space-between;flex:none;border-bottom:1px solid var(--mc-border);padding-bottom:11px}
+.mc-brand{font-size:23px;font-weight:800;letter-spacing:.08em}
+.mc-location,.mc-budget{color:var(--mc-gold);font-weight:600}
+.mc-feedback{flex:none;min-height:20px;color:var(--mc-muted)}
+.mc-error{color:#ffb4a7}
+.mc-grid{min-height:0;flex:1;display:grid;grid-template-columns:250px minmax(0,1fr) 282px;gap:14px;overflow:hidden}
+.mc-left,.mc-right,.mc-main{display:flex;flex-direction:column;gap:12px;overflow-y:auto;min-width:0;min-height:0;scrollbar-color:#74614b #27282c}
+.mc-card{border:1px solid var(--mc-border);border-radius:12px;background:rgba(33,34,40,.94);padding:13px;display:flex;flex-direction:column;gap:9px;box-shadow:0 6px 20px #0003}
+.mc-person{display:flex;align-items:center;gap:11px}.mc-person h2{font-size:20px}
+.mc-avatar{width:45px;height:45px;display:grid;place-items:center;background:#544038;border:1px solid #ac8a62;border-radius:50%;font-size:23px;font-weight:800;color:#ffe9ca}
+.mc-right .mc-avatar{background:#3c4c50;border-color:#719092}
+.mc-statusline{display:flex;justify-content:space-between;gap:6px;align-items:center;color:var(--mc-muted)}
+.mc-statusline strong,.mc-good{color:var(--mc-green)}
+.mc-meter>div{display:flex;justify-content:space-between;margin-bottom:4px}
+.mc-meter progress{width:100%;height:9px;accent-color:var(--mc-gold)}
+.mc-trust progress{accent-color:#87b8cd}
+.mc-note{font-size:12px;line-height:1.6}
+.mc-clues p,.mc-private p{font-size:13px;color:#e0d4bd}
+.mc-btn,.mc-option,.mc-agenda-item{font:inherit;cursor:pointer;border:1px solid #645445;border-radius:7px;background:#38333a;color:var(--mc-ink);padding:7px 10px;text-align:center;transition:background .15s,border-color .15s}
+.mc-btn:hover:not(:disabled),.mc-option:hover:not(:disabled),.mc-agenda-item:hover:not(:disabled){border-color:var(--mc-gold);background:#51433b}
+.mc-btn:focus-visible,.mc-option:focus-visible,.mc-agenda-item:focus-visible{outline:2px solid #fadaac;outline-offset:2px}
+.mc-screen button:disabled{cursor:default;opacity:.56}
+.mc-primary{background:#b8874e;color:#16171b;border-color:#e1b879;font-weight:800}
+.mc-primary:hover:not(:disabled){background:#e0b676;color:#17181a}
+.mc-agenda-item{display:grid;grid-template-columns:1fr;gap:3px;text-align:left;padding:9px 8px;color:#f0e6d3;background:#2b2b32}
+.mc-agenda-item small{color:#a48f74}
+.mc-agenda-item>span:last-child{font-size:12px;color:var(--mc-muted);padding-left:23px}
+.mc-agenda-item>span.mc-good{color:var(--mc-green)}
+.mc-agenda-item.mc-active{border-color:var(--mc-gold);background:#4b3b31}
+.mc-agenda-item:disabled{opacity:.8}
+.mc-six{display:flex;justify-content:space-between;color:var(--mc-muted);font-size:12px;padding:4px 5px}
+.mc-main{gap:10px}
+.mc-log{flex:1;min-height:155px;padding:11px;background:linear-gradient(180deg,#282c32,#222329)}
+.mc-log-scroll{min-height:0;flex:1;overflow-y:auto;max-height:300px;padding:2px 4px;scrollbar-color:#74614b #27282c}
+.mc-log-item{padding:7px 8px;margin:0 0 5px;border-left:2px solid #75644e;display:grid;grid-template-columns:64px 1fr;gap:8px}
+.mc-log-item b{font-size:12px;color:var(--mc-gold);overflow-wrap:anywhere}
+.mc-log-item span{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.mc-channel-private{background:#3c282c;border-color:#c3898c}
+.mc-channel-private b{color:#ffc1be}
+.mc-channel-event span,.mc-channel-ending span{color:#d6cbb6}
+.mc-decision{flex:none;gap:8px}
+.mc-decision header{display:flex;align-items:center;justify-content:space-between}
+.mc-chip{font-size:12px;color:#ded098;border:1px solid #736141;border-radius:20px;padding:2px 8px}
+.mc-options{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.mc-option{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;min-height:45px;font-size:13px}
+.mc-option small{color:var(--mc-green);font-size:11px}
+.mc-selected{background:#584231;border-color:var(--mc-gold);color:#fff1d3}
+.mc-tones,.mc-actions,.mc-counter{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.mc-tone{font-size:12px;padding:5px 7px}
+.mc-counter{padding:7px;background:#343b3d;border-radius:7px;color:#d2e9dc;justify-content:space-between;font-size:13px}
+.mc-counter .mc-btn{font-size:12px}
+.mc-preview{font-size:12px;color:var(--mc-muted);min-height:19px}
+.mc-preview strong{color:#ffbc8e}
+.mc-warning{border:1px solid #a4774c;padding:9px;background:#4b3028;border-radius:8px;color:#ffe4bd;flex:none;font-size:12px}
+.mc-warning ul{margin:4px 0 0;padding-left:18px}
+.mc-private .mc-btn{text-align:left;font-size:12px}
+.mc-intro{align-self:center;max-width:750px;flex:none;margin:auto;padding:34px;gap:16px;background:#25252be8}
+.mc-intro h1{font-size:37px;letter-spacing:.04em}
+.mc-intro p{line-height:1.8}
+.mc-guide{background:#333137;border:1px solid var(--mc-border);padding:15px;border-radius:8px;color:#d9cdb8}
+.mc-eyebrow{font-size:14px;letter-spacing:.18em;color:var(--mc-gold)}
+.mc-end{display:grid;gap:14px;grid-template-columns:minmax(0,1.15fr) minmax(0,.8fr) minmax(0,1fr);min-height:0;flex:1;overflow:auto}
+.mc-ending{align-items:center;justify-content:center;text-align:center;gap:14px;padding:24px}
+.mc-grade{font-size:58px;font-weight:900;line-height:1;color:#dc9e70}
+.mc-grade.mc-good{color:var(--mc-green)}
+.mc-ending h1{font-size:25px}
+.mc-summary{font-size:13px;line-height:1.7;color:var(--mc-muted)}
+.mc-end .mc-log-scroll{max-height:none}
+@media (max-width:760px) and (orientation:portrait){
+  .mc-screen{padding:15px;gap:6px}
+  .mc-grid{grid-template-columns:230px minmax(0,1fr) 250px;gap:9px}
+  .mc-left,.mc-right,.mc-main{gap:8px}
+  .mc-card{padding:10px;gap:7px}
+}

@@ -1,0 +1,56 @@
+/* 道具系统：道具仓库 / 道具商店弹窗与战斗道具面板 */
+#itemModal.hidden{display:none !important;}
+.item-card{position:relative;width:780px;max-height:630px;display:flex;flex-direction:column;background:linear-gradient(180deg,rgba(17,32,62,.985),rgba(8,13,32,.99));border:1px solid rgba(140,225,255,.38);border-radius:28px;padding:22px 26px 18px;box-shadow:0 34px 90px rgba(0,0,0,.66),0 0 60px rgba(80,190,255,.12),inset 0 1px 0 rgba(255,255,255,.09);animation:cardIn .36s cubic-bezier(.18,1.25,.3,1) both;}
+.item-head{display:flex;align-items:center;gap:13px;padding-right:38px;flex:none;}
+.item-head-emoji{font-size:38px;line-height:1;filter:drop-shadow(0 4px 10px rgba(0,0,0,.4));}
+.item-head > div:nth-child(2){flex:1;min-width:0;}
+.item-head h2{margin:0;font-size:25px;font-weight:900;letter-spacing:1.4px;color:#e8fbff;}
+.item-head p{margin:4px 0 0;font-size:12px;font-weight:700;color:#9fb0d8;letter-spacing:.3px;}
+.item-points{flex:none;align-self:center;padding:7px 14px;border-radius:999px;font-size:13px;font-weight:800;color:#c4d3f5;background:rgba(255,196,107,.1);border:1px solid rgba(255,196,107,.3);white-space:nowrap;}
+.item-points b{color:#ffe08c;font-size:15px;margin-left:3px;font-variant-numeric:tabular-nums;}
+.item-tabs{display:flex;gap:9px;margin-top:12px;flex:none;}
+.item-tab{border:1px solid rgba(160,190,255,.2);background:rgba(255,255,255,.045);color:#b7c5e6;font-size:13.5px;font-weight:900;padding:8px 16px;border-radius:999px;cursor:pointer;transition:background .16s,border-color .16s,color .16s;letter-spacing:.4px;font-family:var(--font);}
+.item-tab:hover{background:rgba(255,255,255,.1);color:#fff;}
+.item-tab.active{background:linear-gradient(135deg,rgba(111,227,255,.24),rgba(74,140,255,.16));border-color:rgba(130,220,255,.58);color:#e9fbff;}
+.item-tab span{display:inline-block;margin-left:5px;font-size:12px;color:#9fb0d8;}
+.item-tab.active span{color:#c7f4ff;}
+.item-msg{min-height:19px;margin-top:6px;font-size:12.5px;font-weight:800;color:#9fb0d8;flex:none;}
+.item-msg.success{color:#8df3b1;}
+.item-msg.error{color:#ffb3c2;}
+.item-list{flex:1;min-height:180px;max-height:420px;margin-top:4px;overflow-y:auto;display:flex;flex-direction:column;gap:9px;padding-right:4px;}
+.item-list::-webkit-scrollbar{width:6px;}
+.item-list::-webkit-scrollbar-thumb{background:rgba(160,190,255,.25);border-radius:999px;}
+.item-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:linear-gradient(90deg,rgba(111,227,255,.08),rgba(255,255,255,.035));border:1px solid rgba(140,210,255,.24);flex:none;transition:border-color .16s,background .16s;}
+.item-row.shop{background:linear-gradient(90deg,rgba(255,224,140,.06),rgba(255,255,255,.035));border-color:rgba(255,214,140,.22);}
+.item-ico{width:48px;height:48px;flex:none;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:25px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);}
+.item-main{flex:1;min-width:0;}
+.item-row .item-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding-right:0;}
+.item-row .item-head b{font-size:17px;font-weight:900;color:#f4f8ff;letter-spacing:.4px;}
+.item-count{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:900;white-space:nowrap;color:#c7f4ff;background:rgba(111,227,255,.14);border:1px solid rgba(111,227,255,.36);}
+.item-price{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:900;white-space:nowrap;color:#ffe8b8;background:rgba(255,214,120,.14);border:1px solid rgba(255,214,120,.38);}
+.item-short{margin-top:4px;font-size:12px;font-weight:900;color:#bfe8ff;}
+.item-desc{margin-top:2px;font-size:11.5px;line-height:1.45;font-weight:700;color:#9fb0d8;}
+.item-side{flex:none;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:5px;}
+.item-usage{font-size:10.5px;font-weight:700;color:#7f90bc;white-space:nowrap;}
+.item-buy-btn{flex:none;min-width:124px;border-radius:999px;font-size:12px;font-weight:900;padding:8px 14px;cursor:pointer;letter-spacing:.3px;white-space:nowrap;font-family:var(--font);color:#3a1e05;background:linear-gradient(135deg,#ffe08c,#ffb35c 60%,#ff9848);border:none;box-shadow:0 3px 0 #a45a1a;transition:filter .15s,transform .1s;}
+.item-buy-btn:not(:disabled):hover{filter:brightness(1.07);transform:translateY(-1px);}
+.item-buy-btn:disabled{opacity:.48;cursor:not-allowed;filter:saturate(.6);transform:none;box-shadow:none;}
+.item-empty{padding:42px 12px;text-align:center;font-size:13.5px;font-weight:700;color:#8ea3d2;display:flex;flex-direction:column;gap:5px;align-items:center;}
+.item-empty b{font-size:15px;color:#cfe4ff;}
+.item-empty small{font-size:12px;color:#8ea3d2;}
+.item-foot{margin-top:11px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;font-weight:700;color:#7f90bc;padding-top:10px;border-top:1px dashed rgba(150,180,255,.18);}
+
+/* 战斗内道具面板 */
+.btl-item-grid{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;overflow-y:auto;padding-right:2px;scrollbar-width:thin;}
+.btl-item-card{display:flex;align-items:center;gap:8px;min-width:0;padding:7px 9px;border-radius:11px;border:1.5px solid rgba(160,225,130,.34);background:linear-gradient(160deg,rgba(40,92,76,.48),rgba(14,38,40,.72));color:#effff5;text-align:left;font-family:var(--font);}
+.btl-item-ico{flex:none;width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:19px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);}
+.btl-item-info{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3;}
+.btl-item-info b{font-size:12.5px;font-weight:900;color:#f2fff8;}
+.btl-item-info small{font-size:9.5px;font-weight:700;color:#a9c9bd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.btl-item-use{flex:none;border-radius:999px;font-size:11px;font-weight:900;padding:6px 12px;cursor:pointer;letter-spacing:.3px;white-space:nowrap;font-family:var(--font);color:#06301c;background:linear-gradient(135deg,#c3fbd9,#7df0a8 55%,#42cf88);border:none;box-shadow:0 2px 0 #1f7a4d;transition:filter .15s,transform .1s;}
+.btl-item-use:not(:disabled):hover{filter:brightness(1.08);transform:translateY(-1px);}
+.btl-item-use:disabled{opacity:.42;cursor:not-allowed;filter:saturate(.55);transform:none;box-shadow:none;}
+.btl-item-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:12px;border:1px dashed rgba(150,190,255,.24);background:rgba(255,255,255,.03);text-align:center;}
+.btl-item-empty b{font-size:14px;font-weight:900;color:#cfe4ff;}
+.btl-item-empty small{font-size:10.5px;font-weight:700;color:#8da5ce;line-height:1.45;}
+.btl-log-line.kind-item{color:#b8f7cf;background:rgba(125,240,168,.08);font-weight:800;}
