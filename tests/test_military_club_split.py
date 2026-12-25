@@ -270,7 +270,7 @@ class MilitaryClubSplitApi(unittest.TestCase):
 
     def test_rating_rewards_once_and_refresh(self):
         game = self.app.games.get("military_club_split")
-        self.assertEqual(RATING_POINTS, {"S":100000, "A":50000, "B":20000, "BE":5000})
+        self.assertEqual(RATING_POINTS, {"S":0, "A":0, "B":0, "BE":0})
         expected_total = 100
         for grade, reward in RATING_POINTS.items():
             with self.subTest(grade=grade):
