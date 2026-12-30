@@ -12,7 +12,7 @@ from .lol_ge import LOLGeGame
 from .market import MarketGame
 from .chat_runner import ChatRunnerGame
 from .military_club_split import MilitaryClubSplitGame
-from .slot6 import Slot6Game
+from .liushui_night import LiuShuiNightGame
 
 REQUIRED_META_FIELDS = (
     "order", "name", "tag", "emoji", "description", "chips",
@@ -62,14 +62,14 @@ def build_game_registry(storage, anti_cheat=None):
     registry.register(MarketGame(storage, anti_cheat=anti_cheat))
     registry.register(LiuShuiZhiShangGame(storage))
     registry.register(ChatRunnerGame())
-    # 第五槽：单人剧情谈判；第六槽仍预留。
+    # 第五槽：单人剧情谈判；第六槽：第一视角 3D 驾驶（开发测试，仅囧哥可进入）。
     registry.register(MilitaryClubSplitGame(storage))
-    registry.register(Slot6Game())
+    registry.register(LiuShuiNightGame())
     return registry
 
 
 __all__ = [
     "BaseGame", "PlaceholderGame", "GameRegistry", "build_game_registry",
     "LOLGeGame", "MarketGame", "LiuShuiZhiShangGame", "ChatRunnerGame",
-    "MilitaryClubSplitGame", "Slot6Game",
+    "MilitaryClubSplitGame", "LiuShuiNightGame",
 ]

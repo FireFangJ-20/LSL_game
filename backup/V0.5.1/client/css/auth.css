@@ -1,0 +1,55 @@
+/* 登录 / 创建用户 / 修改密码 */
+  /* ============ 登录界面 ============ */
+  #screenAuth{z-index:40;overflow:hidden;background:radial-gradient(circle at 50% 34%,rgba(22,34,82,.78),rgba(5,8,22,.92) 70%);backdrop-filter:blur(6px);}
+  .auth-deco{position:absolute;border-radius:50%;pointer-events:none;filter:blur(8px);}
+  .auth-deco.a1{width:380px;height:380px;left:54px;top:64px;background:radial-gradient(circle,rgba(80,180,255,.3),rgba(80,180,255,0) 68%);animation:cardFloat 8s ease-in-out infinite;}
+  .auth-deco.a2{width:340px;height:340px;right:54px;bottom:16px;background:radial-gradient(circle,rgba(255,120,150,.22),rgba(255,120,150,0) 68%);animation:cardFloat 9s ease-in-out infinite reverse;}
+  .auth-deco.a3{width:170px;height:170px;left:190px;bottom:36px;background:radial-gradient(circle,rgba(255,200,100,.18),rgba(255,200,100,0) 68%);animation:cardFloat 7s ease-in-out infinite;}
+  .auth-card{position:relative;z-index:2;width:552px;background:linear-gradient(180deg,rgba(19,26,60,.96),rgba(9,13,33,.97));border:1px solid rgba(150,180,255,.24);border-radius:30px;padding:24px 40px 20px;box-shadow:0 34px 90px rgba(0,0,0,.65),0 0 70px rgba(70,160,255,.12),inset 0 1px 0 rgba(255,255,255,.09);animation:cardIn .42s cubic-bezier(.18,1.25,.3,1) both;}
+  .auth-brand{display:flex;align-items:center;justify-content:center;gap:10px;}
+  .auth-brand .drop{font-size:34px;line-height:1;display:inline-block;filter:drop-shadow(0 0 12px rgba(100,220,255,.65));animation:dropFloat 2.8s ease-in-out infinite;}
+  .auth-brand h2{margin:0;font-size:42px;font-weight:900;letter-spacing:2px;line-height:1;background:linear-gradient(180deg,#ffffff 0%,#c7f4ff 36%,#6fe3ff 68%,#3d9bff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 4px 0 rgba(16,62,130,.75));}
+  .auth-badge{font-size:11px;font-weight:900;letter-spacing:1.5px;color:#9df0ff;padding:5px 10px;border-radius:999px;background:rgba(111,227,255,.12);border:1px solid rgba(111,227,255,.3);transform:translateY(-8px);}
+  .auth-sub{margin:8px 0 0;text-align:center;font-size:13.5px;font-weight:700;color:#9fb0d8;letter-spacing:.6px;}
+  .auth-tabs{display:flex;gap:6px;margin-top:14px;padding:5px;border-radius:16px;background:rgba(255,255,255,.05);border:1px solid rgba(160,190,255,.12);}
+  .auth-tab{flex:1;border:none;cursor:pointer;border-radius:12px;padding:10px 6px;background:transparent;color:#9fb0d8;font-size:15px;font-weight:900;letter-spacing:1px;transition:background .18s,color .18s,box-shadow .18s;}
+  .auth-tab:hover{color:#eaf3ff;}
+  .auth-tab.active{color:#06203c;background:linear-gradient(135deg,#9df0ff,#5ab9ff);box-shadow:0 4px 14px rgba(70,170,255,.35),inset 0 1px 0 rgba(255,255,255,.5);}
+  .auth-form{margin-top:14px;display:flex;flex-direction:column;gap:9px;}
+  .auth-form.hidden{display:none !important;}
+  .auth-field{display:flex;flex-direction:column;gap:5px;}
+  .auth-field label{font-size:12.5px;font-weight:800;letter-spacing:1px;color:#9fb2dc;padding-left:4px;}
+  .auth-input-wrap{position:relative;display:flex;align-items:center;}
+  .auth-input-wrap .field-ico{position:absolute;left:15px;font-size:15px;opacity:.85;pointer-events:none;line-height:1;}
+  .auth-input{width:100%;height:45px;border-radius:14px;border:1.5px solid rgba(160,190,255,.2);background:rgba(255,255,255,.055);color:#f4f8ff;font-family:var(--font);font-size:16px;font-weight:700;padding:0 16px 0 42px;outline:none;transition:border-color .18s,box-shadow .18s,background .18s;user-select:text;-webkit-user-select:text;}
+  .auth-input-wrap.has-toggle .auth-input{padding-right:46px;}
+  .auth-input::placeholder{color:#64749f;font-weight:600;}
+  .auth-input:focus{border-color:#6fe3ff;background:rgba(111,227,255,.07);box-shadow:0 0 0 4px rgba(111,227,255,.12);}
+  .auth-input.invalid{border-color:#ff6b8b !important;box-shadow:0 0 0 4px rgba(255,107,139,.13) !important;}
+  .auth-input:-webkit-autofill{-webkit-text-fill-color:#f4f8ff;-webkit-box-shadow:0 0 0 1000px #1a2248 inset;caret-color:#f4f8ff;transition:background-color 9999s ease-out;}
+  .pwd-toggle{position:absolute;right:7px;width:34px;height:34px;border:none;border-radius:10px;background:transparent;color:#8fa3d0;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s;line-height:1;}
+  .pwd-toggle:hover{background:rgba(255,255,255,.09);color:#eaf3ff;}
+  .auth-submit{width:100%;justify-content:center;font-size:21px;padding:14px 24px;margin-top:3px;letter-spacing:2px;}
+  .auth-submit .btn-ico{font-size:18px;}
+  .auth-submit[disabled]{opacity:.68;cursor:wait;filter:saturate(.72);transform:none;}
+  .auth-msg{min-height:20px;margin-top:9px;padding:0 4px;font-size:13px;font-weight:700;line-height:1.45;text-align:center;color:#9fb0d8;}
+  .auth-msg.error{color:#ff9bb0;}
+  .auth-msg.success{color:#8df3b1;}
+  .auth-msg.info{color:#9df0ff;}
+  .auth-foot{margin-top:2px;text-align:center;font-size:11.5px;color:#6f7ca6;letter-spacing:.4px;line-height:1.55;}
+  .auth-foot b{color:#9df0ff;font-weight:800;}
+
+
+/* 版本校验更新提示 */
+  /* ============ 版本更新提示 ============ */
+  .version-gate{position:absolute;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:rgba(3,5,14,.88);backdrop-filter:blur(9px);padding:30px;}
+  .version-card{width:500px;text-align:center;padding:30px 36px 26px;border-radius:28px;background:linear-gradient(180deg,rgba(26,30,66,.98),rgba(10,13,34,.98));border:1px solid rgba(255,170,120,.45);box-shadow:0 30px 80px rgba(0,0,0,.65),0 0 60px rgba(255,150,100,.14),inset 0 1px 0 rgba(255,255,255,.08);animation:cardIn .4s cubic-bezier(.18,1.25,.3,1) both;}
+  .version-emoji{font-size:54px;line-height:1;margin-bottom:8px;display:inline-block;animation:dropFloat 3s ease-in-out infinite;}
+  .version-card h2{margin:0;font-size:32px;font-weight:900;letter-spacing:2px;color:#fff0dc;}
+  .version-card p{margin:10px 0 0;font-size:14.5px;line-height:1.7;font-weight:700;color:#c0cdea;}
+  .version-version-row{margin:16px 0 18px;display:flex;justify-content:center;gap:10px;flex-wrap:wrap;}
+  .version-version-row span{padding:6px 12px;border-radius:999px;font-size:12.5px;font-weight:800;color:#9fb0d8;background:rgba(255,255,255,.055);border:1px solid rgba(160,190,255,.18);}
+  .version-version-row b{color:#ffd58f;margin-left:3px;}
+  .version-tip{margin-top:12px !important;font-size:12px !important;color:#7788b5 !important;font-weight:600 !important;}
+
+#versionGate.hidden{display:none !important;}

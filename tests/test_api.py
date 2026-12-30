@@ -5,6 +5,7 @@
     python3 -m unittest discover -s tests -v
 """
 
+import gzip
 import json
 import os
 import sys
@@ -88,12 +89,60 @@ class CoreAndAuthApiTests(ApiTestBase):
             "/img/chat_runner/shadow.svg", "/audio/chat_runner_guitar.mp3",
             "/img/chat_runner/jiong.jpg", "/img/chat_runner/lanzhou.png", "/img/chat_runner/cow.png",
             "/img/chat_runner/lanzhou-daydream.png",
+            "/css/liushui_night.css", "/js/games/liushui_night.js",
+            "/js/games/liushui_night/main.js", "/js/games/liushui_night/track.js",
+            "/js/games/liushui_night/city.js", "/js/games/liushui_night/vehicle.js",
+            "/js/games/liushui_night/cockpit.js", "/js/games/liushui_night/audio.js",
+            "/js/games/liushui_night/textures.js",
+            "/js/vendor/three/build/three.module.js", "/js/vendor/three/build/three.core.js",
+            "/js/vendor/three/examples/jsm/postprocessing/EffectComposer.js",
+            "/js/vendor/three/examples/jsm/postprocessing/UnrealBloomPass.js",
+            "/img/liushui_night/loading.png",
         ):
             with urllib.request.urlopen(self.base + path, timeout=8) as resp:
                 self.assertEqual(resp.status, 200)
                 self.assertGreater(len(resp.read()), 100)
         with urllib.request.urlopen(self.base + "/img/hero/hero-fire.png", timeout=8) as resp:
             self.assertEqual(resp.headers.get("Content-Type"), "image/png")
+        with urllib.request.urlopen(self.base + "/img/liushui_night/loading.png", timeout=8) as resp:
+            self.assertEqual(resp.headers.get("Content-Type"), "image/png")
+            self.assertGreater(len(resp.read()), 100000)
+
+    def test_static_gzip_etag_and_range(self):
+        target = "/js/games/liushui_night.js"
+        req = urllib.request.Request(self.base + target, headers={"Accept-Encoding": "gzip"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("Content-Encoding"), "gzip")
+            self.assertIn("Accept-Encoding", resp.headers.get("Vary", ""))
+            etag = resp.headers.get("ETag")
+            self.assertTrue(etag)
+            body = gzip.decompress(resp.read()).decode("utf-8")
+            self.assertIn("LSL.games.register", body)
+        # 未变化时 ETag 命中 304，不再重传资源
+        req = urllib.request.Request(self.base + target, headers={"If-None-Match": etag})
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(req, timeout=8)
+        self.assertEqual(ctx.exception.code, 304)
+        self.assertEqual(ctx.exception.headers.get("ETag"), etag)
+        ctx.exception.close()
+        # 图片同样支持 ETag 缓存
+        req = urllib.request.Request(self.base + "/img/liushui_night/loading.png")
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            image_etag = resp.headers.get("ETag")
+            self.assertTrue(image_etag)
+            resp.read()
+        req = urllib.request.Request(self.base + "/img/liushui_night/loading.png", headers={"If-None-Match": image_etag})
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(req, timeout=8)
+        self.assertEqual(ctx.exception.code, 304)
+        ctx.exception.close()
+        # Range 请求保持原始字节，不使用 gzip
+        req = urllib.request.Request(self.base + target, headers={"Range": "bytes=0-9", "Accept-Encoding": "gzip"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            self.assertEqual(resp.status, 206)
+            self.assertIsNone(resp.headers.get("Content-Encoding"))
+            self.assertEqual(len(resp.read()), 10)
 
     def test_health_has_no_version_requirement(self):
         status, data = self.request("GET", "/api/health", version=None, code=None)
@@ -157,19 +206,19 @@ class CoreAndAuthApiTests(ApiTestBase):
         games = data["games"]
         self.assertEqual(
             [g["id"] for g in games],
-            ["lol_ge", "market", "liushui_zhishang", "chat_runner", "military_club_split", "slot_6"],
+            ["lol_ge", "market", "liushui_zhishang", "chat_runner", "military_club_split", "liushui_night"],
         )
         self.assertEqual(
             [g["status"] for g in games],
-            ["available"] * 5 + ["coming_soon"],
+            ["available"] * 6,
         )
         self.assertEqual((games[3]["order"], games[3]["name"]), (4, "灵跑"))
         self.assertEqual(games[3]["chips"], ["诶对了", "突然好奇", "hello"])
         self.assertEqual(games[2]["name"], "流水之殇")
         self.assertEqual(games[2]["order"], 3)
         self.assertEqual((games[4]["order"], games[4]["tag"]), (5, "单人剧情谈判"))
-        self.assertEqual((games[5]["order"], games[5]["tag"]), (6, "预留位置"))
-        self.assertEqual([g["action_label"] for g in games[4:]], ["进入回忆", "敬请期待"])
+        self.assertEqual((games[5]["order"], games[5]["name"], games[5]["tag"]), (6, "流水夜行", "第一视角驾驶"))
+        self.assertEqual([g["action_label"] for g in games[4:]], ["进入回忆", "开始夜行"])
         for game in games:
             for field in ("order", "name", "tag", "emoji", "description", "chips",
                           "footer_note", "action_label", "action_icon", "status", "theme"):
