@@ -7,6 +7,7 @@ admin.json 结构：
     "totalPoints": int,
     "marketWins": int,              # 可选；农贸市场获胜场数
     "marketGames": int,             # 可选；农贸市场总对局场数（含胜/负）
+    "liushuiNightBestLap": float,   # 可选；流水夜行蒙扎赛道最佳有效圈速（秒）
     "unlockedTitles": [str],        # 可选；已获得的称号 id 列表
     "equippedTitle": str,           # 可选；当前装配的称号 id，空字符串表示未装配
     "items": {itemId: int},         # 可选；道具仓库中的道具库存
@@ -22,6 +23,7 @@ admin.json 结构：
 """
 
 import json
+import math
 import os
 import tempfile
 import threading
@@ -84,6 +86,17 @@ class AdminStore:
                     normalized[field] = value
             if normalized.get("marketWins", 0) > normalized.get("marketGames", 0):
                 raise DataFileError("用户 {} 的 marketWins 不能大于 marketGames".format(username))
+            if "liushuiNightBestLap" in item:
+                lap = item.get("liushuiNightBestLap")
+                if isinstance(lap, bool) or not isinstance(lap, (int, float)):
+                    raise DataFileError("用户 {} 的 liushuiNightBestLap 应为合法秒数".format(username))
+                try:
+                    lap_value = float(lap)
+                except (OverflowError, ValueError):
+                    raise DataFileError("用户 {} 的 liushuiNightBestLap 应为合法秒数".format(username))
+                if not math.isfinite(lap_value) or lap_value <= 0 or lap_value > 86400:
+                    raise DataFileError("用户 {} 的 liushuiNightBestLap 应为合法秒数".format(username))
+                normalized["liushuiNightBestLap"] = round(lap_value, 3)
             if "unlockedTitles" in item:
                 titles = item.get("unlockedTitles")
                 if not isinstance(titles, list):
@@ -280,6 +293,51 @@ class AdminStore:
             if changed:
                 self.save(db)
             return changed
+
+    def record_liushui_night_lap(self, username, lap_time):
+        """记录流水夜行最佳圈速：仅当更快时覆盖，返回 {bestLap, updated}；用户不存在返回 None。"""
+        with self.lock:
+            db = self.load()
+            user = self.find_user(db, username)
+            if not user:
+                return None
+            value = round(float(lap_time), 3)
+            current = user.get("liushuiNightBestLap")
+            if current is None or value < float(current):
+                user["liushuiNightBestLap"] = value
+                self.save(db)
+                return {"bestLap": value, "updated": True}
+            return {"bestLap": round(float(current), 3), "updated": False}
+
+    @staticmethod
+    def liushui_night_leaderboard(db):
+        """流水夜行圈速排行榜：按每位用户最佳有效圈速升序排名；无圈速用户不上榜。"""
+        rows = []
+        for user in db["users"]:
+            lap = user.get("liushuiNightBestLap")
+            if isinstance(lap, bool) or not isinstance(lap, (int, float)) or lap <= 0:
+                continue
+            if isinstance(lap, float) and not math.isfinite(lap):
+                continue
+            rows.append((user, round(float(lap), 3)))
+        rows.sort(key=lambda item: (item[1], item[0]["username"].casefold()))
+        board = []
+        last_time = None
+        last_rank = 0
+        for index, (user, lap) in enumerate(rows, start=1):
+            if last_time is not None and lap == last_time:
+                rank = last_rank
+            else:
+                rank = index
+                last_time = lap
+                last_rank = rank
+            board.append({
+                "rank": rank,
+                "username": user["username"],
+                "lapTime": lap,
+                "title": public_title_for_user(user),
+            })
+        return board
 
     @staticmethod
     def leaderboard(db):

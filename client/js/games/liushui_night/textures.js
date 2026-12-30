@@ -33,7 +33,7 @@ export function makeAsphaltTexture() {
   const size = 512;
   const c = canvas(size, size);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#151823';
+  ctx.fillStyle = '#262c3d';
   ctx.fillRect(0, 0, size, size);
   const rng = mulberry32(20261230);
   const img = ctx.getImageData(0, 0, size, size);
@@ -69,7 +69,7 @@ export function makeAsphaltTexture() {
 export function makeConcreteTexture() {
   const c = canvas(256, 256);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#202535';
+  ctx.fillStyle = '#2b3147';
   ctx.fillRect(0, 0, 256, 256);
   const rng = mulberry32(77);
   for (let y = 0; y < 256; y += 32) {
@@ -86,7 +86,7 @@ export function makeConcreteTexture() {
 export function makeSidewalkTexture() {
   const c = canvas(256, 256);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#1b2030';
+  ctx.fillStyle = '#242b40';
   ctx.fillRect(0, 0, 256, 256);
   ctx.strokeStyle = 'rgba(110,135,190,.16)';
   ctx.lineWidth = 2;
@@ -205,34 +205,6 @@ export function makePoolTexture() {
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(0, 0, 124, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
-  return canvasTexture(c, { srgb: false, anisotropy: 2 });
-}
-
-export function makeHeadlightTexture() {
-  const c = canvas(256, 512);
-  const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 512, 0, 0);
-  g.addColorStop(0, 'rgba(220,240,255,.95)');
-  g.addColorStop(0.2, 'rgba(180,220,255,.52)');
-  g.addColorStop(0.65, 'rgba(140,190,255,.16)');
-  g.addColorStop(1, 'rgba(120,170,255,0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.moveTo(88, 512);
-  ctx.lineTo(168, 512);
-  ctx.lineTo(238, 0);
-  ctx.lineTo(18, 0);
-  ctx.closePath();
-  ctx.fill();
-  // 柔化边缘
-  ctx.globalCompositeOperation = 'destination-in';
-  const h = ctx.createLinearGradient(0, 0, 256, 0);
-  h.addColorStop(0, 'rgba(0,0,0,0)');
-  h.addColorStop(0.45, 'rgba(0,0,0,1)');
-  h.addColorStop(0.55, 'rgba(0,0,0,1)');
-  h.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = h;
-  ctx.fillRect(0, 0, 256, 512);
   return canvasTexture(c, { srgb: false, anisotropy: 2 });
 }
 

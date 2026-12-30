@@ -37,7 +37,7 @@
             <button type="button" id="ndLoadingBack" class="nd-btn nd-btn-ghost">← 返回大厅</button>
           </div>
           <div id="ndLoadingProgress" class="nd-loading-bottom">
-            <div class="nd-loading-kicker">LSL 第六席 · 蒙扎雨夜 · 5.793 km</div>
+            <div class="nd-loading-kicker">LSL 第六席 · 蒙扎夜色 · 5.793 km</div>
             <h1>流水夜行</h1>
             <p id="ndLoadingPhase">正在驶入蒙扎赛道…</p>
             <div class="nd-loading-track"><i id="ndLoadingBar"></i></div>
@@ -111,6 +111,14 @@
 
   function writeBestLap(seconds) {
     try { localStorage.setItem(BEST_KEY, String(seconds)); } catch (e) { /* 忽略存储异常 */ }
+  }
+
+  function fetchNightLeaderboard() {
+    return LSL.api.get('/api/liushui_night/leaderboard', { token: LSL.auth.getToken() });
+  }
+
+  function submitNightLap(seconds) {
+    return LSL.api.post('/api/liushui_night/lap', { lapTime: seconds }, { token: LSL.auth.getToken() });
   }
 
   function clearLoadTimers() {
@@ -303,6 +311,7 @@
   // ---------------- 准入与启动 ----------------
   async function verifyAndBoot(my) {
     var token = LSL.auth.getToken();
+    var me = LSL.auth.getUser();
     var access;
     try {
       access = await LSL.api.get('/api/liushui_night/access', { token: token });
@@ -354,6 +363,9 @@
         },
         getBestLap: readBestLap,
         saveBestLap: writeBestLap,
+        getLeaderboard: fetchNightLeaderboard,
+        submitLap: submitNightLap,
+        username: (me && me.username) || '',
       });
       if (my !== session) {
         if (instance && typeof instance.dispose === 'function') instance.dispose();

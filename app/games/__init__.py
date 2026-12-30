@@ -64,7 +64,7 @@ def build_game_registry(storage, anti_cheat=None):
     registry.register(ChatRunnerGame())
     # 第五槽：单人剧情谈判；第六槽：第一视角 3D 驾驶（开发测试，仅囧哥可进入）。
     registry.register(MilitaryClubSplitGame(storage))
-    registry.register(LiuShuiNightGame())
+    registry.register(LiuShuiNightGame(storage))
     return registry
 
 

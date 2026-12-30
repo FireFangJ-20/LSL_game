@@ -5,7 +5,7 @@ import {
 } from './track.js';
 import {
   mulberry32, makeAsphaltTexture, makeConcreteTexture, makeSidewalkTexture,
-  makeWindowTexture, makeGlowTexture, makePoolTexture, makeBillboardTexture,
+  makeWindowTexture, makePoolTexture, makeBillboardTexture,
   makeRoadSignTexture, makeEnvTexture, makeKerbTexture,
 } from './textures.js';
 
@@ -97,9 +97,10 @@ class BoxBatch {
 }
 
 class SimpleBatch {
-  constructor() { this.positions = []; this.normals = []; }
-  addBox(cx, baseY, cz, sx, sy, sz) {
+  constructor() { this.positions = []; this.normals = []; this.indices = []; }
+  addBox(cx, baseY, cz, sx, sy, sz, rotY = 0) {
     const hx = sx / 2, hy = sy / 2, hz = sz / 2;
+    const cos = Math.cos(rotY), sin = Math.sin(rotY);
     const faces = [
       [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz], [1, 0, 0]],
       [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz], [-1, 0, 0]],
@@ -111,10 +112,17 @@ class SimpleBatch {
     for (const [a, b, c, d, n] of faces) {
       const base = this.positions.length / 3;
       for (const p of [a, b, c, d]) {
-        this.positions.push(p[0] + cx, p[1] + baseY + hy, p[2] + cz);
-        this.normals.push(n[0], n[1], n[2]);
+        this.positions.push(
+          cos * p[0] + sin * p[2] + cx,
+          p[1] + baseY + hy,
+          -sin * p[0] + cos * p[2] + cz,
+        );
+        this.normals.push(
+          cos * n[0] + sin * n[2],
+          n[1],
+          -sin * n[0] + cos * n[2],
+        );
       }
-      this.indices = this.indices || [];
       this.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
   }
@@ -146,31 +154,20 @@ function makeStartCheckerTexture() {
   return tex;
 }
 
-export function buildCity(scene, renderer, track) {
+export function buildCity(scene, track) {
   const rng = mulberry32(20261230);
 
   // ---------- 环境与雾 ----------
+  // 夜景使用无光照 Basic 材质，不再生成 PMREM 环境反射贴图，也不挂载实时灯光。
   const envTex = makeEnvTexture();
   scene.background = envTex;
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envRT = pmrem.fromEquirectangular(envTex);
-  scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.62;
-  pmrem.dispose();
-  scene.fog = new THREE.FogExp2(0x080b20, 0.0062);
-
-  const hemi = new THREE.HemisphereLight(0x8aa8ff, 0x2a1c44, 0.9);
-  scene.add(hemi);
-  const moonLight = new THREE.DirectionalLight(0xb8ccff, 1.25);
-  moonLight.position.set(-70, 110, 50);
-  scene.add(moonLight);
+  // 雾更淡、可视距离更远，方便提前看到弯道；远裁剪面同步由 main.js 调整到 1800m。
+  scene.fog = new THREE.FogExp2(0x080b20, 0.00095);
 
   // ---------- 路面 ----------
   const asphalt = makeAsphaltTexture();
   asphalt.repeat.set(6, 1);
-  const roadMat = new THREE.MeshStandardMaterial({
-    map: asphalt, color: 0xc4cee2, roughness: 0.23, metalness: 0.42, envMapIntensity: 1.45,
-  });
+  const roadMat = new THREE.MeshBasicMaterial({ map: asphalt, color: 0xdfe7f7, fog: true });
   const roadGeo = makeRibbonGeometry(track, -ROAD_HALF, ROAD_HALF, 0.02, 6, 1 / 9);
   const road = new THREE.Mesh(roadGeo, roadMat);
   road.frustumCulled = false;
@@ -179,9 +176,7 @@ export function buildCity(scene, renderer, track) {
   // 人行道 / 路肩
   const concrete = makeConcreteTexture();
   const sidewalkTex = makeSidewalkTexture();
-  const sidewalkMat = new THREE.MeshStandardMaterial({
-    map: sidewalkTex, color: 0xffffff, roughness: 0.72, metalness: 0.12, envMapIntensity: 0.7,
-  });
+  const sidewalkMat = new THREE.MeshBasicMaterial({ map: sidewalkTex, color: 0xdfe6f5, fog: true });
   for (const side of [-1, 1]) {
     const a = Math.min(side * ROAD_HALF, side * (ROAD_HALF + 2.2));
     const b = Math.max(side * ROAD_HALF, side * (ROAD_HALF + 2.2));
@@ -190,8 +185,8 @@ export function buildCity(scene, renderer, track) {
     scene.add(walk);
 
     // 路缘立面
-    const wallMat = new THREE.MeshStandardMaterial({
-      map: concrete, color: 0xffffff, roughness: 0.75, metalness: 0.15, side: THREE.DoubleSide,
+    const wallMat = new THREE.MeshBasicMaterial({
+      map: concrete, color: 0xcfd8ea, side: THREE.DoubleSide, fog: true,
     });
     const outer = side * (ROAD_HALF + 2.2);
     const curb = new THREE.Mesh(makeWallGeometry(track, side * ROAD_HALF, 0.02, 0.13), wallMat);
@@ -249,9 +244,8 @@ export function buildCity(scene, renderer, track) {
   const materialByStyle = {};
   styles.forEach((style, i) => {
     const tex = makeWindowTexture(style, i + 1);
-    materialByStyle[style] = new THREE.MeshStandardMaterial({
-      map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: style === 'dim' ? 0.7 : 0.9,
-      color: 0xffffff, roughness: 0.58, metalness: 0.22, envMapIntensity: 0.75, vertexColors: true,
+    materialByStyle[style] = new THREE.MeshBasicMaterial({
+      map: tex, color: style === 'dim' ? 0xe8e8e8 : 0xffffff, vertexColors: true, fog: true,
     });
   });
   const beacons = new SimpleBatch();
@@ -280,7 +274,7 @@ export function buildCity(scene, renderer, track) {
       }
 
       // 部分临街建筑挂 LED 广告牌
-      if (height > 27 && along >= 12 && rng() < 0.3 && billboardItems.length < 12) {
+      if (height > 27 && along >= 12 && rng() < 0.3 && billboardItems.length < BILLBOARDS.length) {
         const bb = BILLBOARDS[billboardItems.length % BILLBOARDS.length];
         const frontDist = dist - depth / 2 - 0.15;
         const bx = frame.center.x + frame.right.x * side * frontDist;
@@ -327,23 +321,21 @@ export function buildCity(scene, renderer, track) {
     scene.add(mesh);
   }
 
-  // LED 广告牌
-  const backingMat = new THREE.MeshStandardMaterial({ color: 0x0c1020, roughness: 0.6, metalness: 0.5 });
+  // LED 广告牌（屏幕共用每个版面 1 张纹理；背板合并进同一批次，减少 draw call）
+  const backingMat = new THREE.MeshBasicMaterial({ color: 0x0c1020, fog: true });
+  const backingBatch = new SimpleBatch();
   for (const item of billboardItems) {
-    const group = new THREE.Group();
-    group.position.set(item.x, item.y, item.z);
-    group.rotation.y = item.heading + (item.side > 0 ? -Math.PI / 2 : Math.PI / 2);
+    const rot = item.heading + (item.side > 0 ? -Math.PI / 2 : Math.PI / 2);
     const w = item.width, h = w * 0.39;
     const tex = makeBillboardTexture(item);
     const screen = new THREE.Mesh(
       new THREE.PlaneGeometry(w, h),
       new THREE.MeshBasicMaterial({ map: tex, fog: true }),
     );
-    screen.position.z = 0.14;
-    group.add(screen);
-    const backing = new THREE.Mesh(new THREE.BoxGeometry(w + 0.35, h + 0.35, 0.22), backingMat);
-    group.add(backing);
-    scene.add(group);
+    screen.position.set(item.x + Math.sin(rot) * 0.14, item.y, item.z + Math.cos(rot) * 0.14);
+    screen.rotation.y = rot;
+    scene.add(screen);
+    backingBatch.addBox(item.x, item.y - (h + 0.35) / 2, item.z, w + 0.35, h + 0.35, 0.22, rot);
   }
 
   // ---------- 路灯与地面光斑 ----------
@@ -355,7 +347,7 @@ export function buildCity(scene, renderer, track) {
   armGeo.translate(-1.25, 8.5, 0);
   const lampGeo = new THREE.BoxGeometry(0.72, 0.1, 0.28);
   lampGeo.translate(-2.35, 8.43, 0);
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a3352, roughness: 0.48, metalness: 0.65 });
+  const poleMat = new THREE.MeshBasicMaterial({ color: 0x3a4666, fog: true });
   const lampMat = new THREE.MeshBasicMaterial({ color: 0xffd49a, toneMapped: true, fog: true });
   const poles = new THREE.InstancedMesh(poleGeo, poleMat, totalLights);
   const arms = new THREE.InstancedMesh(armGeo, poleMat, totalLights);
@@ -365,8 +357,8 @@ export function buildCity(scene, renderer, track) {
   const poolGeo = new THREE.PlaneGeometry(17, 28);
   poolGeo.rotateX(-Math.PI / 2);
   const poolMat = new THREE.MeshBasicMaterial({
-    map: makePoolTexture(), color: 0xffaa5c, transparent: true, opacity: 0.24,
-    blending: THREE.AdditiveBlending, depthWrite: false, fog: true,
+    map: makePoolTexture(), color: 0xffb36b, transparent: true, opacity: 0.4,
+    depthWrite: false, fog: true,
   });
   const pools = new THREE.InstancedMesh(poolGeo, poolMat, totalLights);
   pools.frustumCulled = false;
@@ -404,8 +396,11 @@ export function buildCity(scene, renderer, track) {
   pools.instanceMatrix.needsUpdate = true;
   scene.add(poles, arms, lamps, pools);
 
-  // ---------- 龙门架与路牌 ----------
-  const gantryFrameMat = new THREE.MeshStandardMaterial({ color: 0x2b3556, roughness: 0.45, metalness: 0.7 });
+  // ---------- 龙门架与路牌（立柱/横梁/灯带/背板合并批次，路牌保留独立贴图） ----------
+  const gantryFrameMat = new THREE.MeshBasicMaterial({ color: 0x3c4868, fog: true });
+  const gantryStripMat = new THREE.MeshBasicMaterial({ color: 0x62e6ff, toneMapped: false, fog: true });
+  const gantryFrameBatch = new SimpleBatch();
+  const gantryStripBatch = new SimpleBatch();
   const gantrySpecs = [
     { p: 0.012, title: '蒙扎赛道', sub: 'AUTODROMO NAZIONALE MONZA · 5.793 km' },
     { p: 0.115, title: 'SECTOR 1', sub: 'VARIANTE DEL RETTIFILO → CURVA GRANDE' },
@@ -416,36 +411,40 @@ export function buildCity(scene, renderer, track) {
   for (const spec of gantrySpecs) {
     const s = spec.p * track.length;
     const f = track.frameAt(s, {});
-    const group = new THREE.Group();
-    group.position.copy(f.center);
-    group.rotation.y = f.heading;
+    const yaw = f.heading;
+    const cos = Math.cos(yaw), sin = Math.sin(yaw);
+    const toWorld = (lx, lz) => ({
+      x: f.center.x + cos * lx + sin * lz,
+      z: f.center.z - sin * lx + cos * lz,
+    });
+    const placeBox = (batch, lx, ly, lz, sx, sy, sz) => {
+      const pos = toWorld(lx, lz);
+      batch.addBox(pos.x, f.center.y + ly - sy / 2, pos.z, sx, sy, sz, yaw);
+    };
     const span = ROAD_HALF + 2.2 + 0.25; // 龙门架立柱放在护栏外侧
-    for (const x of [-span, span]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 7.2, 0.3), gantryFrameMat);
-      post.position.set(x, 3.7, 0);
-      group.add(post);
-    }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(span * 2 + 0.4, 0.36, 0.4), gantryFrameMat);
-    beam.position.set(0, 6.95, 0);
-    group.add(beam);
-    const strip = new THREE.Mesh(
-      new THREE.BoxGeometry(span * 2 - 0.6, 0.06, 0.12),
-      new THREE.MeshBasicMaterial({ color: 0x62e6ff, toneMapped: false, fog: true }),
-    );
-    strip.position.set(0, 6.74, 0.18);
-    group.add(strip);
+    for (const x of [-span, span]) placeBox(gantryFrameBatch, x, 3.7, 0, 0.3, 7.2, 0.3);
+    placeBox(gantryFrameBatch, 0, 6.95, 0, span * 2 + 0.4, 0.36, 0.4);
+    placeBox(gantryStripBatch, 0, 6.74, 0.18, span * 2 - 0.6, 0.06, 0.12);
+    placeBox(backingBatch, 0, 5.55, 0.16, 7.6, 2.42, 0.14);
 
-    const signBox = new THREE.Mesh(new THREE.BoxGeometry(7.6, 2.42, 0.14), backingMat);
-    signBox.position.set(0, 5.55, 0.16);
-    group.add(signBox);
+    const signPos = toWorld(0, 0.245);
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(7.4, 2.24),
       new THREE.MeshBasicMaterial({ map: makeRoadSignTexture(spec.title, spec.sub), fog: true }),
     );
-    sign.position.set(0, 5.55, 0.245);
-    group.add(sign);
-    scene.add(group);
+    sign.position.set(signPos.x, 5.55, signPos.z);
+    sign.rotation.y = yaw;
+    scene.add(sign);
   }
+  const addBatchMesh = (batch, material) => {
+    if (!batch.positions.length) return;
+    const mesh = new THREE.Mesh(batch.build(), material);
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+  };
+  addBatchMesh(backingBatch, backingMat);
+  addBatchMesh(gantryFrameBatch, gantryFrameMat);
+  addBatchMesh(gantryStripBatch, gantryStripMat);
 
-  return { envTex, envRT, roadMat, materialByStyle };
+  return { envTex, roadMat, materialByStyle };
 }

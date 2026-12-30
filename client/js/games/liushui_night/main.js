@@ -3,15 +3,10 @@
  * 通过 bootNightDrive(options) 在指定容器内创建独立游戏实例，并返回 dispose()。
  */
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Track } from './track.js';
 import { buildCity } from './city.js';
 import { Vehicle } from './vehicle.js';
 import { EngineAudio } from './audio.js';
-import { makeHeadlightTexture } from './textures.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const formatTime = (sec) => {
@@ -83,10 +78,10 @@ const GAME_TEMPLATE = `
 
   <section id="ndStart" class="nd-overlay nd-start">
     <div class="nd-start-panel">
-      <div class="nd-eyebrow"><span class="nd-dot"></span> LSL 第六席 · 蒙扎雨夜驾驶</div>
+      <div class="nd-eyebrow"><span class="nd-dot"></span> LSL 第六席 · 蒙扎夜色驾驶</div>
       <h1>流水<span>夜行</span></h1>
       <p class="nd-subtitle">NIGHT FLOW · FIRST-PERSON NIGHT DRIVE</p>
-      <p class="nd-desc">蒙扎赛道，全长 5.793 km。直道重刹、弯心给油，在雨夜霓虹里刷新你的最快圈速。</p>
+      <p class="nd-desc">蒙扎赛道，全长 5.793 km。直道重刹、弯心给油，在夜色霓虹里刷新你的最快圈速。</p>
       <p class="nd-rule">每圈前 3 次碰撞不罚时，第 4 次起每多一次罚时 +10 秒；碰撞会瞬间大幅掉速。</p>
       <div class="nd-chips">
         <span>🏁 蒙扎赛道</span><span>📏 5.793 km</span><span>⏱️ 最快圈</span><span>🧪 开发测试</span>
@@ -114,6 +109,20 @@ const GAME_TEMPLATE = `
       </div>
       <div class="nd-start-note">首次点击后开启引擎声与霓虹灯效 · 当前仅对测试账号开放</div>
     </div>
+    <aside id="ndBoard" class="nd-board" aria-label="蒙扎圈速排行榜">
+      <div class="nd-board-head">
+        <div>
+          <span class="nd-board-kicker">MONZA TIME ATTACK</span>
+          <h2>圈速排行榜</h2>
+        </div>
+        <button type="button" id="ndBoardRefresh" class="nd-board-refresh" title="刷新排行榜" aria-label="刷新排行榜">↻</button>
+      </div>
+      <div class="nd-board-cols"><span>名次</span><span>车手</span><span>最快圈</span></div>
+      <div id="ndBoardList" class="nd-board-list">
+        <div class="nd-board-empty">正在加载圈速…</div>
+      </div>
+      <div class="nd-board-foot"><span>按最佳有效圈速排序</span><b id="ndBoardCount">共 0 人</b></div>
+    </aside>
   </section>
 
   <section id="ndPause" class="nd-overlay nd-pause nd-hidden">
@@ -137,7 +146,10 @@ const GAME_TEMPLATE = `
  *   onExit: () => void,
  *   onProgress?: (progress: number, text: string) => void,
  *   getBestLap?: () => number|null,
- *   saveBestLap?: (seconds: number) => void
+ *   saveBestLap?: (seconds: number) => void,
+ *   getLeaderboard?: () => Promise<object>,
+ *   submitLap?: (seconds: number) => Promise<object>,
+ *   username?: string
  * }} options
  */
 export async function bootNightDrive(options) {
@@ -146,9 +158,14 @@ export async function bootNightDrive(options) {
   const onProgress = options.onProgress || function () {};
   const getBestLap = options.getBestLap || function () { return null; };
   const saveBestLap = options.saveBestLap || function () {};
+  const getLeaderboard = typeof options.getLeaderboard === 'function' ? options.getLeaderboard : null;
+  const submitLap = typeof options.submitLap === 'function' ? options.submitLap : null;
+  const currentUser = options.username || '';
   const report = (p, text) => {
     try { onProgress(p, text); } catch (_) { /* 进度回调不应影响启动 */ }
   };
+  const escHtml = (value) => String(value === null || value === undefined ? '' : value)
+    .replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
   host.innerHTML = GAME_TEMPLATE;
   const $ = (sel) => host.querySelector(sel);
@@ -174,6 +191,9 @@ export async function bootNightDrive(options) {
     debug: $('#ndDebug'),
     touch: $('#ndTouch'),
     start: $('#ndStart'),
+    boardList: $('#ndBoardList'),
+    boardCount: $('#ndBoardCount'),
+    btnBoardRefresh: $('#ndBoardRefresh'),
     pause: $('#ndPause'),
     pauseTitle: $('#ndPauseTitle'),
     pauseText: $('#ndPauseText'),
@@ -186,10 +206,12 @@ export async function bootNightDrive(options) {
     qBtns: Array.from(host.querySelectorAll('.nd-q-btn')),
   };
 
+  const isCoarse = window.matchMedia('(pointer: coarse)').matches ||
+    ('ontouchstart' in window && navigator.maxTouchPoints > 0);
   const ZERO_INPUT = { throttle: 0, steer: 0 };
   const state = {
     mode: 'menu',
-    quality: 'high',
+    quality: isCoarse ? 'low' : 'high',
     resolutionScale: 1,
     pixelRatio: 1,
     elapsed: 0,
@@ -200,18 +222,13 @@ export async function bootNightDrive(options) {
     muted: false,
     showDebug: false,
     drag: null,
-    rainCount: 650,
   };
-  const isCoarse = window.matchMedia('(pointer: coarse)').matches ||
-    ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+  dom.qBtns.forEach((b) => b.classList.toggle('active', b.dataset.quality === state.quality));
   const keys = new Set();
   const touchState = { left: false, right: false, gas: false, brake: false };
   const events = [];
-  const frameState = {};
   const controller = new AbortController();
   const signal = controller.signal;
-  const MAX_RAIN = 650;
-  const rainDrops = [];
   let disposed = false;
   let rafId = 0;
   let loopActive = false;
@@ -220,17 +237,18 @@ export async function bootNightDrive(options) {
   let toastTimer = 0;
   let minimapPts = null;
   let minimapMap = null;
+  let boardSeq = 0;
   let personalBest = getBestLap();
   if (typeof personalBest !== 'number' || !(personalBest > 0)) personalBest = null;
 
-  let renderer, scene, camera, composer, bloomPass, track, rig;
-  let vehicle, audio, rain, city;
+  let renderer, scene, camera, track, rig;
+  let vehicle, audio, city;
 
   // ---------------- 渲染初始化 ----------------
   report(0.04, '正在准备渲染器…');
   await nextTick();
   renderer = new THREE.WebGLRenderer({
-    canvas: dom.canvas, antialias: true, alpha: false, stencil: false, powerPreference: 'high-performance',
+    canvas: dom.canvas, antialias: !isCoarse, alpha: false, stencil: false, powerPreference: 'high-performance',
   });
   renderer.setClearColor(0x03050e, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -239,7 +257,7 @@ export async function bootNightDrive(options) {
   renderer.info.autoReset = false;
 
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.03, 520);
+  camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.03, 1800);
   camera.rotation.order = 'YXZ';
   camera.position.set(-0.34, 1.3, 0.2);
   camera.layers.enable(1);
@@ -252,9 +270,9 @@ export async function bootNightDrive(options) {
   report(0.14, '正在铺设蒙扎赛道（5.793 km）…');
   await nextTick();
   track = new Track();
-  city = buildCity(scene, renderer, track);
+  city = buildCity(scene, track);
 
-  report(0.56, '正在点亮霓虹与雨夜…');
+  report(0.56, '正在点亮霓虹与夜色…');
   await nextTick();
   vehicle = new Vehicle(track);
   if (personalBest !== null) vehicle.bestLap = personalBest;
@@ -263,74 +281,9 @@ export async function bootNightDrive(options) {
   report(0.72, '正在装配驾驶舱…');
   await waitForImage(dom.cockpitImg);
 
-  const beamGeo = new THREE.PlaneGeometry(15, 34);
-  beamGeo.rotateX(-Math.PI / 2);
-  const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({
-    map: makeHeadlightTexture(), color: 0xd6e8ff, transparent: true, opacity: 0.5,
-    blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-  }));
-  beam.position.set(0, 0.065, -18.5);
-  beam.layers.set(0);
-  beam.renderOrder = 2;
-  rig.add(beam);
-
-  report(0.84, '正在校准仪表与雨滴…');
+  report(0.84, '正在校准仪表与视野…');
   await nextTick();
-  buildRain();
-  buildComposer();
   buildMinimap();
-
-  // ---------------- 后视镜 / 雨 / 后期 ----------------
-  function buildComposer() {
-    composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.5, 0.55, 0.8);
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
-    applyRenderSize();
-  }
-
-  function buildRain() {
-    const geo = new THREE.BufferGeometry();
-    const pos = new Float32Array(MAX_RAIN * 2 * 3);
-    const attr = new THREE.BufferAttribute(pos, 3);
-    attr.setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('position', attr);
-    geo.setDrawRange(0, state.rainCount * 2);
-    const mat = new THREE.LineBasicMaterial({
-      color: 0xb9d9ff, transparent: true, opacity: 0.38, blending: THREE.AdditiveBlending,
-      depthWrite: false, fog: false,
-    });
-    rain = new THREE.LineSegments(geo, mat);
-    rain.frustumCulled = false;
-    rain.renderOrder = 6;
-    rain.layers.set(0);
-    scene.add(rain);
-    for (let i = 0; i < MAX_RAIN; i++) {
-      rainDrops.push({
-        x: (Math.random() - 0.5) * 40,
-        z: (Math.random() - 0.5) * 40,
-        y: Math.random() * 18,
-        len: 0.35 + Math.random() * 0.55,
-        speed: 21 + Math.random() * 13,
-      });
-    }
-  }
-
-  function updateRain(dt) {
-    const pos = rain.geometry.attributes.position.array;
-    const cx = rig.position.x, cy = rig.position.y, cz = rig.position.z;
-    const n = state.rainCount;
-    for (let i = 0; i < n; i++) {
-      const d = rainDrops[i];
-      d.y -= d.speed * dt;
-      if (d.y < 0) d.y += 18;
-      const o = i * 6;
-      pos[o] = cx + d.x; pos[o + 1] = cy + d.y; pos[o + 2] = cz + d.z;
-      pos[o + 3] = cx + d.x + 0.04; pos[o + 4] = cy + d.y + d.len; pos[o + 5] = cz + d.z + 0.04;
-    }
-    rain.geometry.attributes.position.needsUpdate = true;
-  }
 
   function viewportSize() {
     const w = window.innerWidth || document.documentElement.clientWidth || 1280;
@@ -340,17 +293,13 @@ export async function bootNightDrive(options) {
 
   function applyRenderSize() {
     const size = viewportSize();
-    const cap = state.quality === 'high' ? 1.5 : 1.0;
-    const base = state.quality === 'high' ? 1.0 : 0.8;
+    const cap = state.quality === 'high' ? 1.25 : 1.0;
+    const base = state.quality === 'high' ? 1.0 : 0.75;
     const dpr = Math.min(window.devicePixelRatio || 1, cap);
-    const pr = Math.max(0.45, dpr * base * state.resolutionScale);
+    const pr = Math.max(0.5, dpr * base * state.resolutionScale);
     state.pixelRatio = pr;
     renderer.setPixelRatio(pr);
     renderer.setSize(size.w, size.h, false);
-    if (composer) {
-      composer.setPixelRatio(pr);
-      composer.setSize(size.w, size.h);
-    }
     camera.aspect = size.w / size.h;
     camera.updateProjectionMatrix();
     updateRotateHint();
@@ -368,9 +317,6 @@ export async function bootNightDrive(options) {
     state.resolutionScale = 1;
     dom.qBtns.forEach((b) => b.classList.toggle('active', b.dataset.quality === state.quality));
     applyRenderSize();
-    if (bloomPass) bloomPass.enabled = state.quality === 'high';
-    state.rainCount = state.quality === 'high' ? 650 : 260;
-    if (rain) rain.geometry.setDrawRange(0, state.rainCount * 2);
   }
 
   // ---------------- 小地图 ----------------
@@ -447,6 +393,74 @@ export async function bootNightDrive(options) {
     ctx.restore();
   }
 
+  // ---------------- 圈速排行榜 ----------------
+  function renderLeaderboard(board, total) {
+    if (!dom.boardList) return;
+    const rows = Array.isArray(board) ? board : [];
+    if (dom.boardCount) {
+      const count = Number.isFinite(Number(total)) ? Number(total) : rows.length;
+      dom.boardCount.textContent = '共 ' + count + ' 人';
+    }
+    if (!rows.length) {
+      dom.boardList.innerHTML = '<div class="nd-board-empty">还没有圈速记录<br><small>完成一圈后即可登上排行榜</small></div>';
+      return;
+    }
+    let html = '';
+    rows.forEach((item) => {
+      const rank = Number(item.rank) || 0;
+      const isMe = item.username === currentUser;
+      const rankText = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '#' + rank;
+      const title = item.title && typeof item.title === 'object' ? item.title : null;
+      const titleHtml = title && title.emoji
+        ? '<span class="nd-board-title" title="' + escHtml(title.name || '') + '">' + escHtml(title.emoji) + '</span>'
+        : '';
+      const lap = Number(item.lapTime);
+      html += '<div class="nd-board-row' + (isMe ? ' me' : '') + (rank > 0 && rank <= 3 ? ' top' + rank : '') + '">' +
+        '<span class="nd-board-rank">' + rankText + '</span>' +
+        '<span class="nd-board-name"><b>' + escHtml(item.username || '匿名车手') + '</b>' +
+        (isMe ? '<em>我</em>' : '') + titleHtml + '</span>' +
+        '<span class="nd-board-lap">' + (Number.isFinite(lap) ? formatTime(lap) : '--:--.--') + '</span>' +
+        '</div>';
+    });
+    dom.boardList.innerHTML = html;
+  }
+
+  async function refreshLeaderboard() {
+    if (!dom.boardList) return;
+    const seq = ++boardSeq;
+    dom.boardList.innerHTML = '<div class="nd-board-empty">正在刷新圈速…</div>';
+    if (!getLeaderboard) {
+      dom.boardList.innerHTML = '<div class="nd-board-empty err">排行榜暂不可用</div>';
+      return;
+    }
+    try {
+      const data = await getLeaderboard();
+      if (disposed || seq !== boardSeq) return;
+      renderLeaderboard(data && data.leaderboard, data && data.total);
+    } catch (err) {
+      if (disposed || seq !== boardSeq) return;
+      dom.boardList.innerHTML = '<div class="nd-board-empty err">' +
+        escHtml((err && err.message) || '排行榜加载失败，请点击右上角刷新') + '</div>';
+    }
+  }
+
+  async function submitLapTime(lapTime) {
+    if (!submitLap) return;
+    const seq = ++boardSeq;
+    try {
+      const data = await submitLap(lapTime);
+      if (disposed || seq !== boardSeq) return;
+      if (data && Array.isArray(data.leaderboard)) {
+        renderLeaderboard(data.leaderboard, data.total);
+      } else {
+        refreshLeaderboard();
+      }
+    } catch (err) {
+      if (disposed) return;
+      console.warn('[流水夜行] 圈速上传失败', err);
+    }
+  }
+
   // ---------------- 提示 / 事件 ----------------
   function showToast(text, ms = 1500) {
     if (!dom.toast) return;
@@ -472,6 +486,7 @@ export async function bootNightDrive(options) {
           try { saveBestLap(personalBest); } catch (_) { /* 忽略本地存储异常 */ }
         }
         showToast((isBest ? '新最快圈 ' : '完成一圈 ') + formatTime(ev.lapTime), 2200);
+        submitLapTime(ev.lapTime);
       }
     }
   }
@@ -712,6 +727,7 @@ export async function bootNightDrive(options) {
     dom.btnMute.addEventListener('click', toggleMute);
     dom.btnFull.addEventListener('click', toggleFullscreen);
     dom.btnDebug.addEventListener('click', toggleDebug);
+    if (dom.btnBoardRefresh) dom.btnBoardRefresh.addEventListener('click', () => { refreshLeaderboard(); });
     dom.qBtns.forEach((b) => b.addEventListener('click', () => setQuality(b.dataset.quality)));
     window.addEventListener('resize', applyRenderSize, { signal });
     window.addEventListener('orientationchange', () => setTimeout(applyRenderSize, 60), { signal });
@@ -733,7 +749,7 @@ export async function bootNightDrive(options) {
       `draw ${info.render.calls}  tri ${(info.render.triangles / 1000).toFixed(1)}k  geo ${info.memory.geometries}  tex ${info.memory.textures}`,
       `mode ${state.mode}  |  s ${vehicle.s.toFixed(1)}/${track.length.toFixed(1)}m  lat ${vehicle.lateral.toFixed(2)}m  yaw ${vehicle.yaw.toFixed(3)}`,
       `steer ${vehicle.steer.toFixed(2)}  slip ${vehicle.slip.toFixed(2)}  accel ${vehicle.accelG.toFixed(2)}g  crash ${vehicle.collisionCount}/3  penalty +${vehicle.penaltyTime}s`,
-      `track ${track.length.toFixed(0)}m  minR ${track.minRadius.toFixed(1)}m  viewport ${window.innerWidth}×${window.innerHeight}@${(window.devicePixelRatio || 1).toFixed(1)}`,
+      `track ${track.length.toFixed(0)}m  minR ${track.minRadius.toFixed(1)}m  far ${camera.far.toFixed(0)}m  viewport ${window.innerWidth}×${window.innerHeight}@${(window.devicePixelRatio || 1).toFixed(1)}`,
     ];
     dom.debug.textContent = lines.join('\n');
   }
@@ -780,7 +796,6 @@ export async function bootNightDrive(options) {
     state.shake = Math.max(0, state.shake - dt * 2.4);
 
     updateRig(dt);
-    updateRain(dt);
     if (audio) audio.update(vehicle, playing ? input.throttle : 0, playing, state.mode === 'paused');
 
     hudAcc += dt;
@@ -800,19 +815,19 @@ export async function bootNightDrive(options) {
       fpsAcc = 0; fpsFrames = 0;
     }
 
-    if (playing && renderedFrames > 90) {
+    if (playing && renderedFrames > 45) {
       degradeAcc += dt;
-      if (degradeAcc >= 2.0) {
+      if (degradeAcc >= 1.5) {
         degradeAcc = 0;
-        if (state.fps < 34 && state.fps > 0.5 && state.resolutionScale > 0.62) {
-          state.resolutionScale = Math.max(0.6, state.resolutionScale - 0.15);
+        if (state.fps < 42 && state.fps > 0.5 && state.resolutionScale > 0.56) {
+          state.resolutionScale = Math.max(0.55, state.resolutionScale - 0.12);
           applyRenderSize();
         }
       }
     }
 
     renderer.info.reset();
-    composer.render();
+    renderer.render(scene, camera);
 
     if (state.showDebug) {
       debugAcc += dt;
@@ -864,12 +879,7 @@ export async function bootNightDrive(options) {
       });
       geometries.forEach((g) => g.dispose());
       textures.forEach((t) => t.dispose());
-      if (city) {
-        if (city.envTex) city.envTex.dispose();
-        if (city.envRT) city.envRT.dispose();
-      }
-      if (bloomPass && typeof bloomPass.dispose === 'function') bloomPass.dispose();
-      if (composer && typeof composer.dispose === 'function') composer.dispose();
+      if (city && city.envTex) city.envTex.dispose();
       if (renderer) {
         renderer.dispose();
         if (typeof renderer.forceContextLoss === 'function') renderer.forceContextLoss();
@@ -884,7 +894,8 @@ export async function bootNightDrive(options) {
   try {
     bindUI();
     bindInput();
-    report(0.94, '正在校准仪表与雨滴…');
+    refreshLeaderboard();
+    report(0.94, '正在校准仪表与视野…');
     await nextTick();
     applyRenderSize();
     startLoop();
