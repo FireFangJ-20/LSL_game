@@ -10,7 +10,6 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Track } from './track.js';
 import { buildCity } from './city.js';
 import { Vehicle } from './vehicle.js';
-import { createCockpit } from './cockpit.js';
 import { EngineAudio } from './audio.js';
 import { makeHeadlightTexture } from './textures.js';
 
@@ -22,16 +21,36 @@ const formatTime = (sec) => {
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`;
 };
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const waitForImage = (img) => {
+  if (!img || img.complete) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = 0;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      img.removeEventListener('load', finish);
+      img.removeEventListener('error', finish);
+      resolve();
+    };
+    img.addEventListener('load', finish);
+    img.addEventListener('error', finish);
+    timer = setTimeout(finish, 4000);
+  });
+};
 
 const GAME_TEMPLATE = `
 <div class="nd-game">
   <canvas id="ndCanvas" class="nd-canvas" aria-label="第一视角驾驶画面"></canvas>
+  <img id="ndCockpit" class="nd-cockpit" src="img/liushui_night/cockpit.png" alt="" draggable="false" aria-hidden="true">
 
   <div id="ndHud" class="nd-hud nd-hidden">
     <div class="nd-hud-left">
       <div class="nd-hud-card"><span class="nd-hud-label">圈数</span><b id="ndHudLap">1</b></div>
       <div class="nd-hud-card"><span class="nd-hud-label">本圈</span><b id="ndHudLapTime">0:00.00</b></div>
       <div class="nd-hud-card nd-hud-best"><span class="nd-hud-label">最快</span><b id="ndHudBest">--:--.--</b></div>
+      <div class="nd-hud-card nd-hud-crash"><span class="nd-hud-label">碰撞 / 罚时</span><b id="ndHudCrash">0 / 3</b></div>
     </div>
     <div class="nd-hud-right">
       <div class="nd-speed"><b id="ndHudSpeed">0</b><span>km/h</span></div>
@@ -68,6 +87,7 @@ const GAME_TEMPLATE = `
       <h1>流水<span>夜行</span></h1>
       <p class="nd-subtitle">NIGHT FLOW · FIRST-PERSON NIGHT DRIVE</p>
       <p class="nd-desc">蒙扎赛道，全长 5.793 km。直道重刹、弯心给油，在雨夜霓虹里刷新你的最快圈速。</p>
+      <p class="nd-rule">每圈前 3 次碰撞不罚时，第 4 次起每多一次罚时 +10 秒；碰撞会瞬间大幅掉速。</p>
       <div class="nd-chips">
         <span>🏁 蒙扎赛道</span><span>📏 5.793 km</span><span>⏱️ 最快圈</span><span>🧪 开发测试</span>
       </div>
@@ -135,10 +155,12 @@ export async function bootNightDrive(options) {
   const dom = {
     game: $('.nd-game'),
     canvas: $('#ndCanvas'),
+    cockpitImg: $('#ndCockpit'),
     hud: $('#ndHud'),
     lap: $('#ndHudLap'),
     lapTime: $('#ndHudLapTime'),
     best: $('#ndHudBest'),
+    crash: $('#ndHudCrash'),
     speed: $('#ndHudSpeed'),
     gear: $('#ndHudGear'),
     minimap: $('#ndMinimap'),
@@ -202,9 +224,7 @@ export async function bootNightDrive(options) {
   if (typeof personalBest !== 'number' || !(personalBest > 0)) personalBest = null;
 
   let renderer, scene, camera, composer, bloomPass, track, rig;
-  let vehicle, cockpit, audio, rain;
-  let mirrorTarget, city;
-  let loadedResolved = false;
+  let vehicle, audio, rain, city;
 
   // ---------------- 渲染初始化 ----------------
   report(0.04, '正在准备渲染器…');
@@ -219,9 +239,9 @@ export async function bootNightDrive(options) {
   renderer.info.autoReset = false;
 
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.03, 520);
+  camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.03, 520);
   camera.rotation.order = 'YXZ';
-  camera.position.set(-0.36, 1.3, 0.24);
+  camera.position.set(-0.34, 1.3, 0.2);
   camera.layers.enable(1);
 
   rig = new THREE.Group();
@@ -240,13 +260,8 @@ export async function bootNightDrive(options) {
   if (personalBest !== null) vehicle.bestLap = personalBest;
   audio = new EngineAudio();
 
-  mirrorTarget = new THREE.WebGLRenderTarget(272, 80, {
-    depthBuffer: true, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
-  });
-
   report(0.72, '正在装配驾驶舱…');
-  await nextTick();
-  cockpit = createCockpit(rig, camera, mirrorTarget);
+  await waitForImage(dom.cockpitImg);
 
   const beamGeo = new THREE.PlaneGeometry(15, 34);
   beamGeo.rotateX(-Math.PI / 2);
@@ -354,7 +369,6 @@ export async function bootNightDrive(options) {
     dom.qBtns.forEach((b) => b.classList.toggle('active', b.dataset.quality === state.quality));
     applyRenderSize();
     if (bloomPass) bloomPass.enabled = state.quality === 'high';
-    if (cockpit) cockpit.setMirrorVisible(state.quality === 'high');
     state.rainCount = state.quality === 'high' ? 650 : 260;
     if (rain) rain.geometry.setDrawRange(0, state.rainCount * 2);
   }
@@ -445,8 +459,12 @@ export async function bootNightDrive(options) {
   function handleEvents(list) {
     for (const ev of list) {
       if (ev.type === 'collision') {
-        state.shake = Math.max(state.shake, 0.35 + ev.strength * 0.65);
-        showToast(ev.strength > 0.35 ? '撞上护栏！' : '蹭到护栏');
+        state.shake = Math.max(state.shake, 0.45 + ev.strength * 0.55);
+        if (ev.penalty > 0) {
+          showToast('撞上护栏！碰撞 ' + ev.count + ' 次 · 罚时 +' + ev.penalty + ' 秒', 2200);
+        } else {
+          showToast('撞上护栏！速度骤降 · 碰撞 ' + ev.count + '/3', 1600);
+        }
       } else if (ev.type === 'lap') {
         const isBest = ev.best === ev.lapTime || Math.abs(ev.best - ev.lapTime) < 1e-6;
         if (ev.best !== null && (personalBest === null || ev.best < personalBest - 1e-6)) {
@@ -472,19 +490,21 @@ export async function bootNightDrive(options) {
 
     const shake = state.shake;
     camera.position.set(
-      -0.36 + Math.sin(state.elapsed * 71) * 0.006 * shake,
+      -0.34 + Math.sin(state.elapsed * 71) * 0.006 * shake,
       1.3 + bounce * 0.7 + Math.sin(state.elapsed * 53) * 0.004 * shake + Math.sin(state.elapsed * 47) * 0.0005 * speedN,
-      0.24,
+      0.2,
     );
-    const menuYaw = state.mode === 'menu' ? 0.14 + Math.sin(state.elapsed * 0.32) * 0.045 : 0;
-    const menuPitch = state.mode === 'menu' ? -0.01 + Math.sin(state.elapsed * 0.27) * 0.008 : 0;
+    // 照片座舱的挡风玻璃位于画面上半部，镜头略向下俯视让前方路面落在玻璃视野内
+    const BASE_PITCH = -0.2;
+    const menuYaw = state.mode === 'menu' ? Math.sin(state.elapsed * 0.32) * 0.03 : 0;
+    const menuPitch = state.mode === 'menu' ? Math.sin(state.elapsed * 0.27) * 0.006 : 0;
     camera.rotation.set(
-      state.lookPitch + menuPitch + Math.sin(state.elapsed * 67) * 0.0006 * speedN + Math.sin(state.elapsed * 61) * 0.012 * shake,
+      BASE_PITCH + state.lookPitch + menuPitch + Math.sin(state.elapsed * 67) * 0.0006 * speedN + Math.sin(state.elapsed * 61) * 0.012 * shake,
       state.lookYaw + menuYaw,
       Math.sin(state.elapsed * 49) * 0.01 * shake,
       'YXZ',
     );
-    const targetFov = state.mode === 'menu' ? 64 : 67 + speedN * 7;
+    const targetFov = state.mode === 'menu' ? 60 : 62 + speedN * 6;
     if (Math.abs(camera.fov - targetFov) > 0.01) {
       camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-2.6 * dt));
       camera.updateProjectionMatrix();
@@ -496,8 +516,13 @@ export async function bootNightDrive(options) {
     dom.speed.textContent = String(Math.round(vehicle.kmh));
     dom.gear.textContent = vehicle.gear;
     dom.lap.textContent = String(vehicle.lap);
-    dom.lapTime.textContent = formatTime(vehicle.lapTime);
+    dom.lapTime.textContent = formatTime(vehicle.lapTime + vehicle.penaltyTime);
     dom.best.textContent = formatTime(vehicle.bestLap);
+    if (dom.crash) {
+      const c = vehicle.collisionCount;
+      dom.crash.textContent = vehicle.penaltyTime > 0 ? (c + ' / 3 · +' + vehicle.penaltyTime + 's') : (c + ' / 3');
+      dom.crash.classList.toggle('over', c > 3);
+    }
   }
 
   // ---------------- 输入 ----------------
@@ -563,8 +588,8 @@ export async function bootNightDrive(options) {
       const dx = e.clientX - state.drag.x;
       const dy = e.clientY - state.drag.y;
       state.drag.x = e.clientX; state.drag.y = e.clientY;
-      state.lookYaw = clamp(state.lookYaw - dx * 0.0022, -0.85, 0.85);
-      state.lookPitch = clamp(state.lookPitch - dy * 0.0017, -0.38, 0.42);
+      state.lookYaw = clamp(state.lookYaw - dx * 0.0022, -0.45, 0.45);
+      state.lookPitch = clamp(state.lookPitch - dy * 0.0017, -0.12, 0.16);
     }, { signal });
     const endDrag = (e) => {
       if (!state.drag || state.drag.id !== e.pointerId) return;
@@ -707,7 +732,7 @@ export async function bootNightDrive(options) {
       `FPS ${state.fps.toFixed(1)}  |  ${renderer.domElement.width}×${renderer.domElement.height} @${state.pixelRatio.toFixed(2)}x  |  ${state.quality}${state.resolutionScale < 1 ? ' / scale ' + state.resolutionScale.toFixed(2) : ''}`,
       `draw ${info.render.calls}  tri ${(info.render.triangles / 1000).toFixed(1)}k  geo ${info.memory.geometries}  tex ${info.memory.textures}`,
       `mode ${state.mode}  |  s ${vehicle.s.toFixed(1)}/${track.length.toFixed(1)}m  lat ${vehicle.lateral.toFixed(2)}m  yaw ${vehicle.yaw.toFixed(3)}`,
-      `steer ${vehicle.steer.toFixed(2)}  slip ${vehicle.slip.toFixed(2)}  accel ${vehicle.accelG.toFixed(2)}g  kmh ${vehicle.kmh.toFixed(0)}`,
+      `steer ${vehicle.steer.toFixed(2)}  slip ${vehicle.slip.toFixed(2)}  accel ${vehicle.accelG.toFixed(2)}g  crash ${vehicle.collisionCount}/3  penalty +${vehicle.penaltyTime}s`,
       `track ${track.length.toFixed(0)}m  minR ${track.minRadius.toFixed(1)}m  viewport ${window.innerWidth}×${window.innerHeight}@${(window.devicePixelRatio || 1).toFixed(1)}`,
     ];
     dom.debug.textContent = lines.join('\n');
@@ -787,7 +812,6 @@ export async function bootNightDrive(options) {
     }
 
     renderer.info.reset();
-    cockpit.update(vehicle, dt, state.elapsed, state.quality === 'high', renderer, scene);
     composer.render();
 
     if (state.showDebug) {
@@ -844,7 +868,6 @@ export async function bootNightDrive(options) {
         if (city.envTex) city.envTex.dispose();
         if (city.envRT) city.envRT.dispose();
       }
-      if (mirrorTarget) mirrorTarget.dispose();
       if (bloomPass && typeof bloomPass.dispose === 'function') bloomPass.dispose();
       if (composer && typeof composer.dispose === 'function') composer.dispose();
       if (renderer) {
