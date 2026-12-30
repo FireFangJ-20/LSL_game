@@ -2,19 +2,17 @@
  *
  * 流程：
  *   1. 大厅点击卡片 → enter() → 挂载屏幕并进入路由。
- *   2. 非测试账号：直接显示「游戏开发中，敬请期待」，不加载图片与 3D 资源。
- *   3. 测试账号「囧哥」：立即显示图片加载界面 → 服务端准入校验 →
+ *   2. 所有已登录玩家：立即显示图片加载界面 → 服务端准入校验 →
  *      动态 import 3D 模块并构建场景 → 图片加载界面至少展示 3.2 秒后再进入标题页。
- *   4. 离开屏幕（onHide）时销毁渲染器、音频与事件监听，释放 WebGL 上下文。
+ *   3. 离开屏幕（onHide）时销毁渲染器、音频与事件监听，释放 WebGL 上下文。
  */
 (function () {
   'use strict';
   var LSL = window.LSL;
-  var TESTER_USERNAME = '囧哥';
   var COMING_SOON = '游戏开发中，敬请期待';
   var MIN_LOADING_MS = 3200;
   var LOADING_IMAGE = 'img/liushui_night/loading.png';
-  var BEST_KEY = 'liushui_night_best_lap_v1';
+  var BEST_KEY = 'liushui_night_best_lap_v2';
   var MODULE_URL = 'js/games/liushui_night/main.js';
 
   var TEMPLATE = `
@@ -41,7 +39,7 @@
             <h1>流水夜行</h1>
             <p id="ndLoadingPhase">正在驶入蒙扎赛道…</p>
             <div class="nd-loading-track"><i id="ndLoadingBar"></i></div>
-            <div class="nd-loading-meta"><span>NIGHT FLOW · 开发测试版</span><b id="ndLoadingPct">0%</b></div>
+            <div class="nd-loading-meta"><span>NIGHT FLOW · 蒙扎计时赛</span><b id="ndLoadingPct">0%</b></div>
           </div>
           <div id="ndLoadingError" class="nd-loading-error nd-hidden">
             <div class="nd-loading-kicker">LSL 第六席 · 流水夜行</div>
@@ -102,15 +100,25 @@
     LSL.router.register('liushui-night', rootEl, { onShow: onShow, onHide: onHide });
   }
 
+  function bestStorageKey() {
+    var user = LSL.auth.getUser();
+    return BEST_KEY + ':' + ((user && user.username) || 'guest');
+  }
+
   function readBestLap() {
     try {
-      var value = parseFloat(localStorage.getItem(BEST_KEY) || '');
-      return (isFinite(value) && value > 5) ? value : null;
+      var value = parseFloat(localStorage.getItem(bestStorageKey()) || '');
+      // 与排行榜一致：仅接受 65–3600 秒区间内的有效圈速，避免旧版本脏数据污染 HUD
+      return (isFinite(value) && value >= 65 && value <= 3600) ? value : null;
     } catch (e) { return null; }
   }
 
   function writeBestLap(seconds) {
-    try { localStorage.setItem(BEST_KEY, String(seconds)); } catch (e) { /* 忽略存储异常 */ }
+    try {
+      var value = Number(seconds);
+      if (!isFinite(value) || value < 65 || value > 3600) return;
+      localStorage.setItem(bestStorageKey(), String(value));
+    } catch (e) { /* 忽略存储异常 */ }
   }
 
   function fetchNightLeaderboard() {
@@ -169,12 +177,6 @@
     }
     var user = LSL.auth.getUser();
     if (!user || !user.username) return;
-    if (user.username !== TESTER_USERNAME) {
-      document.body.classList.add('nd-immersive');
-      ui.accessMsg.textContent = COMING_SOON;
-      ui.access.classList.remove('nd-hidden');
-      return;
-    }
     document.body.classList.add('nd-immersive');
     beginSession();
   }

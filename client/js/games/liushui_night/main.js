@@ -11,9 +11,14 @@ import { EngineAudio } from './audio.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const formatTime = (sec) => {
   if (sec === null || sec === undefined) return '--:--.--';
-  const m = Math.floor(sec / 60);
-  const s = sec - m * 60;
-  return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`;
+  const value = Number(sec);
+  if (!Number.isFinite(value) || value < 0) return '--:--.--';
+  // 先按百分之一秒取整再拆分分/秒，避免 59.999 被格式化成 0:60.00
+  const totalCs = Math.round(value * 100);
+  const m = Math.floor(totalCs / 6000);
+  const s = Math.floor((totalCs % 6000) / 100);
+  const cs = totalCs % 100;
+  return `${m}:${s < 10 ? '0' : ''}${s}.${String(cs).padStart(2, '0')}`;
 };
 const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const waitForImage = (img) => {
@@ -84,19 +89,17 @@ const GAME_TEMPLATE = `
       <p class="nd-desc">蒙扎赛道，全长 5.793 km。直道重刹、弯心给油，在夜色霓虹里刷新你的最快圈速。</p>
       <p class="nd-rule">每圈前 3 次碰撞不罚时，第 4 次起每多一次罚时 +10 秒；碰撞会瞬间大幅掉速。</p>
       <div class="nd-chips">
-        <span>🏁 蒙扎赛道</span><span>📏 5.793 km</span><span>⏱️ 最快圈</span><span>🧪 开发测试</span>
+        <span>🏁 蒙扎赛道</span><span>📏 5.793 km</span><span>⏱️ 最快圈</span><span>🏆 圈速榜</span>
       </div>
       <div class="nd-controls nd-kb-hints">
         <div><kbd>W</kbd><kbd>↑</kbd><span>油门</span></div>
         <div><kbd>S</kbd><kbd>↓</kbd><span>刹车 / 倒车</span></div>
         <div><kbd>A</kbd><kbd>D</kbd><span>转向</span></div>
-        <div><kbd>拖动</kbd><span>环顾座舱</span></div>
       </div>
       <div class="nd-controls nd-touch-hints">
         <div><kbd>◀</kbd><kbd>▶</kbd><span>左下转向</span></div>
         <div><kbd>油</kbd><span>右下油门</span></div>
         <div><kbd>刹</kbd><span>右下刹车</span></div>
-        <div><kbd>拖动</kbd><span>屏幕环顾座舱</span></div>
       </div>
       <div class="nd-quality-row">
         <span>画质</span>
@@ -107,7 +110,7 @@ const GAME_TEMPLATE = `
         <button id="ndBtnStart" class="nd-btn-start">点火出发 <span>→</span></button>
         <button id="ndBtnLobby" class="nd-btn-ghost">返回大厅</button>
       </div>
-      <div class="nd-start-note">首次点击后开启引擎声与霓虹灯效 · 当前仅对测试账号开放</div>
+      <div class="nd-start-note">首次点击后开启引擎声与霓虹灯效 · 所有玩家均可游玩</div>
     </div>
     <aside id="ndBoard" class="nd-board" aria-label="蒙扎圈速排行榜">
       <div class="nd-board-head">
@@ -132,7 +135,7 @@ const GAME_TEMPLATE = `
       <div class="nd-pause-actions">
         <button id="ndBtnResume" class="nd-btn-start">继续驾驶</button>
         <button id="ndBtnReset" class="nd-btn-ghost">回到起点</button>
-        <button id="ndBtnExit" class="nd-btn-ghost">返回大厅</button>
+        <button id="ndBtnExit" class="nd-btn-ghost">返回游戏大厅</button>
       </div>
     </div>
   </section>
@@ -216,12 +219,9 @@ export async function bootNightDrive(options) {
     pixelRatio: 1,
     elapsed: 0,
     fps: 60,
-    lookYaw: 0,
-    lookPitch: 0,
     shake: 0,
     muted: false,
     showDebug: false,
-    drag: null,
   };
   dom.qBtns.forEach((b) => b.classList.toggle('active', b.dataset.quality === state.quality));
   const keys = new Set();
@@ -394,9 +394,25 @@ export async function bootNightDrive(options) {
   }
 
   // ---------------- 圈速排行榜 ----------------
+  function applyPersonalBest(seconds) {
+    const value = Number(seconds);
+    if (!Number.isFinite(value) || value <= 0) return;
+    if (personalBest === null || value < personalBest - 1e-6) {
+      personalBest = value;
+      try { saveBestLap(personalBest); } catch (_) { /* 忽略本地存储异常 */ }
+    }
+    if (vehicle && (vehicle.bestLap === null || personalBest < vehicle.bestLap - 1e-6)) {
+      vehicle.bestLap = personalBest;
+    }
+  }
+
   function renderLeaderboard(board, total) {
     if (!dom.boardList) return;
     const rows = Array.isArray(board) ? board : [];
+    if (currentUser) {
+      const mine = rows.find((item) => item && item.username === currentUser);
+      if (mine) applyPersonalBest(mine.lapTime);
+    }
     if (dom.boardCount) {
       const count = Number.isFinite(Number(total)) ? Number(total) : rows.length;
       dom.boardCount.textContent = '共 ' + count + ' 人';
@@ -450,6 +466,7 @@ export async function bootNightDrive(options) {
     try {
       const data = await submitLap(lapTime);
       if (disposed || seq !== boardSeq) return;
+      if (data && data.bestLap !== undefined) applyPersonalBest(data.bestLap);
       if (data && Array.isArray(data.leaderboard)) {
         renderLeaderboard(data.leaderboard, data.total);
       } else {
@@ -481,12 +498,10 @@ export async function bootNightDrive(options) {
         }
       } else if (ev.type === 'lap') {
         const isBest = ev.best === ev.lapTime || Math.abs(ev.best - ev.lapTime) < 1e-6;
-        if (ev.best !== null && (personalBest === null || ev.best < personalBest - 1e-6)) {
-          personalBest = ev.best;
-          try { saveBestLap(personalBest); } catch (_) { /* 忽略本地存储异常 */ }
-        }
+        if (ev.best !== null) applyPersonalBest(ev.best);
         showToast((isBest ? '新最快圈 ' : '完成一圈 ') + formatTime(ev.lapTime), 2200);
-        submitLapTime(ev.lapTime);
+        // 上报当前最佳圈速（若本地已有更快有效圈速，也一并同步到排行榜）
+        submitLapTime(vehicle.bestLap !== null ? vehicle.bestLap : ev.lapTime);
       }
     }
   }
@@ -514,8 +529,8 @@ export async function bootNightDrive(options) {
     const menuYaw = state.mode === 'menu' ? Math.sin(state.elapsed * 0.32) * 0.03 : 0;
     const menuPitch = state.mode === 'menu' ? Math.sin(state.elapsed * 0.27) * 0.006 : 0;
     camera.rotation.set(
-      BASE_PITCH + state.lookPitch + menuPitch + Math.sin(state.elapsed * 67) * 0.0006 * speedN + Math.sin(state.elapsed * 61) * 0.012 * shake,
-      state.lookYaw + menuYaw,
+      BASE_PITCH + menuPitch + Math.sin(state.elapsed * 67) * 0.0006 * speedN + Math.sin(state.elapsed * 61) * 0.012 * shake,
+      menuYaw,
       Math.sin(state.elapsed * 49) * 0.01 * shake,
       'YXZ',
     );
@@ -591,32 +606,10 @@ export async function bootNightDrive(options) {
     }, { signal });
 
     const canvas = dom.canvas;
-    canvas.addEventListener('pointerdown', (e) => {
-      if (state.mode === 'paused') return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      state.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
-      try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
-      canvas.classList.add('dragging');
-    }, { signal });
-    canvas.addEventListener('pointermove', (e) => {
-      if (!state.drag || state.drag.id !== e.pointerId) return;
-      const dx = e.clientX - state.drag.x;
-      const dy = e.clientY - state.drag.y;
-      state.drag.x = e.clientX; state.drag.y = e.clientY;
-      state.lookYaw = clamp(state.lookYaw - dx * 0.0022, -0.45, 0.45);
-      state.lookPitch = clamp(state.lookPitch - dy * 0.0017, -0.12, 0.16);
-    }, { signal });
-    const endDrag = (e) => {
-      if (!state.drag || state.drag.id !== e.pointerId) return;
-      state.drag = null;
-      canvas.classList.remove('dragging');
-    };
-    canvas.addEventListener('pointerup', endDrag, { signal });
-    canvas.addEventListener('pointercancel', endDrag, { signal });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
-      if (!disposed) pauseGame('画面渲染已中断，请返回大厅后重新进入');
+      if (!disposed) pauseGame('画面渲染已中断，请返回游戏大厅后重新进入');
     }, false);
 
     dom.touch.querySelectorAll('button').forEach((btn) => {
@@ -665,13 +658,13 @@ export async function bootNightDrive(options) {
       vehicle.bestLap = personalBest;
     }
     state.mode = 'playing';
-    state.lookYaw = 0; state.lookPitch = 0;
     dom.start.classList.add('nd-hidden');
     dom.pause.classList.add('nd-hidden');
     dom.hud.classList.remove('nd-hidden');
     dom.tools.classList.remove('nd-hidden');
     dom.btnPause.classList.remove('nd-hidden');
     dom.btnRestart.classList.remove('nd-hidden');
+    dom.debug.classList.toggle('nd-hidden', !state.showDebug);
     if (isCoarse) dom.touch.classList.remove('nd-hidden');
     try { await audio.start(); } catch (err) { console.warn('[流水夜行] 无法启动 Web Audio', err); }
     audio.setMuted(state.muted);
@@ -683,8 +676,6 @@ export async function bootNightDrive(options) {
     if (state.mode !== 'playing') return;
     state.mode = 'paused';
     clearInputs();
-    state.drag = null;
-    dom.canvas.classList.remove('dragging');
     dom.pauseTitle.textContent = message ? '画面已中断' : '已暂停';
     dom.pauseText.innerHTML = message || '引擎怠速中 · 按 <kbd>P</kbd> 或点击继续';
     dom.pause.classList.remove('nd-hidden');
@@ -706,10 +697,30 @@ export async function bootNightDrive(options) {
   function restartRun(alsoResume) {
     vehicle.reset();
     vehicle.bestLap = personalBest;
-    state.lookYaw = 0; state.lookPitch = 0;
     state.shake = 0;
     if (alsoResume && state.mode === 'paused') resumeGame();
     showToast('已回到起点', 1100);
+  }
+
+  // 返回子游戏自己的大厅/标题界面（保留当前会话与排行榜），不直接退出到主大厅
+  function returnToMenu() {
+    if (state.mode === 'menu') return;
+    state.mode = 'menu';
+    clearInputs();
+    state.shake = 0;
+    vehicle.reset();
+    vehicle.bestLap = personalBest;
+    dom.pause.classList.add('nd-hidden');
+    dom.hud.classList.add('nd-hidden');
+    dom.tools.classList.add('nd-hidden');
+    dom.touch.classList.add('nd-hidden');
+    dom.debug.classList.add('nd-hidden');
+    dom.rotateHint.classList.add('nd-hidden');
+    dom.start.classList.remove('nd-hidden');
+    if (audio && audio.ctx && audio.ctx.state === 'running') {
+      try { audio.ctx.suspend().catch(() => {}); } catch (_) { /* ignore */ }
+    }
+    refreshLeaderboard();
   }
 
   function exitToLobby() {
@@ -722,7 +733,7 @@ export async function bootNightDrive(options) {
     dom.btnPause.addEventListener('click', () => pauseGame());
     dom.btnResume.addEventListener('click', resumeGame);
     dom.btnReset.addEventListener('click', () => restartRun(true));
-    dom.btnExit.addEventListener('click', exitToLobby);
+    dom.btnExit.addEventListener('click', returnToMenu);
     dom.btnRestart.addEventListener('click', () => restartRun(false));
     dom.btnMute.addEventListener('click', toggleMute);
     dom.btnFull.addEventListener('click', toggleFullscreen);
@@ -788,11 +799,6 @@ export async function bootNightDrive(options) {
     else if (state.mode === 'menu') vehicle.idle(dt);
     if (playing && events.length) handleEvents(events);
 
-    if (!state.drag) {
-      const rate = 1 - Math.exp(-2.4 * dt);
-      state.lookYaw += (0 - state.lookYaw) * rate;
-      state.lookPitch += (0 - state.lookPitch) * rate;
-    }
     state.shake = Math.max(0, state.shake - dt * 2.4);
 
     updateRig(dt);
