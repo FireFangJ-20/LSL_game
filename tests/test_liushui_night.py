@@ -1,4 +1,4 @@
-"""流水夜行（第六槽）服务端测试：准入控制、元数据与在线状态。"""
+"""流水夜行（第六槽）服务端测试：准入、元数据、在线状态与圈速排行榜。"""
 
 import json
 import os
@@ -50,17 +50,13 @@ class LiuShuiNightApiTests(unittest.TestCase):
         self.assertEqual((card["order"], card["name"], card["status"]), (6, "流水夜行", "available"))
         self.assertEqual(card["tag"], "第一视角驾驶")
 
-    def test_access_only_for_tester_account(self):
-        status, data = self.req("GET", "/api/liushui_night/access", token=self.tester)
-        self.assertEqual(status, 200)
-        self.assertTrue(data["allowed"])
-        self.assertEqual(data["gameId"], "liushui_night")
-        self.assertEqual(data["message"], "")
-
-        status, data = self.req("GET", "/api/liushui_night/access", token=self.other)
-        self.assertEqual(status, 200)
-        self.assertFalse(data["allowed"])
-        self.assertEqual(data["message"], "游戏开发中，敬请期待")
+    def test_access_open_to_all_logged_in_accounts(self):
+        for token in (self.tester, self.other):
+            status, data = self.req("GET", "/api/liushui_night/access", token=token)
+            self.assertEqual(status, 200)
+            self.assertTrue(data["allowed"])
+            self.assertEqual(data["gameId"], "liushui_night")
+            self.assertEqual(data["message"], "")
 
         with self.assertRaises(ApiError) as err:
             self.req("GET", "/api/liushui_night/access")
@@ -104,11 +100,14 @@ class LiuShuiNightApiTests(unittest.TestCase):
             self.req("GET", "/api/liushui_night/leaderboard", token=self.tester, version=False)
         self.assertEqual(err.exception.code, "VERSION_OUTDATED")
 
-    def test_submit_lap_only_tester_and_keep_best(self):
-        with self.assertRaises(ApiError) as err:
-            self.req("POST", "/api/liushui_night/lap", token=self.other, body={"lapTime": 100.5})
-        self.assertEqual(err.exception.status, 403)
-        self.assertEqual(err.exception.code, "FORBIDDEN")
+    def test_submit_lap_for_any_account_and_keep_best(self):
+        status, data = self.req("POST", "/api/liushui_night/lap", token=self.other,
+                                body={"lapTime": 120.25})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["bestLap"], 120.25)
+        self.assertTrue(data["isPersonalBest"])
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["leaderboard"][0]["username"], "路人甲")
 
         for bad in (None, "100", True, -1, 10, 64.99, 3600.01, float("nan"), float("inf")):
             with self.assertRaises(ApiError) as err:
@@ -121,7 +120,7 @@ class LiuShuiNightApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data["bestLap"], 102.457)
         self.assertTrue(data["isPersonalBest"])
-        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["total"], 2)
         row = data["leaderboard"][0]
         self.assertEqual((row["rank"], row["username"], row["lapTime"]), (1, "囧哥", 102.457))
 
@@ -142,10 +141,11 @@ class LiuShuiNightApiTests(unittest.TestCase):
         user = self.app.storage.find_user(db, "囧哥")
         self.assertEqual(user["liushuiNightBestLap"], 98.2)
 
-        # 非测试账号不能提交圈速，但可以查看排行榜
+        # 普通账号同样可以查看排行榜
         status, data = self.req("GET", "/api/liushui_night/leaderboard", token=self.other)
         self.assertEqual(status, 200)
         self.assertEqual(data["leaderboard"][0]["username"], "囧哥")
+        self.assertEqual(data["total"], 2)
 
     def test_leaderboard_sorting_ties_and_validation(self):
         self.app.storage.save({"users": [

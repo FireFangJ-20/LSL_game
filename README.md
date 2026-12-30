@@ -37,7 +37,7 @@ game/
 │       ├── military_club_split.py          回忆篇：军协的分裂（第五槽、接口）
 │       ├── military_club_split_engine.py   谈判规则、AI、表决
 │       ├── military_club_split_content.py  条款和剧情配置
-│       └── liushui_night.py  流水夜行（第六槽、准入校验与接口，开发测试）
+│       └── liushui_night.py  流水夜行（第六槽、计时赛与圈速榜接口）
 ├── client/                   客户端（静态资源）
 │   ├── LSL_V0.6.0.html       客户端外壳（核心屏幕骨架 + 资源引用 + import map）
 │   ├── audio/                seer.mp3（战斗背景音乐）
@@ -45,7 +45,7 @@ game/
 │   ├── css/                  base / auth / lobby / users / pets / titles / items / 各子游戏样式（含 liushui_night.css）
 │   └── js/
 │       ├── core/             核心模块：namespace/config/sfx/version/api/router/auth/presence/leaderboard/users/pets/titles/items/lobby/battle_ui/app
-│       ├── vendor/three/     本地 Three.js r188（MIT，仅测试账号进入流水夜行时按需加载）
+│       ├── vendor/three/     本地 Three.js r188（MIT，进入流水夜行时按需加载）
 │       └── games/            子游戏模块：registry.js、lol_ge.js、market.js、liushui_zhishang.js、chat_runner*.js、military_club_split.js、liushui_night.js、liushui_night/
 ├── tests/                    单元测试与接口集成测试（标准库 unittest）
 ├── docs/开发指南.md          模块与接口开发指南
@@ -254,7 +254,7 @@ python3 -m unittest discover -s tests -v
    - 所有关卡发出「吉他弹唱」时都会播放约 12 秒的弹唱录音。可用右上角的声音按钮静音。
    - 五关分别奖励 5000–1 万、1–2 万、1.5–3 万、2–4 万、2.5–5 万积分，零厌烦满分。正式通关有 20% 概率掉落囧哥，掉落中水、火、草各 30%，可可 10%。练习和失败无奖励。
 5. **回忆篇：军协的分裂**（`military_club_split`）：单人剧情谈判。扮演囧哥，在18次常规操作、3次紧急磋商内与 Kevin 协商五个议题，最终表决并获得 S/A/B/BE 结局。囧哥压力达到100或任一派系容忍度归零立即失败；无条件让步和不合理提议代价增加，S级需要低压力、高信任和赔偿协商等额外条件。每局结算积分恢复为 S 50000、A 20000、B 10000、BE 1000，首次S级通关解锁称号「🥺」，主动放弃无奖励。详见 [规则与开发说明](docs/军协的分裂.md)。
-6. **流水夜行**（`liushui_night`，开发测试）：第一视角 3D 赛车驾驶。赛道严格按示意图还原蒙扎赛道（Autodromo Nazionale Monza）布局，**全长 5.793 km**，包含起终点直道、T1/T2 Rettifilo、Curva Grande、Roggia、Lesmo 1/2、后直道、Ascari、Sector 3 与 Parabolica，配红白路肩、白色边线、起终点棋盘格与蒙扎主题路牌；第一视角座舱使用上传的车辆内饰图片抠出背景后的透明 PNG（`client/img/liushui_night/cockpit.png`）叠在实时 3D 画面之上，挡风玻璃与侧窗透明区域露出赛道和夜景。场景为干燥夜色（已移除下雨粒子与车辆前大灯投影），相机远裁剪面扩大到 1800m 并降低雾效密度，方便提前看到弯道；同时通过无光照 Basic 材质、几何合批、移除后处理泛光链、降低像素比上限与移动端默认低画质优化帧率。初始页面右侧展示**蒙扎圈速排行榜**，完成一圈后自动上报本圈总时间（含罚时），服务端按每位玩家最佳有效圈速（65–3600 秒）升序排名，仅测试账号可提交。驾驶场景中无其他车辆；护栏碰撞后速度会瞬间大幅下降（约降至碰撞前的 28%），连续贴墙滑行只消除法向速度并保留切向速度；每圈前 3 次碰撞不罚时，第 4 次起每多一次罚时 +10 秒，计入本圈圈速与最快圈，完成一圈后重置。驾驶采用无辅助转向的抓地力模型：车头只跟随方向盘，速度越高可用转角越小，需要直道重刹、弯心给油；仅保留油门、刹车/倒车与转向（`W/↑` 油门、`S/↓` 刹车/倒车、`A/D` 或 `←/→` 转向、拖动环顾），支持横屏触屏按钮、高/低画质与本地最快圈记录。**当前仅测试账号「囧哥」可进入游玩**；其他玩家点击卡片会看到「游戏开发中，敬请期待」，不会加载加载图或 3D 资源。测试账号进入后先展示加载界面（使用 `client/img/liushui_night/loading.png`，至少停留约 3.2 秒），再进入标题页。当前为开发测试版本，暂不计分。
+6. **流水夜行**（`liushui_night`，已对所有账号开放）：第一视角 3D 赛车驾驶。赛道严格按示意图还原蒙扎赛道（Autodromo Nazionale Monza）布局，**全长 5.793 km**，包含起终点直道、T1/T2 Rettifilo、Curva Grande、Roggia、Lesmo 1/2、后直道、Ascari、Sector 3 与 Parabolica，配红白路肩、白色边线、起终点棋盘格与蒙扎主题路牌；第一视角座舱使用上传的车辆内饰图片抠出背景后的透明 PNG（`client/img/liushui_night/cockpit.png`）叠在实时 3D 画面之上，挡风玻璃与侧窗透明区域露出赛道和夜景。场景为干燥夜色（已移除下雨粒子与车辆前大灯投影），相机远裁剪面扩大到 1800m 并降低雾效密度，方便提前看到弯道；同时通过无光照 Basic 材质、几何合批、移除后处理泛光链、降低像素比上限与移动端默认低画质优化帧率。初始页面右侧展示**蒙扎圈速排行榜**，完成一圈后自动上报本圈总时间（含罚时），服务端按每位玩家最佳有效圈速（65–3600 秒）升序排名；所有已登录玩家均可提交，本地最快圈按账号隔离并与排行榜同步。驾驶场景中无其他车辆；护栏碰撞后速度会瞬间大幅下降（约降至碰撞前的 28%），连续贴墙滑行只消除法向速度并保留切向速度；每圈前 3 次碰撞不罚时，第 4 次起每多一次罚时 +10 秒，计入本圈圈速与最快圈，完成一圈后重置。驾驶采用无辅助转向的抓地力模型：车头只跟随方向盘，速度越高可用转角越小，需要直道重刹、弯心给油；仅保留油门、刹车/倒车与转向（`W/↑` 油门、`S/↓` 刹车/倒车、`A/D` 或 `←/→` 转向），不支持拖动视角；支持横屏触屏按钮、高/低画质与本地最快圈记录。**所有已登录玩家均可进入游玩**；进入后先展示加载界面（使用 `client/img/liushui_night/loading.png`，至少停留约 3.2 秒），再进入标题页。暂停菜单的「返回游戏大厅」会回到子游戏标题/排行榜界面，标题页的「返回大厅」才会退出到主大厅。当前版本暂不计分。
 
 大厅还包含：
 
@@ -426,9 +426,9 @@ python3 -m unittest discover -s tests -v
 | GET | `/api/leaderboard` | 是 | 积分排行榜：`[{rank, username, title}]`，不含积分；`title` 为已装配称号公开信息或 `null` |
 | GET | `/api/market/leaderboard` | 是 | 农贸市场排行榜：`[{rank, username, wins, games, winRate, title}]` |
 | GET | `/api/games` | 是 | 大厅全部子游戏卡片的元数据列表（当前 6 个全部开放，含第六席「流水夜行」） |
-| GET | `/api/liushui_night/access` | 是 | 流水夜行准入校验：`{gameId, name, allowed, message}`；仅测试账号「囧哥」`allowed=true`，其他玩家返回 `allowed=false` 与「游戏开发中，敬请期待」 |
+| GET | `/api/liushui_night/access` | 是 | 流水夜行准入校验：`{gameId, name, allowed, message}`；所有已登录玩家 `allowed=true`、`message=""` |
 | GET | `/api/liushui_night/leaderboard` | 是 | 流水夜行圈速排行榜：`{gameId, leaderboard: [{rank, username, lapTime, title}], total}`，按每人最佳有效圈速升序排名，无圈速用户不上榜 |
-| POST | `/api/liushui_night/lap` | 是 | `{"lapTime": 95.432}`：提交完成一圈的总时间（含罚时，65–3600 秒）；仅测试账号可提交，服务端只保留更快圈速；返回 `bestLap`、`isPersonalBest`、最新 `leaderboard` 与 `total` |
+| POST | `/api/liushui_night/lap` | 是 | `{"lapTime": 95.432}`：提交完成一圈的总时间（含罚时，65–3600 秒）；所有已登录玩家均可提交，服务端只保留更快圈速；返回 `bestLap`、`isPersonalBest`、最新 `leaderboard` 与 `total` |
 | GET | `/api/market/state` | 是 | 农贸市场/对局快照（轮询、心跳、触发超时与掉线处理；对局快照含 `animSeq` 与最近 `animations` 动画帧） |
 | POST | `/api/market/enter` | 是 | `{}`：进入农贸市场；满员返回 409 `MARKET_FULL`「人满了，你只能看着」 |
 | POST | `/api/market/leave` | 是 | `{}`：离开农贸市场；对战中离开判负 |
