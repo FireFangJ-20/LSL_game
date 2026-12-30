@@ -58,8 +58,6 @@ const GAME_TEMPLATE = `
     </div>
     <div class="nd-touch-right">
       <button type="button" data-key="brake" class="nd-touch-small" aria-label="刹车">刹</button>
-      <button type="button" data-key="boost" class="nd-touch-small nd-touch-boost" aria-label="氮气">氮</button>
-      <button type="button" data-key="handbrake" class="nd-touch-small" aria-label="手刹">手</button>
       <button type="button" data-key="gas" class="nd-touch-gas" aria-label="油门">油</button>
     </div>
   </div>
@@ -77,15 +75,12 @@ const GAME_TEMPLATE = `
         <div><kbd>W</kbd><kbd>↑</kbd><span>油门</span></div>
         <div><kbd>S</kbd><kbd>↓</kbd><span>刹车 / 倒车</span></div>
         <div><kbd>A</kbd><kbd>D</kbd><span>转向</span></div>
-        <div><kbd>Space</kbd><span>手刹</span></div>
-        <div><kbd>Shift</kbd><span>氮气</span></div>
         <div><kbd>拖动</kbd><span>环顾座舱</span></div>
       </div>
       <div class="nd-controls nd-touch-hints">
         <div><kbd>◀</kbd><kbd>▶</kbd><span>左下转向</span></div>
         <div><kbd>油</kbd><span>右下油门</span></div>
-        <div><kbd>刹</kbd><kbd>手</kbd><span>刹车 / 手刹</span></div>
-        <div><kbd>氮</kbd><span>氮气加速</span></div>
+        <div><kbd>刹</kbd><span>右下刹车</span></div>
         <div><kbd>拖动</kbd><span>屏幕环顾座舱</span></div>
       </div>
       <div class="nd-quality-row">
@@ -169,7 +164,7 @@ export async function bootNightDrive(options) {
     qBtns: Array.from(host.querySelectorAll('.nd-q-btn')),
   };
 
-  const ZERO_INPUT = { throttle: 0, steer: 0, handbrake: false, boost: false };
+  const ZERO_INPUT = { throttle: 0, steer: 0 };
   const state = {
     mode: 'menu',
     quality: 'high',
@@ -188,7 +183,7 @@ export async function bootNightDrive(options) {
   const isCoarse = window.matchMedia('(pointer: coarse)').matches ||
     ('ontouchstart' in window && navigator.maxTouchPoints > 0);
   const keys = new Set();
-  const touchState = { left: false, right: false, gas: false, brake: false, handbrake: false, boost: false };
+  const touchState = { left: false, right: false, gas: false, brake: false };
   const events = [];
   const frameState = {};
   const controller = new AbortController();
@@ -476,10 +471,9 @@ export async function bootNightDrive(options) {
     rig.rotation.x = playing ? clamp(vehicle.accelG * 0.006, -0.02, 0.02) : 0;
 
     const shake = state.shake;
-    const boostJitter = vehicle.boosting ? 0.0012 : 0;
     camera.position.set(
       -0.36 + Math.sin(state.elapsed * 71) * 0.006 * shake,
-      1.3 + bounce * 0.7 + Math.sin(state.elapsed * 53) * 0.004 * shake + Math.sin(state.elapsed * 47) * (0.0005 * speedN + boostJitter),
+      1.3 + bounce * 0.7 + Math.sin(state.elapsed * 53) * 0.004 * shake + Math.sin(state.elapsed * 47) * 0.0005 * speedN,
       0.24,
     );
     const menuYaw = state.mode === 'menu' ? 0.14 + Math.sin(state.elapsed * 0.32) * 0.045 : 0;
@@ -490,7 +484,7 @@ export async function bootNightDrive(options) {
       Math.sin(state.elapsed * 49) * 0.01 * shake,
       'YXZ',
     );
-    const targetFov = state.mode === 'menu' ? 64 : 67 + speedN * 7 + (vehicle.boosting ? 4 : 0);
+    const targetFov = state.mode === 'menu' ? 64 : 67 + speedN * 7;
     if (Math.abs(camera.fov - targetFov) > 0.01) {
       camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-2.6 * dt));
       camera.updateProjectionMatrix();
@@ -509,7 +503,6 @@ export async function bootNightDrive(options) {
   // ---------------- 输入 ----------------
   const drivingCodes = new Set([
     'KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight',
-    'Space', 'ShiftLeft', 'ShiftRight',
   ]);
 
   function readInput() {
@@ -521,8 +514,6 @@ export async function bootNightDrive(options) {
     return {
       throttle: clamp(throttle, -1, 1),
       steer: clamp(steer, -1, 1),
-      handbrake: k('Space') || touchState.handbrake,
-      boost: k('ShiftLeft') || k('ShiftRight') || touchState.boost,
     };
   }
 
@@ -716,7 +707,7 @@ export async function bootNightDrive(options) {
       `FPS ${state.fps.toFixed(1)}  |  ${renderer.domElement.width}×${renderer.domElement.height} @${state.pixelRatio.toFixed(2)}x  |  ${state.quality}${state.resolutionScale < 1 ? ' / scale ' + state.resolutionScale.toFixed(2) : ''}`,
       `draw ${info.render.calls}  tri ${(info.render.triangles / 1000).toFixed(1)}k  geo ${info.memory.geometries}  tex ${info.memory.textures}`,
       `mode ${state.mode}  |  s ${vehicle.s.toFixed(1)}/${track.length.toFixed(1)}m  lat ${vehicle.lateral.toFixed(2)}m  yaw ${vehicle.yaw.toFixed(3)}`,
-      `steer ${vehicle.steer.toFixed(2)}  slip ${vehicle.slip.toFixed(2)}  accel ${vehicle.accelG.toFixed(2)}g  boost ${vehicle.boostFuel.toFixed(2)}`,
+      `steer ${vehicle.steer.toFixed(2)}  slip ${vehicle.slip.toFixed(2)}  accel ${vehicle.accelG.toFixed(2)}g  kmh ${vehicle.kmh.toFixed(0)}`,
       `track ${track.length.toFixed(0)}m  minR ${track.minRadius.toFixed(1)}m  viewport ${window.innerWidth}×${window.innerHeight}@${(window.devicePixelRatio || 1).toFixed(1)}`,
     ];
     dom.debug.textContent = lines.join('\n');

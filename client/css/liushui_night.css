@@ -109,7 +109,6 @@ body.nd-immersive #stage{position:fixed;inset:0;width:auto;height:auto;border-ra
 .nd-touch-right{position:absolute;right:18px;bottom:22px;display:flex;gap:9px;align-items:flex-end;}
 .nd-touch-gas{width:78px!important;height:78px!important;border-radius:50%!important;background:linear-gradient(150deg,rgba(80,190,255,.55),rgba(40,110,255,.38))!important;font-size:24px!important;}
 .nd-touch-small{width:52px!important;height:52px!important;font-size:16px!important;border-radius:50%!important;}
-.nd-touch-boost{color:#ffe2a6;border-color:rgba(255,190,90,.5)!important;}
 
 /* ---------------- 开始 / 暂停覆盖层 ---------------- */
 .nd-overlay{position:absolute;inset:0;z-index:60;display:flex;transition:opacity .4s ease,visibility .4s ease;}

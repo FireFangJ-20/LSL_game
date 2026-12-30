@@ -1,5 +1,5 @@
 /* 客户端核心配置：版本、服务器地址、本地存储键名、输入规则。
- * 发布新版本时，需要同步修改本文件与 client/LSL_V0.6.1.html 的 meta 标签，以及服务端 app/config.py。
+ * 发布新版本时，需要同步修改本文件与 client/LSL_V0.6.0.html 的 meta 标签，以及服务端 app/config.py。
  */
 (function () {
   'use strict';
@@ -12,9 +12,9 @@
     : SERVER_ORIGIN;
 
   LSL.config = {
-    CLIENT_VERSION: 'LSL_V0.6.1',
+    CLIENT_VERSION: 'LSL_V0.6.0',
     VERSION_NAME: '夜行',
-    VERSION_CODE: 'V061MONZA7K3R9QX',
+    VERSION_CODE: 'V060YEXING7Q2K9M',
     SERVER_ORIGIN: SERVER_ORIGIN,
     API_BASE: API_BASE,
     AUTH_KEY: 'liushuila_auth_v1',
