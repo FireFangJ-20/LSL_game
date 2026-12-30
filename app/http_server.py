@@ -4,15 +4,44 @@
 app/games/*.py 中实现，通过 Router.dispatch() 调用。
 """
 
+import gzip
 import json
 import os
 import sys
+import threading
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import config
 from .errors import ApiError, DataFileError
+
+# 文本类静态资源支持 gzip 传输（纯标准库，内存缓存压缩结果）。
+GZIP_CONTENT_TYPES = {".html", ".css", ".js", ".json", ".svg"}
+_GZIP_CACHE = {}
+_GZIP_CACHE_LOCK = threading.Lock()
+_GZIP_CACHE_MAX = 64
+
+
+def _gzip_static_file(full, mtime_ns, file_size):
+    """读取并压缩静态文件；按 (路径, mtime, 大小) 缓存，文件变化后自动失效。"""
+    key = (full, mtime_ns, file_size)
+    with _GZIP_CACHE_LOCK:
+        cached = _GZIP_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        with open(full, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return None
+    compressed = gzip.compress(raw, compresslevel=6, mtime=0)
+    with _GZIP_CACHE_LOCK:
+        if len(_GZIP_CACHE) >= _GZIP_CACHE_MAX:
+            _GZIP_CACHE.pop(next(iter(_GZIP_CACHE)))
+        _GZIP_CACHE[key] = compressed
+    return compressed
+
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -172,21 +201,67 @@ class GameRequestHandler(BaseHTTPRequestHandler):
         if full is None:
             return False
         try:
-            file_size = os.path.getsize(full)
+            stat = os.stat(full)
         except OSError as exc:
             self.log_error("无法读取静态文件 %s: %s", full, exc)
             self._send_json(500, {"ok": False, "code": "CLIENT_MISSING", "message": "客户端文件不存在"})
             return True
-        ctype = CONTENT_TYPES.get(os.path.splitext(full)[1].lower(), "application/octet-stream")
+        file_size = stat.st_size
+        ext = os.path.splitext(full)[1].lower()
+        ctype = CONTENT_TYPES.get(ext, "application/octet-stream")
+        etag = 'W/"%x-%x"' % (stat.st_mtime_ns, file_size)
         range_header = self.headers.get("Range")
+
+        # 条件请求：资源未变化时返回 304，避免大体积 JS / 加载图重复传输。
+        if not range_header:
+            inm = self.headers.get("If-None-Match", "")
+            tokens = [token.strip() for token in inm.split(",")] if inm else []
+            if any(token == "*" or token == etag or token.replace("W/", "") == etag.replace("W/", "") for token in tokens):
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if ext in GZIP_CONTENT_TYPES:
+                    self.send_header("Vary", "Accept-Encoding")
+                self.end_headers()
+                return True
+
         range_info = self._parse_range_header(range_header, file_size) if range_header else None
         if range_header and range_info is None:
             self.send_response(416)
             self.send_header("Content-Range", "bytes */{}".format(file_size))
             self.send_header("Content-Length", "0")
+            self.send_header("ETag", etag)
             self._cors_headers()
             self.end_headers()
             return True
+
+        compressible = ext in GZIP_CONTENT_TYPES and file_size > 512
+        accept_encoding = str(self.headers.get("Accept-Encoding", "")).lower()
+        gzip_body = None
+        if compressible and not range_header and "gzip" in accept_encoding:
+            gzip_body = _gzip_static_file(full, stat.st_mtime_ns, file_size)
+            if gzip_body is not None and len(gzip_body) >= file_size:
+                gzip_body = None
+
+        if gzip_body is not None:
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(gzip_body)))
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            if not head_only:
+                try:
+                    self.wfile.write(gzip_body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+            return True
+
         start, end = range_info if range_info is not None else (0, max(0, file_size - 1))
         length = (end - start + 1) if file_size > 0 else 0
         self.send_response(206 if range_info is not None else 200)
@@ -195,6 +270,9 @@ class GameRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         if range_info is not None:
             self.send_header("Content-Range", "bytes {}-{}/{}".format(start, end, file_size))
+        if compressible:
+            self.send_header("Vary", "Accept-Encoding")
+        self.send_header("ETag", etag)
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()

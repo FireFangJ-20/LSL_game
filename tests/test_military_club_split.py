@@ -326,7 +326,7 @@ class MilitaryClubSplitApi(unittest.TestCase):
 
     def test_auth_version_and_registry(self):
         self.assertEqual([g.id for g in self.app.games.all()],
-                         ["lol_ge","market","liushui_zhishang","chat_runner","military_club_split","slot_6"])
+                         ["lol_ge","market","liushui_zhishang","chat_runner","military_club_split","liushui_night"])
         for token, version, code in ((None,True,"UNAUTHORIZED"),(self.tok,False,"VERSION_OUTDATED")):
             with self.assertRaises(ApiError) as err:
                 self.req("GET","/state",token=token,version=version)
