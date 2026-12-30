@@ -347,10 +347,10 @@ export function createCockpit(rig, mainCamera, mirrorTarget) {
     ctx.fillText('NIGHT FLOW · FM 88.8', 26, 38);
     ctx.fillStyle = '#eaf8ff';
     ctx.font = `900 58px ${CJK}`;
-    ctx.fillText('流水大道', 24, 108);
+    ctx.fillText('蒙扎赛道', 24, 108);
     ctx.fillStyle = '#7fd9ff';
     ctx.font = `700 22px ${CJK}`;
-    ctx.fillText('LIUSHUI AVE · 前方 500m 右转', 26, 146);
+    ctx.fillText('AUTODROMO MONZA · 5.793 km', 26, 146);
 
     ctx.fillStyle = 'rgba(98,230,255,.14)';
     ctx.fillRect(26, 170, 460, 2);

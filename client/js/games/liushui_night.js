@@ -37,9 +37,9 @@
             <button type="button" id="ndLoadingBack" class="nd-btn nd-btn-ghost">← 返回大厅</button>
           </div>
           <div id="ndLoadingProgress" class="nd-loading-bottom">
-            <div class="nd-loading-kicker">LSL 第六席 · 第一视角夜城驾驶</div>
+            <div class="nd-loading-kicker">LSL 第六席 · 蒙扎雨夜 · 5.793 km</div>
             <h1>流水夜行</h1>
-            <p id="ndLoadingPhase">正在驶入夜之城…</p>
+            <p id="ndLoadingPhase">正在驶入蒙扎赛道…</p>
             <div class="nd-loading-track"><i id="ndLoadingBar"></i></div>
             <div class="nd-loading-meta"><span>NIGHT FLOW · 开发测试版</span><b id="ndLoadingPct">0%</b></div>
           </div>
@@ -211,7 +211,7 @@
       my: my,
       start: now,
       actual: 0.02,
-      label: '正在驶入夜之城…',
+      label: '正在驶入蒙扎赛道…',
       ready: false,
       timer: 0,
       finishTimer: 0,

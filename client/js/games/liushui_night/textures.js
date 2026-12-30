@@ -437,3 +437,22 @@ export function makeEnvTexture() {
   tex.mapping = THREE.EquirectangularReflectionMapping;
   return tex;
 }
+
+/** 红白相间的赛道路肩（沿赛道方向交替）。 */
+export function makeKerbTexture() {
+  const c = canvas(8, 64);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#e9edf5';
+  ctx.fillRect(0, 0, 8, 64);
+  ctx.fillStyle = '#d82f3f';
+  ctx.fillRect(0, 32, 8, 32);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}

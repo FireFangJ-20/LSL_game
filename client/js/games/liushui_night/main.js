@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Track } from './track.js';
 import { buildCity } from './city.js';
-import { Vehicle, Traffic } from './vehicle.js';
+import { Vehicle } from './vehicle.js';
 import { createCockpit } from './cockpit.js';
 import { EngineAudio } from './audio.js';
 import { makeHeadlightTexture } from './textures.js';
@@ -66,12 +66,12 @@ const GAME_TEMPLATE = `
 
   <section id="ndStart" class="nd-overlay nd-start">
     <div class="nd-start-panel">
-      <div class="nd-eyebrow"><span class="nd-dot"></span> LSL 第六席 · 第一视角夜城驾驶</div>
+      <div class="nd-eyebrow"><span class="nd-dot"></span> LSL 第六席 · 蒙扎雨夜驾驶</div>
       <h1>流水<span>夜行</span></h1>
       <p class="nd-subtitle">NIGHT FLOW · FIRST-PERSON NIGHT DRIVE</p>
-      <p class="nd-desc">雨夜、霓虹、环城高速。坐进驾驶舱，沿着流水大道跑一圈，刷新你的最快圈速。</p>
+      <p class="nd-desc">蒙扎赛道，全长 5.793 km。直道重刹、弯心给油，在雨夜霓虹里刷新你的最快圈速。</p>
       <div class="nd-chips">
-        <span>🏎️ 第一视角</span><span>🌧️ 雨夜霓虹</span><span>⏱️ 最快圈</span><span>🧪 开发测试</span>
+        <span>🏁 蒙扎赛道</span><span>📏 5.793 km</span><span>⏱️ 最快圈</span><span>🧪 开发测试</span>
       </div>
       <div class="nd-controls nd-kb-hints">
         <div><kbd>W</kbd><kbd>↑</kbd><span>油门</span></div>
@@ -207,7 +207,7 @@ export async function bootNightDrive(options) {
   if (typeof personalBest !== 'number' || !(personalBest > 0)) personalBest = null;
 
   let renderer, scene, camera, composer, bloomPass, track, rig;
-  let vehicle, traffic, cockpit, audio, rain;
+  let vehicle, cockpit, audio, rain;
   let mirrorTarget, city;
   let loadedResolved = false;
 
@@ -234,7 +234,7 @@ export async function bootNightDrive(options) {
   rig.add(camera);
   scene.add(rig);
 
-  report(0.14, '正在铺设流水大道…');
+  report(0.14, '正在铺设蒙扎赛道（5.793 km）…');
   await nextTick();
   track = new Track();
   city = buildCity(scene, renderer, track);
@@ -243,7 +243,6 @@ export async function bootNightDrive(options) {
   await nextTick();
   vehicle = new Vehicle(track);
   if (personalBest !== null) vehicle.bestLap = personalBest;
-  traffic = new Traffic(scene, track);
   audio = new EngineAudio();
 
   mirrorTarget = new THREE.WebGLRenderTarget(272, 80, {
@@ -423,20 +422,11 @@ export async function bootNightDrive(options) {
     ctx.fillStyle = '#ffd27a';
     ctx.beginPath(); ctx.arc(p0[0], p0[1], 3.2, 0, Math.PI * 2); ctx.fill();
 
-    for (const car of traffic.cars) {
-      const f = track.frameAt(car.s, frameState);
-      const x = (f.center.x + f.right.x * car.lateral) * minimapMap.scale + minimapMap.ox;
-      const z = (f.center.z + f.right.z * car.lateral) * minimapMap.scale + minimapMap.oz;
-      ctx.fillStyle = 'rgba(255,170,95,.9)';
-      ctx.beginPath(); ctx.arc(x, z, 2.3, 0, Math.PI * 2); ctx.fill();
-    }
-
-    const fy = track.frameAt(vehicle.s, frameState);
-    const px = (fy.center.x + fy.right.x * vehicle.lateral) * minimapMap.scale + minimapMap.ox;
-    const pz = (fy.center.z + fy.right.z * vehicle.lateral) * minimapMap.scale + minimapMap.oz;
+    const px = vehicle.x * minimapMap.scale + minimapMap.ox;
+    const pz = vehicle.z * minimapMap.scale + minimapMap.oz;
     ctx.save();
     ctx.translate(px, pz);
-    ctx.rotate(-(fy.heading + vehicle.yawOffset));
+    ctx.rotate(-vehicle.yaw);
     ctx.fillStyle = '#ffffff';
     ctx.shadowColor = '#ff5f9e';
     ctx.shadowBlur = 10;
@@ -462,9 +452,6 @@ export async function bootNightDrive(options) {
       if (ev.type === 'collision') {
         state.shake = Math.max(state.shake, 0.35 + ev.strength * 0.65);
         showToast(ev.strength > 0.35 ? '撞上护栏！' : '蹭到护栏');
-      } else if (ev.type === 'traffic') {
-        state.shake = Math.max(state.shake, 0.7);
-        showToast('追尾了！注意车距');
       } else if (ev.type === 'lap') {
         const isBest = ev.best === ev.lapTime || Math.abs(ev.best - ev.lapTime) < 1e-6;
         if (ev.best !== null && (personalBest === null || ev.best < personalBest - 1e-6)) {
@@ -478,15 +465,13 @@ export async function bootNightDrive(options) {
 
   // ---------------- 相机与渲染 ----------------
   function updateRig(dt) {
-    const f = track.frameAt(vehicle.s, frameState);
-    const lat = vehicle.lateral;
-    rig.position.x = f.center.x + f.right.x * lat;
-    rig.position.z = f.center.z + f.right.z * lat;
+    rig.position.x = vehicle.x;
+    rig.position.z = vehicle.z;
     const playing = state.mode === 'playing';
-    const speedN = clamp(Math.abs(vehicle.speed) / 56, 0, 1);
+    const speedN = clamp(Math.abs(vehicle.speed) / 86, 0, 1);
     const bounce = playing ? Math.sin(vehicle.totalDist * 0.42) * 0.007 * speedN + Math.sin(state.elapsed * 13) * 0.001 * speedN : 0;
     rig.position.y = bounce;
-    rig.rotation.y = f.heading + vehicle.yawOffset;
+    rig.rotation.y = vehicle.yaw;
     rig.rotation.z = playing ? vehicle.steer * 0.034 * speedN : 0;
     rig.rotation.x = playing ? clamp(vehicle.accelG * 0.006, -0.02, 0.02) : 0;
 
@@ -730,9 +715,9 @@ export async function bootNightDrive(options) {
     const lines = [
       `FPS ${state.fps.toFixed(1)}  |  ${renderer.domElement.width}×${renderer.domElement.height} @${state.pixelRatio.toFixed(2)}x  |  ${state.quality}${state.resolutionScale < 1 ? ' / scale ' + state.resolutionScale.toFixed(2) : ''}`,
       `draw ${info.render.calls}  tri ${(info.render.triangles / 1000).toFixed(1)}k  geo ${info.memory.geometries}  tex ${info.memory.textures}`,
-      `mode ${state.mode}  |  s ${vehicle.s.toFixed(1)}/${track.length.toFixed(1)}m  lane ${vehicle.lateral.toFixed(2)}m  yawOff ${vehicle.yawOffset.toFixed(3)}`,
+      `mode ${state.mode}  |  s ${vehicle.s.toFixed(1)}/${track.length.toFixed(1)}m  lat ${vehicle.lateral.toFixed(2)}m  yaw ${vehicle.yaw.toFixed(3)}`,
       `steer ${vehicle.steer.toFixed(2)}  slip ${vehicle.slip.toFixed(2)}  accel ${vehicle.accelG.toFixed(2)}g  boost ${vehicle.boostFuel.toFixed(2)}`,
-      `track ${track.length.toFixed(0)}m  minR ${track.minRadius.toFixed(1)}m  traffic ${traffic.cars.length}  viewport ${window.innerWidth}×${window.innerHeight}@${(window.devicePixelRatio || 1).toFixed(1)}`,
+      `track ${track.length.toFixed(0)}m  minR ${track.minRadius.toFixed(1)}m  viewport ${window.innerWidth}×${window.innerHeight}@${(window.devicePixelRatio || 1).toFixed(1)}`,
     ];
     dom.debug.textContent = lines.join('\n');
   }
@@ -768,8 +753,7 @@ export async function bootNightDrive(options) {
     events.length = 0;
 
     if (playing) vehicle.update(dt, input, events);
-    else vehicle.idle(dt);
-    traffic.update(dt, playing ? vehicle : null, events);
+    else if (state.mode === 'menu') vehicle.idle(dt);
     if (playing && events.length) handleEvents(events);
 
     if (!state.drag) {

@@ -1,15 +1,77 @@
-/* 程序化环城赛道：闭合样条、采样帧、路面 / 标线 / 护栏网格。 */
+/* 蒙扎赛道（Autodromo Nazionale Monza）布局：闭合样条、全长 5.793 km。
+ * 控制点顺序即行驶方向：起终点大直道 → T1/T2 减速弯 → Curva Grande →
+ * Roggia 减速弯 → Lesmo 1/2 → 后直道 → Ascari 减速弯 → Sector 3 → Parabolica。
+ */
 import * as THREE from 'three';
 
-export const ROAD_HALF = 8.4;          // 路面半宽（米）
-export const LANE_CENTERS = [-5.1, -1.7, 1.7, 5.1];
-export const PLAYER_START_LANE = 1.7;  // 右侧第二车道
-export const TRACK_SAMPLES = 1800;
+export const ROAD_HALF = 7.2;          // 赛道半宽（米），约 14.4m 宽
+export const BARRIER_OFFSET = ROAD_HALF + 2.2; // 护栏距中心线距离（含 2.2m 路肩）
+export const PLAYER_START_LANE = 1.8;  // 发车位置：赛道中心偏右
+export const TARGET_LENGTH = 5793;     // 蒙扎赛道全长（米）
+export const TRACK_SAMPLES = 3600;
 
-const CONTROL_POINTS = [
-  [-110, 30], [-120, -80], [-90, -180], [-10, -260], [100, -280],
-  [200, -240], [260, -160], [250, -50], [300, 40], [280, 140],
-  [190, 190], [80, 170], [10, 210], [-70, 180], [-100, 110],
+// 以示意图为蓝本的原始控制点（x 向右、z 向下，单位任意；随后统一缩放到 5793m）
+const MONZA_POINTS = [
+  // 起终点直道：发车线在下方直道，向 T1 方向（向左）行驶
+  [810, 512],
+  [730, 516],
+  [640, 517],
+  [550, 515],
+  [480, 510],
+  // Variante del Rettifilo（T1/T2）：先右后左
+  [440, 495],
+  [418, 468],
+  [398, 452],
+  [374, 464],
+  [350, 488],
+  [300, 500],
+  // Curva Grande：高速右弯，转向北方
+  [240, 504],
+  [185, 492],
+  [145, 460],
+  [124, 412],
+  [122, 355],
+  [130, 300],
+  // Variante della Roggia：左-右小减速弯
+  [142, 266],
+  [128, 250],
+  [118, 232],
+  [123, 208],
+  [118, 180],
+  // Lesmo 1 / Lesmo 2：连续右弯到顶部
+  [104, 150],
+  [78, 122],
+  [52, 98],
+  [38, 72],
+  [52, 50],
+  [84, 38],
+  [128, 34],
+  // 后直道（DRS Zone 1），向东南斜向下的直线
+  [215, 105],
+  [310, 190],
+  [405, 275],
+  [448, 312],
+  // Variante Ascari：左-右-左
+  [472, 326],
+  [496, 336],
+  [520, 356],
+  [538, 378],
+  [560, 396],
+  [590, 405],
+  // Sector 3 直道
+  [660, 405],
+  [760, 404],
+  [860, 400],
+  [930, 397],
+  // Curva Parabolica：长右弯，回到起终点直道
+  [968, 404],
+  [992, 432],
+  [996, 466],
+  [978, 498],
+  [946, 516],
+  [905, 522],
+  [875, 517],
+  [842, 514],
 ];
 
 function normAngle(a) {
@@ -23,12 +85,28 @@ export function headingFromTangent(t) {
   return Math.atan2(-t.x, -t.z);
 }
 
+function buildScaledCurve(scale) {
+  const pts = MONZA_POINTS.map(([x, z]) => new THREE.Vector3(x * scale, 0, z * scale));
+  const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
+  curve.arcLengthDivisions = 6000;
+  return curve;
+}
+
 export class Track {
   constructor() {
-    const pts = CONTROL_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z));
-    this.curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
-    this.curve.arcLengthDivisions = 4000;
-    this.length = this.curve.getLength();
+    // 两次缩放让弧长精确落在 5793m
+    let scale = 1;
+    let curve = buildScaledCurve(scale);
+    let length = curve.getLength();
+    scale *= TARGET_LENGTH / length;
+    curve = buildScaledCurve(scale);
+    length = curve.getLength();
+    scale *= TARGET_LENGTH / length;
+    curve = buildScaledCurve(scale);
+
+    this.curve = curve;
+    this.length = curve.getLength();
+    this.scale = scale;
     this.count = TRACK_SAMPLES;
     this.step = this.length / this.count;
 
@@ -79,7 +157,7 @@ export class Track {
     return this.curvatures[i0] * (1 - a) + this.curvatures[i1] * a;
   }
 
-  /** 精确采样：位置、切线、右向量、朝向。用于车辆和相机。 */
+  /** 精确采样：位置、切线、右向量、朝向。用于起终点线与车辆初始位置。 */
   frameAt(s, out) {
     const u = this.wrapS(s) / this.length;
     const p = out.center || (out.center = new THREE.Vector3());
@@ -105,20 +183,42 @@ export class Track {
     out.curvature = this.curvatures[idx];
     return out;
   }
+
+  /**
+   * 根据世界坐标求最近赛道进度 s。只在 hintS 附近的采样窗口内搜索，
+   * 适合每帧调用；返回 { s, lateral }（lateral 以右为正）。
+   */
+  locate(x, z, hintS, windowSamples = 36) {
+    const base = Math.floor(this.wrapS(hintS) / this.step);
+    let bestI = base;
+    let bestD = Infinity;
+    for (let d = -windowSamples; d <= windowSamples; d++) {
+      const i = ((base + d) % this.count + this.count) % this.count;
+      const c = this.centers[i];
+      const dx = x - c.x, dz = z - c.z;
+      const dist = dx * dx + dz * dz;
+      if (dist < bestD) { bestD = dist; bestI = i; }
+    }
+    const c = this.centers[bestI];
+    const t = this.tangents[bestI];
+    const r = this.rights[bestI];
+    const dx = x - c.x, dz = z - c.z;
+    const along = dx * t.x + dz * t.z;
+    const lateral = dx * r.x + dz * r.z;
+    return { s: this.wrapS((bestI * this.step) + along), lateral };
+  }
 }
 
-/**
- * 沿赛道生成带状网格（路面、人行道、发光路缘等）。
- * 偏移以右为正；返回带 uv 的 BufferGeometry，法线朝上。
- */
+/** 沿赛道生成带状网格（路面、路肩、发光路缘等）。
+ * 偏移以右为正；返回带 uv 的 BufferGeometry，法线朝上。 */
 export function makeRibbonGeometry(track, minOffset, maxOffset, y, uvU = 1, uvVPerMeter = 0.125) {
   const positions = [];
   const uvs = [];
   const indices = [];
-  const count = Math.min(track.count, 1600);
+  const count = Math.min(track.count, 2400);
   const stride = track.length / count;
   for (let i = 0; i <= count; i++) {
-    const idx = i % track.count;
+    const idx = Math.floor((i / count) * track.count) % track.count;
     const c = track.centers[idx];
     const r = track.rights[idx];
     const s = i * stride;
@@ -146,10 +246,10 @@ export function makeWallGeometry(track, offset, y0, y1, uvVPerMeter = 0.25) {
   const positions = [];
   const uvs = [];
   const indices = [];
-  const count = Math.min(track.count, 1200);
+  const count = Math.min(track.count, 1800);
   const stride = track.length / count;
   for (let i = 0; i <= count; i++) {
-    const idx = i % track.count;
+    const idx = Math.floor((i / count) * track.count) % track.count;
     const c = track.centers[idx];
     const r = track.rights[idx];
     const x = c.x + r.x * offset;
@@ -170,45 +270,13 @@ export function makeWallGeometry(track, offset, y0, y1, uvVPerMeter = 0.25) {
   return geo;
 }
 
-/** 虚线：沿 offset 偏移，dash 米实线 + gap 米空段。 */
-export function makeDashGeometry(track, offset, width, dash = 4, gap = 6, y = 0.045) {
-  const positions = [];
-  const uvs = [];
-  const indices = [];
-  let vIndex = 0;
-  for (let s = 0; s < track.length - 0.5; s += dash + gap) {
-    const s2 = Math.min(s + dash, track.length - 0.01);
-    const n = Math.max(1, Math.ceil((s2 - s) / 12));
-    for (let k = 0; k < n; k++) {
-      const sa = s + (s2 - s) * (k / n);
-      const sb = s + (s2 - s) * ((k + 1) / n);
-      const fa = track.frameAt(sa, {});
-      const fb = track.frameAt(sb, {});
-      const ax0 = fa.center.x + fa.right.x * (offset - width / 2), az0 = fa.center.z + fa.right.z * (offset - width / 2);
-      const ax1 = fa.center.x + fa.right.x * (offset + width / 2), az1 = fa.center.z + fa.right.z * (offset + width / 2);
-      const bx0 = fb.center.x + fb.right.x * (offset - width / 2), bz0 = fb.center.z + fb.right.z * (offset - width / 2);
-      const bx1 = fb.center.x + fb.right.x * (offset + width / 2), bz1 = fb.center.z + fb.right.z * (offset + width / 2);
-      positions.push(ax0, y, az0, ax1, y, az1, bx0, y, bz0, bx1, y, bz1);
-      uvs.push(0, 0, 1, 0, 0, 1, 1, 1);
-      indices.push(vIndex, vIndex + 1, vIndex + 2, vIndex + 1, vIndex + 3, vIndex + 2);
-      vIndex += 4;
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
 /** 棋盘格起终点线。 */
-export function makeStartLineGeometry(track, width = ROAD_HALF * 2 - 1.6, depth = 2.6, y = 0.06) {
+export function makeStartLineGeometry(track, width = ROAD_HALF * 2 - 1.2, depth = 2.8, y = 0.06) {
   const f = track.frameAt(0, {});
   const positions = [];
   const uvs = [];
   const indices = [];
-  const cols = 14, rows = 3;
+  const cols = 16, rows = 3;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const x0 = -width / 2 + (c / cols) * width;
