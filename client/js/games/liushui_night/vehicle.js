@@ -50,6 +50,7 @@ export class Vehicle {
     this.rpm = 850;
     this.lap = 1;
     this.lapTime = 0;
+    this.lapProgress = 0;   // 本圈沿赛道正向累计净里程，防止倒车过线反复刷圈
     this.bestLap = null;
     this.lastLap = null;
     this.finishedLaps = 0;
@@ -218,16 +219,22 @@ export class Vehicle {
     // ---- 圈数 ----
     this.lapTime += dt;
     const len = this.track.length;
+    // 按赛道正向累计净里程：倒车会抵消进度，必须正向跑完至少 90% 赛道才允许过线计圈
+    let ds = s - prevS;
+    if (ds > len / 2) ds -= len;
+    else if (ds < -len / 2) ds += len;
+    this.lapProgress += ds;
     if (prevS > len * 0.7 && s < len * 0.3) {
       const f0 = this.track.frameAt(0, this._f);
       const forwardCross = (this.vx * f0.tangent.x + this.vz * f0.tangent.z) > 0;
-      if (forwardCross && this.lapTime > 5) {
+      if (forwardCross && this.lapTime > 5 && this.lapProgress >= len * 0.9) {
         const total = this.lapTime + this.penaltyTime;
         this.finishedLaps += 1;
         this.lastLap = total;
         if (this.bestLap === null || total < this.bestLap) this.bestLap = total;
         this.lap += 1;
         this.lapTime = 0;
+        this.lapProgress = 0;
         this.penaltyTime = 0;
         this.collisionCount = 0;
         events.push({ type: 'lap', lapTime: total, best: this.bestLap, lap: this.lap });
