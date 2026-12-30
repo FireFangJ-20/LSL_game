@@ -1,58 +1,72 @@
-/* 街机化车辆动力学（赛道坐标）与环境车流。 */
-import * as THREE from 'three';
-import { ROAD_HALF, PLAYER_START_LANE, LANE_CENTERS } from './track.js';
-import { makePoolTexture, mulberry32 } from './textures.js';
+/* 逼近现实的街机赛车动力学（世界坐标 + 自行车模型 + 轮胎抓地限制）。
+ *
+ * 设计要点：
+ *  - 车头朝向只由方向盘决定，赛道曲率不提供任何辅助转向；不转向就会直行冲出弯道。
+ *  - 最大前轮转角由轮胎抓地力上限反推：速度越高，可用的转向角越小，转弯半径越大。
+ *  - 需要提前直道重刹，把速度降到弯道允许范围后再入弯；弯心/出弯给油。
+ *  - 速度方向与车头存在侧滑角（抓地衰减），手刹会降低侧向抓地形成甩尾。
+ *  - 只有护栏碰撞：擦墙时只消除撞向护栏的法向速度，保留切向速度并轻微回弹，
+ *    不再持续大幅掉速或把车头强行吸附到护栏方向。
+ */
+import { BARRIER_OFFSET, PLAYER_START_LANE } from './track.js';
 
-const MAX_SPEED = 56;      // m/s ≈ 202 km/h
-const BOOST_SPEED = 74;    // m/s ≈ 266 km/h
-const REVERSE_MAX = 11;
-const WALL_LIMIT = ROAD_HALF - 1.05;
-const GEAR_KMH = [0, 34, 62, 96, 134, 174, 320];
+export const MAX_SPEED = 86;        // m/s ≈ 310 km/h
+export const BOOST_SPEED = 96;      // m/s ≈ 346 km/h
+export const REVERSE_MAX = 12;
+export const WHEELBASE = 2.65;
+export const STEER_LOCK = 0.52;     // 低速最大前轮转角（约 30°）
+export const GRIP_ACCEL = 16.0;     // 侧向抓地加速度上限（m/s²，约 1.63g，接近赛车设定）
+export const BRAKE_DECEL = 30;      // 刹车减速度（m/s²）
+export const CAR_HALF_WIDTH = 0.95;
+export const WALL_LIMIT = BARRIER_OFFSET - CAR_HALF_WIDTH;
+
+const GEAR_KMH = [0, 55, 95, 140, 190, 245, 360];
+const START_S = 4;
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function damp(current, target, rate, dt) {
   return current + (target - current) * (1 - Math.exp(-rate * dt));
 }
-function wrapDelta(a, b, len) {
-  let d = (a - b) % len;
-  if (d > len / 2) d -= len;
-  if (d < -len / 2) d += len;
-  return d;
-}
 
 export class Vehicle {
   constructor(track) {
     this.track = track;
+    this._f = {};
     this.reset();
   }
 
   reset() {
-    this.s = 4;
+    this.s = START_S;
     this.lateral = PLAYER_START_LANE;
-    this.speed = 0;
-    this.yawOffset = 0;
+    const f = this.track.frameAt(START_S, this._f);
+    this.x = f.center.x + f.right.x * PLAYER_START_LANE;
+    this.z = f.center.z + f.right.z * PLAYER_START_LANE;
+    this.yaw = f.heading;
+    this.vx = 0;
+    this.vz = 0;
     this.steer = 0;
+    this.speed = 0;
+    this.kmh = 0;
+    this.gear = 'N';
+    this.rpm = 850;
     this.lap = 1;
     this.lapTime = 0;
     this.bestLap = null;
     this.lastLap = null;
-    this.totalDist = 0;
+    this.finishedLaps = 0;
     this.boostFuel = 1;
     this.boosting = false;
     this.collisionCooldown = 0;
     this.wallContact = 0;
-    this.rpm = 850;
-    this.gear = 'N';
-    this.kmh = 0;
     this.accelG = 0;
     this.slip = 0;
-    this.finishedLaps = 0;
+    this.totalDist = 0;
   }
 
   /**
    * @param {number} dt 秒
    * @param {{throttle:number,steer:number,handbrake:boolean,boost:boolean}} input
-   * @param {{type:string,detail?:any}[]} events 事件输出
+   * @param {{type:string,detail?:any,strength?:number,side?:number}[]} events 事件输出
    */
   update(dt, input, events) {
     dt = Math.min(Math.max(dt, 0), 0.05);
@@ -60,113 +74,165 @@ export class Vehicle {
     const throttle = clamp(input.throttle || 0, -1, 1);
     const steerInput = clamp(input.steer || 0, -1, 1);
     const handbrake = !!input.handbrake;
-    let speed = this.speed;
+
+    const sinY = Math.sin(this.yaw);
+    const cosY = Math.cos(this.yaw);
+    const fx = -sinY, fz = -cosY;   // 车头方向（前进）
+    const rx = cosY, rz = -sinY;    // 车身右侧
+    let vLong = this.vx * fx + this.vz * fz;
+    const vLat0 = this.vx * rx + this.vz * rz;
 
     // ---- 氮气 ----
-    const wantBoost = !!input.boost && throttle > 0.1 && speed > 1 && this.boostFuel > 0.015;
+    const wantBoost = !!input.boost && throttle > 0.1 && vLong > 2 && this.boostFuel > 0.015;
     this.boosting = wantBoost;
-    if (wantBoost) this.boostFuel = Math.max(0, this.boostFuel - 0.26 * dt);
-    else if (speed > 4) this.boostFuel = Math.min(1, this.boostFuel + 0.055 * dt);
+    if (wantBoost) this.boostFuel = Math.max(0, this.boostFuel - 0.24 * dt);
+    else if (vLong > 4) this.boostFuel = Math.min(1, this.boostFuel + 0.05 * dt);
     const speedCap = wantBoost ? BOOST_SPEED : MAX_SPEED;
 
-    // ---- 纵向动力 ----
-    const prevSpeed = speed;
+    // ---- 纵向动力（油门 / 刹车 / 倒车 / 滑行） ----
+    const prevVLong = vLong;
     if (throttle > 0.01) {
-      if (speed < -0.4) {
-        speed = Math.min(0, speed + 24 * throttle * dt);
+      if (vLong < -0.5) {
+        vLong = Math.min(0, vLong + BRAKE_DECEL * throttle * dt);
       } else {
-        const n = clamp(speed / speedCap, 0, 1);
-        let accel = 14.8 * (1 - Math.pow(n, 1.55)) + 0.45;
-        if (wantBoost) accel *= 1.5;
-        speed += accel * throttle * dt;
+        const n = clamp(vLong / speedCap, 0, 1);
+        let accel = 12.6 * (1 - Math.pow(n, 1.75)) + 1.1;
+        if (wantBoost) accel *= 1.32;
+        vLong += accel * throttle * dt;
       }
     } else if (throttle < -0.01) {
-      if (speed > 0.4) {
-        speed = Math.max(0, speed + 25 * throttle * dt);
+      if (vLong > 0.5) {
+        vLong = Math.max(0, vLong + BRAKE_DECEL * throttle * dt);
       } else {
-        speed = Math.max(-REVERSE_MAX, speed + 7.5 * throttle * dt);
+        vLong = Math.max(-REVERSE_MAX, vLong + 7.5 * throttle * dt);
       }
     } else {
-      const drag = 1.05 + 0.0026 * speed * speed;
-      speed -= Math.sign(speed) * Math.min(Math.abs(speed), drag * dt);
+      const coast = 1.1 + 0.0014 * vLong * vLong;
+      vLong -= Math.sign(vLong) * Math.min(Math.abs(vLong), coast * dt);
     }
-    // 空气阻力（油门状态下也轻微存在）
-    if (throttle > 0.01) speed -= speed * 0.0035 * dt;
-    if (speed > speedCap) speed = Math.max(speedCap, speed - 10 * dt);
+    if (vLong > speedCap) vLong = Math.max(speedCap, vLong - 8 * dt);
     if (handbrake) {
-      speed -= Math.sign(speed) * Math.min(Math.abs(speed), 15 * dt);
+      vLong -= Math.sign(vLong) * Math.min(Math.abs(vLong), 10 * dt);
     }
-    if (Math.abs(speed) < 0.06 && Math.abs(throttle) < 0.05) speed = 0;
-    this.accelG = (speed - prevSpeed) / Math.max(dt, 1e-4) / 9.81;
+    if (Math.abs(vLong) < 0.05 && Math.abs(throttle) < 0.05) vLong = 0;
+    this.accelG = (vLong - prevVLong) / Math.max(dt, 1e-4) / 9.81;
 
-    // ---- 转向与横向 ----
-    this.steer = damp(this.steer, steerInput, steerInput === 0 ? 9.0 : 7.0, dt);
+    // ---- 转向：方向盘输入直接映射为前轮转角，不读取赛道曲率 ----
+    this.steer = damp(this.steer, steerInput, steerInput === 0 ? 9.0 : 5.2, dt);
     if (Math.abs(this.steer) < 0.002) this.steer = 0;
 
-    const speedAbs = Math.abs(speed);
-    const speedN = clamp(speedAbs / MAX_SPEED, 0, 1);
-    // 先定义“满舵偏航角速度”，再换算成目标侧滑角，高速时自动变沉稳
-    const maxYawRate = THREE.MathUtils.lerp(0.85, 0.18, Math.pow(speedN, 0.55));
-    const response = handbrake ? 1.45 : 2.6 + 1.5 * speedN;
-    const slipLimit = (maxYawRate / response) * (handbrake ? 1.45 : 1);
-    const dir = speed < -0.3 ? -1 : 1;
-    const targetYaw = -this.steer * slipLimit * dir * clamp(speedAbs / 3.5, 0, 1);
-    this.yawOffset += (targetYaw - this.yawOffset) * (1 - Math.exp(-response * dt));
+    const absVLong = Math.abs(vLong);
+    // 由侧向抓地上限反推当前速度下的最大前轮转角：v 越高，可转角度越小
+    const deltaGrip = Math.atan((WHEELBASE * GRIP_ACCEL) / Math.max(absVLong * absVLong, 1e-4));
+    const deltaMax = Math.min(STEER_LOCK, deltaGrip);
+    const delta = this.steer * deltaMax;
+    const yawRate = -(vLong / WHEELBASE) * Math.tan(delta);
+    if (absVLong > 0.05) this.yaw += yawRate * dt;
 
-    const curvature = this.track.curvatureAt(this.s);
-    const ds = speed * Math.cos(this.yawOffset) * dt;
-    // 赛道坐标系自身在弯曲：车辆航向不变时，相对偏航角随之改变
-    this.yawOffset -= curvature * ds * (handbrake ? 0.78 : 0.72);
-    this.yawOffset = clamp(this.yawOffset, -0.85, 0.85);
+    // ---- 速度矢量在新车身坐标系列分解，再按轮胎抓地衰减侧滑 ----
+    const sin2 = Math.sin(this.yaw);
+    const cos2 = Math.cos(this.yaw);
+    const nfx = -sin2, nfz = -cos2;
+    const nrx = cos2, nrz = -sin2;
+    // 转向前的世界速度（保留上一步的侧向速度）
+    const wx = fx * vLong + rx * vLat0;
+    const wz = fz * vLong + rz * vLat0;
+    let vLong2 = wx * nfx + wz * nfz;
+    let vLat = wx * nrx + wz * nrz;
 
-    this.speed = speed;
-    this.s += ds;
-    this.totalDist += Math.abs(ds);
-    this.lateral -= speed * Math.sin(this.yawOffset) * dt;
-    this.slip = Math.abs(Math.sin(this.yawOffset)) * speedAbs;
+    const speedN = clamp(Math.abs(vLong2) / MAX_SPEED, 0, 1);
+    const gripRate = handbrake ? 1.35 : (8.5 + 2.0 * speedN);
+    vLat *= Math.exp(-gripRate * dt);
+    // 大侧滑角持续消耗一点车速（轮胎摩擦）
+    if (Math.abs(vLat) > 0.5) {
+      vLong2 -= Math.sign(vLong2) * Math.min(Math.abs(vLong2), 0.035 * Math.abs(vLat) * dt);
+    }
+
+    this.vx = nfx * vLong2 + nrx * vLat;
+    this.vz = nfz * vLong2 + nrz * vLat;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    const moved = Math.hypot(this.vx, this.vz) * dt;
+    this.totalDist += moved;
+
+    // ---- 赛道定位（仅用于圈数、护栏边界与小地图，不参与转向） ----
+    const prevS = this.s;
+    const loc = this.track.locate(this.x, this.z, prevS, 40);
+    let s = loc.s;
+    let lateral = loc.lateral;
 
     // ---- 护栏碰撞 ----
     this.collisionCooldown = Math.max(0, this.collisionCooldown - dt);
-    if (Math.abs(this.lateral) > WALL_LIMIT) {
-      const side = Math.sign(this.lateral);
-      this.lateral = side * WALL_LIMIT;
-      const intoWall = side > 0 ? this.yawOffset < 0 : this.yawOffset > 0;
-      const impact = intoWall ? Math.abs(Math.sin(this.yawOffset)) * speedAbs : 0;
-      if (intoWall) {
-        this.yawOffset = -this.yawOffset * 0.22 - side * 0.035;
-      } else {
-        this.yawOffset = damp(this.yawOffset, 0, 6, dt);
-      }
-      this.speed = speed * Math.exp(-0.55 * dt);
-      if (impact > 1.6) {
-        this.speed *= clamp(1 - impact * 0.024, 0.62, 0.92);
-        if (this.collisionCooldown <= 0) {
-          this.collisionCooldown = 0.8;
-          events.push({ type: 'collision', side, strength: Math.min(1, impact / 18) });
+    this.wallContact = Math.max(0, this.wallContact - dt * 4);
+    const wasContact = this.wallContact > 0.05;
+    if (Math.abs(lateral) > WALL_LIMIT) {
+      const side = Math.sign(lateral);
+      const f = this.track.frameAt(s, this._f);
+      const nx = f.right.x * side;
+      const nz = f.right.z * side;
+      const pen = Math.abs(lateral) - WALL_LIMIT;
+      this.x -= nx * pen;
+      this.z -= nz * pen;
+      lateral = side * WALL_LIMIT;
+
+      const vn = this.vx * nx + this.vz * nz;
+      if (vn > 0) {
+        // 只消除撞向护栏的法向速度，给很小的回弹（6%），切向速度保留
+        const restitution = 0.06;
+        this.vx -= nx * vn * (1 + restitution);
+        this.vz -= nz * vn * (1 + restitution);
+        // 刚接触护栏或重撞时上报一次碰撞/刮蹭事件（冷却避免刷屏）
+        if ((!wasContact || vn > 3.5) && this.collisionCooldown <= 0) {
+          const strength = clamp(vn / 22, 0, 1);
+          const keep = 1 - 0.08 * strength;
+          this.vx *= keep;
+          this.vz *= keep;
+          this.collisionCooldown = strength > 0.2 ? 0.65 : 0.9;
+          events.push({ type: 'collision', side, strength });
         }
+        // 护栏轻推车头顺着护栏方向，避免车头一直顶在墙上（不是强制回正）
+        const t = f.tangent;
+        const movingForward = (this.vx * t.x + this.vz * t.z) >= 0;
+        const wallYaw = f.heading + (movingForward ? 0 : Math.PI);
+        let dy = wallYaw - this.yaw;
+        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        this.yaw += dy * Math.min(1, 2.2 * dt);
       }
+      // 贴墙滑行仅有很小的切向摩擦，不再“粘”在护栏上
+      const scrub = Math.exp(-0.1 * dt);
+      this.vx *= scrub;
+      this.vz *= scrub;
       this.wallContact = 1;
-    } else {
-      this.wallContact = Math.max(0, this.wallContact - dt * 4);
     }
+
+    // 用碰撞后的真实位置校正一次进度/横向偏移
+    const after = this.track.locate(this.x, this.z, s, 8);
+    s = after.s;
+    lateral = after.lateral;
+    this.s = s;
+    this.lateral = lateral;
+    this.speed = this.vx * nfx + this.vz * nfz;
+    const totalSpeed = Math.hypot(this.vx, this.vz);
+    this.kmh = totalSpeed * 3.6;
+    this.slip = Math.abs(vLat);
 
     // ---- 圈数 ----
     this.lapTime += dt;
     const len = this.track.length;
-    if (this.s >= len) {
-      this.s -= len;
-      this.finishedLaps += 1;
-      this.lastLap = this.lapTime;
-      if (this.bestLap === null || this.lapTime < this.bestLap) this.bestLap = this.lapTime;
-      this.lap += 1;
-      this.lapTime = 0;
-      events.push({ type: 'lap', lapTime: this.lastLap, best: this.bestLap, lap: this.lap });
-    } else if (this.s < 0) {
-      this.s += len;
+    if (prevS > len * 0.7 && s < len * 0.3) {
+      const f0 = this.track.frameAt(0, this._f);
+      const forwardCross = (this.vx * f0.tangent.x + this.vz * f0.tangent.z) > 0;
+      if (forwardCross && this.lapTime > 5) {
+        this.finishedLaps += 1;
+        this.lastLap = this.lapTime;
+        if (this.bestLap === null || this.lapTime < this.bestLap) this.bestLap = this.lapTime;
+        this.lap += 1;
+        this.lapTime = 0;
+        events.push({ type: 'lap', lapTime: this.lastLap, best: this.bestLap, lap: this.lap });
+      }
     }
 
     // ---- 仪表 ----
-    this.kmh = Math.abs(this.speed) * 3.6;
     let gearIdx = 1;
     for (let i = 1; i < GEAR_KMH.length; i++) {
       if (this.kmh >= GEAR_KMH[i - 1] && this.kmh < GEAR_KMH[i]) { gearIdx = i; break; }
@@ -180,129 +246,17 @@ export class Vehicle {
     const within = clamp((this.kmh - low) / Math.max(1, high - low), 0, 1);
     const targetRpm = 850 + within * 5600 + Math.max(0, throttle) * 450 + (this.boosting ? 350 : 0);
     this.rpm = damp(this.rpm, targetRpm, 7, dt);
-    this.turning = this.steer * clamp(speedAbs / 20, 0, 1);
   }
 
   idle(dt) {
-    // 停车菜单状态下只维持怠速
-    this.rpm = damp(this.rpm, 850, 2, dt);
+    this.vx = 0;
+    this.vz = 0;
+    this.speed = 0;
     this.kmh = 0;
     this.gear = 'N';
+    this.slip = 0;
+    this.rpm = damp(this.rpm, 850, 2, dt);
     this.steer = damp(this.steer, 0, 4, dt);
     this.lapTime = 0;
-  }
-
-  get slipAngle() { return this.yawOffset; }
-}
-
-function makeTrafficCarMesh(color, poolTex) {
-  const group = new THREE.Group();
-  const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.32, metalness: 0.72, envMapIntensity: 1.1 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x0a0d16, roughness: 0.55, metalness: 0.4 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.56, 4.35), paint);
-  body.position.y = 0.62;
-  group.add(body);
-  const lower = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.2, 4.45), dark);
-  lower.position.y = 0.34;
-  group.add(lower);
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.54, 2.15), paint);
-  cabin.position.set(0, 1.12, 0.16);
-  group.add(cabin);
-  const glass = new THREE.Mesh(
-    new THREE.BoxGeometry(1.61, 0.34, 1.7),
-    new THREE.MeshStandardMaterial({ color: 0x0c1830, roughness: 0.12, metalness: 0.85, envMapIntensity: 1.4 }),
-  );
-  glass.position.set(0, 1.16, 0.12);
-  group.add(glass);
-  // 车轮
-  for (const x of [-0.92, 0.92]) {
-    for (const z of [-1.38, 1.38]) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 12), dark);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(x, 0.34, z);
-      group.add(wheel);
-    }
-  }
-  // 尾灯（朝后 +Z）
-  const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2444, toneMapped: false, fog: true });
-  for (const x of [-0.62, 0.62]) {
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.05), tailMat);
-    lamp.position.set(x, 0.74, 2.19);
-    group.add(lamp);
-  }
-  const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.045, 0.045), tailMat);
-  tailBar.position.set(0, 0.74, 2.195);
-  group.add(tailBar);
-  // 前灯
-  const headMat = new THREE.MeshBasicMaterial({ color: 0xd8efff, toneMapped: false });
-  for (const x of [-0.62, 0.62]) {
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.1, 0.05), headMat);
-    lamp.position.set(x, 0.68, -2.19);
-    group.add(lamp);
-  }
-  // 尾灯在地面的红色光晕
-  const glowGeo = new THREE.PlaneGeometry(4.2, 6.5);
-  glowGeo.rotateX(-Math.PI / 2);
-  const glow = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({
-    map: poolTex, color: 0xff2545, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending,
-    depthWrite: false, fog: true,
-  }));
-  glow.position.set(0, 0.07, 3.4);
-  glow.renderOrder = 2;
-  group.add(glow);
-  return group;
-}
-
-export class Traffic {
-  constructor(scene, track) {
-    this.track = track;
-    this.cars = [];
-    this.poolTex = makePoolTexture();
-    const rng = mulberry32(424242);
-    const palette = [0x5a6a85, 0x7a2d3d, 0x2d4d70, 0x8c7a4a, 0x3a3f52, 0x2f6158];
-    const specs = [
-      { lane: LANE_CENTERS[0], offset: 95, speed: 21 },
-      { lane: LANE_CENTERS[0], offset: 320, speed: 20 },
-      { lane: LANE_CENTERS[1], offset: 190, speed: 24 },
-      { lane: LANE_CENTERS[1], offset: 560, speed: 23 },
-      { lane: LANE_CENTERS[3], offset: 280, speed: 19 },
-      { lane: LANE_CENTERS[3], offset: 740, speed: 20 },
-    ];
-    specs.forEach((spec, i) => {
-      const mesh = makeTrafficCarMesh(palette[i % palette.length], this.poolTex);
-      scene.add(mesh);
-      this.cars.push({
-        ...spec, s: spec.offset, mesh, color: palette[i % palette.length],
-        baseSpeed: spec.speed, lateral: spec.lane + (rng() - 0.5) * 0.25, wheel: 0,
-      });
-    });
-  }
-
-  reset() {}
-
-  update(dt, player, events) {
-    const len = this.track.length;
-    for (const car of this.cars) {
-      car.s = this.track.wrapS(car.s + car.speed * dt);
-      const f = this.track.frameAt(car.s, this._f || (this._f = {}));
-      const x = f.center.x + f.right.x * car.lateral;
-      const z = f.center.z + f.right.z * car.lateral;
-      car.mesh.position.set(x, 0, z);
-      car.mesh.rotation.y = f.heading;
-
-      // 玩家与车流的简化碰撞
-      if (!player) continue;
-      const ds = wrapDelta(player.s - car.s, 0, len);
-      const dl = player.lateral - car.lateral;
-      if (Math.abs(ds) < 4.7 && Math.abs(dl) < 1.65) {
-        if (player.collisionCooldown <= 0 && player.speed > car.speed + 1.5) {
-          const push = dl >= 0 ? 1 : -1;
-          player.lateral = clamp(player.lateral + push * 0.55, -WALL_LIMIT, WALL_LIMIT);
-          player.speed *= 0.6;
-          player.collisionCooldown = 0.9;
-          events.push({ type: 'traffic', side: push, strength: 0.8 });
-        }
-      }
-    }
   }
 }

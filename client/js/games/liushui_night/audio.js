@@ -127,7 +127,7 @@ export class EngineAudio {
     this.osc3.frequency.setTargetAtTime(base * 0.5, t, 0.06);
 
     const load = Math.max(0, throttle);
-    const speedN = Math.min(1, Math.abs(vehicle.speed) / 56);
+    const speedN = Math.min(1, Math.abs(vehicle.speed) / 86);
     const engineLevel = paused ? 0.07 : 0.055 + load * 0.085 + speedN * 0.035 + (vehicle.boosting ? 0.035 : 0);
     this.engineGain.gain.setTargetAtTime(engineLevel, t, 0.06);
     this.engineFilter.frequency.setTargetAtTime(

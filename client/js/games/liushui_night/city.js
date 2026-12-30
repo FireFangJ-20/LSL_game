@@ -1,22 +1,22 @@
 /* 程序化夜之城：路面、标线、楼群、路灯、龙门架、LED 广告与全景夜空。 */
 import * as THREE from 'three';
 import {
-  ROAD_HALF, makeRibbonGeometry, makeWallGeometry, makeDashGeometry, makeStartLineGeometry,
+  ROAD_HALF, makeRibbonGeometry, makeWallGeometry, makeStartLineGeometry,
 } from './track.js';
 import {
   mulberry32, makeAsphaltTexture, makeConcreteTexture, makeSidewalkTexture,
   makeWindowTexture, makeGlowTexture, makePoolTexture, makeBillboardTexture,
-  makeRoadSignTexture, makeEnvTexture,
+  makeRoadSignTexture, makeEnvTexture, makeKerbTexture,
 } from './textures.js';
 
 const BILLBOARDS = [
-  { title: '流水啦！', sub: 'LIUSHUI CITY · NIGHT FLOW', c1: '#62e6ff', c2: '#ff5f9e', badge: 'LSL' },
+  { title: '流水夜行', sub: 'NIGHT FLOW · MONZA 5.793 KM', c1: '#62e6ff', c2: '#ff5f9e', badge: '06' },
+  { title: '蒙扎赛道', sub: 'AUTODROMO NAZIONALE MONZA', c1: '#7df0a8', c2: '#ff5f9e', badge: 'IT' },
   { title: 'LOL哥真胆大', sub: 'MIDNIGHT SURVIVAL · 60s', c1: '#ffc46b', c2: '#ff5f9e', badge: '01' },
   { title: '八圣农贸市场', sub: 'MARKET BATTLE · 1V1', c1: '#7df0a8', c2: '#62e6ff', badge: '02' },
   { title: '流水之殇', sub: 'BOSS RAID · STAGE 01-08', c1: '#6fb4ff', c2: '#ffb35c', badge: '03' },
   { title: '灵跑', sub: 'CHAT RUNNER · KEEP THE TOPIC', c1: '#9dffd9', c2: '#b39bff', badge: '04' },
   { title: '军协的分裂', sub: 'THE SPLIT · 18 MOVES', c1: '#ff9cc5', c2: '#ffd27a', badge: '05' },
-  { title: '流水夜行', sub: 'NIGHT FLOW · SLOT 06', c1: '#b39bff', c2: '#62e6ff', badge: '06' },
 ];
 
 function pushVert(arr, x, y, z) { arr.push(x, y, z); }
@@ -218,17 +218,19 @@ export function buildCity(scene, renderer, track) {
     scene.add(railLow);
   }
 
-  // 标线
-  const lineMat = new THREE.MeshBasicMaterial({ color: 0xaebbd2, fog: true });
-  for (const off of [-6.85, 6.85]) {
-    const line = new THREE.Mesh(makeRibbonGeometry(track, off - 0.075, off + 0.075, 0.05, 1, 0.2), lineMat);
+  // 蒙扎赛道边界：白色边线 + 红白路肩（没有城市车道线）
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0xd8e2f2, fog: true });
+  const kerbMat = new THREE.MeshBasicMaterial({ map: makeKerbTexture(), fog: true });
+  for (const side of [-1, 1]) {
+    const lineOff = side * (ROAD_HALF - 0.5);
+    const line = new THREE.Mesh(makeRibbonGeometry(track, lineOff - 0.09, lineOff + 0.09, 0.052, 1, 0.2), lineMat);
     line.frustumCulled = false;
     scene.add(line);
-  }
-  for (const off of [-3.4, 0, 3.4]) {
-    const dashed = new THREE.Mesh(makeDashGeometry(track, off, 0.16, 4, 6, 0.048), lineMat);
-    dashed.frustumCulled = false;
-    scene.add(dashed);
+    const k0 = side > 0 ? ROAD_HALF - 0.12 : -(ROAD_HALF + 0.55);
+    const k1 = side > 0 ? ROAD_HALF + 0.55 : -(ROAD_HALF - 0.12);
+    const kerb = new THREE.Mesh(makeRibbonGeometry(track, k0, k1, 0.045, 1, 1 / 4.5), kerbMat);
+    kerb.frustumCulled = false;
+    scene.add(kerb);
   }
   // 起终点棋盘格
   const startLine = new THREE.Mesh(
@@ -405,11 +407,11 @@ export function buildCity(scene, renderer, track) {
   // ---------- 龙门架与路牌 ----------
   const gantryFrameMat = new THREE.MeshStandardMaterial({ color: 0x2b3556, roughness: 0.45, metalness: 0.7 });
   const gantrySpecs = [
-    { p: 0.0, title: '流水大道', sub: 'LIUSHUI AVE · START / FINISH' },
-    { p: 0.21, title: '隆昌路', sub: 'LONGCHANG RD · 500m' },
-    { p: 0.43, title: '八圣街', sub: 'BASENG ST · KEEP LANE' },
-    { p: 0.64, title: '统领C16', sub: 'C16 EXPRESS · 80 km/h' },
-    { p: 0.84, title: '灵跑高架', sub: 'LINGPAO VIADUCT · 1.2km' },
+    { p: 0.012, title: '蒙扎赛道', sub: 'AUTODROMO NAZIONALE MONZA · 5.793 km' },
+    { p: 0.115, title: 'SECTOR 1', sub: 'VARIANTE DEL RETTIFILO → CURVA GRANDE' },
+    { p: 0.33, title: 'SECTOR 2', sub: 'LESMO → VARIANTE ASCARI' },
+    { p: 0.6, title: 'SECTOR 3', sub: 'RETTIFILO → CURVA PARABOLICA' },
+    { p: 0.86, title: 'CURVA PARABOLICA', sub: 'MONZA · 5.793 km' },
   ];
   for (const spec of gantrySpecs) {
     const s = spec.p * track.length;
@@ -417,7 +419,7 @@ export function buildCity(scene, renderer, track) {
     const group = new THREE.Group();
     group.position.copy(f.center);
     group.rotation.y = f.heading;
-    const span = ROAD_HALF + 1.25;
+    const span = ROAD_HALF + 2.2 + 0.25; // 龙门架立柱放在护栏外侧
     for (const x of [-span, span]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 7.2, 0.3), gantryFrameMat);
       post.position.set(x, 3.7, 0);
