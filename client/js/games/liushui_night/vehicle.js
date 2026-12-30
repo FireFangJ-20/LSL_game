@@ -55,6 +55,8 @@ export class Vehicle {
     this.finishedLaps = 0;
     this.collisionCooldown = 0;
     this.wallContact = 0;
+    this.collisionCount = 0;
+    this.penaltyTime = 0;
     this.accelG = 0;
     this.slip = 0;
     this.totalDist = 0;
@@ -164,19 +166,29 @@ export class Vehicle {
 
       const vn = this.vx * nx + this.vz * nz;
       if (vn > 0) {
-        // 只消除撞向护栏的法向速度，给很小的回弹（6%），切向速度保留
-        const restitution = 0.06;
-        this.vx -= nx * vn * (1 + restitution);
-        this.vz -= nz * vn * (1 + restitution);
-        // 刚接触护栏或重撞时上报一次碰撞/刮蹭事件（冷却避免刷屏）
-        if ((!wasContact || vn > 3.5) && this.collisionCooldown <= 0) {
-          const strength = clamp(vn / 22, 0, 1);
-          const keep = 1 - 0.08 * strength;
-          this.vx *= keep;
-          this.vz *= keep;
-          this.collisionCooldown = strength > 0.2 ? 0.65 : 0.9;
-          events.push({ type: 'collision', side, strength });
+        // 消除撞向护栏的法向速度，避免继续穿墙
+        this.vx -= nx * vn;
+        this.vz -= nz * vn;
+      }
+      // 每次新碰撞：速度瞬间大幅下降；每圈前 3 次免责，第 4 次起每次 +10 秒罚时
+      if (!wasContact && this.collisionCooldown <= 0) {
+        const strength = clamp(Math.max(vn, 0) / 22, 0, 1);
+        this.collisionCount += 1;
+        let penalty = 0;
+        if (this.collisionCount > 3) {
+          penalty = 10;
+          this.penaltyTime += penalty;
         }
+        const keep = 0.28;
+        this.vx *= keep;
+        this.vz *= keep;
+        this.collisionCooldown = 0.55;
+        events.push({
+          type: 'collision', side, strength,
+          count: this.collisionCount, penalty, penaltyTime: this.penaltyTime,
+        });
+      }
+      if (vn > 0) {
         // 护栏轻推车头顺着护栏方向，避免车头一直顶在墙上（不是强制回正）
         const t = f.tangent;
         const movingForward = (this.vx * t.x + this.vz * t.z) >= 0;
@@ -185,8 +197,8 @@ export class Vehicle {
         dy = Math.atan2(Math.sin(dy), Math.cos(dy));
         this.yaw += dy * Math.min(1, 2.2 * dt);
       }
-      // 贴墙滑行仅有很小的切向摩擦，不再“粘”在护栏上
-      const scrub = Math.exp(-0.1 * dt);
+      // 贴墙滑行仅保留很小摩擦，不会持续大幅掉速；掉速只发生在碰撞瞬间
+      const scrub = Math.exp(-0.08 * dt);
       this.vx *= scrub;
       this.vz *= scrub;
       this.wallContact = 1;
@@ -210,12 +222,15 @@ export class Vehicle {
       const f0 = this.track.frameAt(0, this._f);
       const forwardCross = (this.vx * f0.tangent.x + this.vz * f0.tangent.z) > 0;
       if (forwardCross && this.lapTime > 5) {
+        const total = this.lapTime + this.penaltyTime;
         this.finishedLaps += 1;
-        this.lastLap = this.lapTime;
-        if (this.bestLap === null || this.lapTime < this.bestLap) this.bestLap = this.lapTime;
+        this.lastLap = total;
+        if (this.bestLap === null || total < this.bestLap) this.bestLap = total;
         this.lap += 1;
         this.lapTime = 0;
-        events.push({ type: 'lap', lapTime: this.lastLap, best: this.bestLap, lap: this.lap });
+        this.penaltyTime = 0;
+        this.collisionCount = 0;
+        events.push({ type: 'lap', lapTime: total, best: this.bestLap, lap: this.lap });
       }
     }
 

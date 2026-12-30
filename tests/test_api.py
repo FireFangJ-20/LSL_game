@@ -92,12 +92,11 @@ class CoreAndAuthApiTests(ApiTestBase):
             "/css/liushui_night.css", "/js/games/liushui_night.js",
             "/js/games/liushui_night/main.js", "/js/games/liushui_night/track.js",
             "/js/games/liushui_night/city.js", "/js/games/liushui_night/vehicle.js",
-            "/js/games/liushui_night/cockpit.js", "/js/games/liushui_night/audio.js",
-            "/js/games/liushui_night/textures.js",
+            "/js/games/liushui_night/audio.js", "/js/games/liushui_night/textures.js",
             "/js/vendor/three/build/three.module.js", "/js/vendor/three/build/three.core.js",
             "/js/vendor/three/examples/jsm/postprocessing/EffectComposer.js",
             "/js/vendor/three/examples/jsm/postprocessing/UnrealBloomPass.js",
-            "/img/liushui_night/loading.png",
+            "/img/liushui_night/loading.png", "/img/liushui_night/cockpit.png",
         ):
             with urllib.request.urlopen(self.base + path, timeout=8) as resp:
                 self.assertEqual(resp.status, 200)
@@ -105,6 +104,9 @@ class CoreAndAuthApiTests(ApiTestBase):
         with urllib.request.urlopen(self.base + "/img/hero/hero-fire.png", timeout=8) as resp:
             self.assertEqual(resp.headers.get("Content-Type"), "image/png")
         with urllib.request.urlopen(self.base + "/img/liushui_night/loading.png", timeout=8) as resp:
+            self.assertEqual(resp.headers.get("Content-Type"), "image/png")
+            self.assertGreater(len(resp.read()), 100000)
+        with urllib.request.urlopen(self.base + "/img/liushui_night/cockpit.png", timeout=8) as resp:
             self.assertEqual(resp.headers.get("Content-Type"), "image/png")
             self.assertGreater(len(resp.read()), 100000)
 
