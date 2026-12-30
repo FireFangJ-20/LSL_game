@@ -288,7 +288,7 @@ export function createCockpit(rig, mainCamera, mirrorTarget) {
     ctx.fillText(v.gear, 442, 116);
     ctx.font = `700 15px ${CJK}`;
     ctx.fillStyle = '#7fb4d8';
-    ctx.fillText(v.boosting ? 'NITRO' : 'GEAR', 442, 163);
+    ctx.fillText('GEAR', 442, 163);
 
     // 圈速
     ctx.textAlign = 'right';
@@ -318,13 +318,6 @@ export function createCockpit(rig, mainCamera, mirrorTarget) {
     ctx.font = `700 16px ${CJK}`;
     ctx.textAlign = 'left';
     ctx.fillText('RPM ×1000', 26, 238);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = v.boostFuel > 0.15 ? '#ff8fc0' : '#5b3b50';
-    ctx.fillText('N₂O', 440, 238);
-    ctx.fillStyle = '#17334a';
-    ctx.fillRect(452, 224, 34, 14);
-    ctx.fillStyle = v.boosting ? '#ffd27a' : '#62e6ff';
-    ctx.fillRect(452, 224, 34 * Math.max(0, v.boostFuel), 14);
   }
 
   function drawCenter(v) {
@@ -369,7 +362,7 @@ export function createCockpit(rig, mainCamera, mirrorTarget) {
     ctx.fillText(formatTime(v.bestLap), 486, 240);
   }
 
-  drawCluster({ kmh: 0, gear: 'N', lap: 1, lapTime: 0, rpm: 850, boostFuel: 1, boosting: false });
+  drawCluster({ kmh: 0, gear: 'N', lap: 1, lapTime: 0, rpm: 850 });
   drawCenter({ lapTime: 0, bestLap: null });
   clusterTex.needsUpdate = true;
   centerTex.needsUpdate = true;
@@ -382,7 +375,7 @@ export function createCockpit(rig, mainCamera, mirrorTarget) {
     update(vehicle, dt, elapsed, mirrorEnabled, renderer, scene) {
       wheelSpin.rotation.z = -vehicle.steer * 2.15;
       // 怠速 / 路面细微抖动
-      const shake = 0.0007 * (vehicle.rpm / 5000) + (vehicle.boosting ? 0.0012 : 0);
+      const shake = 0.0007 * (vehicle.rpm / 5000);
       cabinLight.position.x = 0.05 + Math.sin(elapsed * 37) * shake;
       if (elapsed - lastDash > 0.075) {
         lastDash = elapsed;

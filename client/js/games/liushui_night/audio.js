@@ -67,7 +67,7 @@ export class EngineAudio {
     this.windGain.gain.value = 0.0001;
     noise.connect(this.windFilter).connect(this.windGain).connect(this.master);
 
-    // 胎噪 / 手刹摩擦
+    // 胎噪 / 路面摩擦
     this.roadFilter = ctx.createBiquadFilter();
     this.roadFilter.type = 'bandpass';
     this.roadFilter.frequency.value = 145;
@@ -83,14 +83,6 @@ export class EngineAudio {
     this.squealGain = ctx.createGain();
     this.squealGain.gain.value = 0.0001;
     noise.connect(this.squealFilter).connect(this.squealGain).connect(this.master);
-
-    // 氮气喷射
-    this.boostFilter = ctx.createBiquadFilter();
-    this.boostFilter.type = 'highpass';
-    this.boostFilter.frequency.value = 1400;
-    this.boostGain = ctx.createGain();
-    this.boostGain.gain.value = 0.0001;
-    noise.connect(this.boostFilter).connect(this.boostGain).connect(this.master);
 
     this.osc1.start(); this.osc2.start(); this.osc3.start(); noise.start();
     this.ready = true;
@@ -128,10 +120,10 @@ export class EngineAudio {
 
     const load = Math.max(0, throttle);
     const speedN = Math.min(1, Math.abs(vehicle.speed) / 86);
-    const engineLevel = paused ? 0.07 : 0.055 + load * 0.085 + speedN * 0.035 + (vehicle.boosting ? 0.035 : 0);
+    const engineLevel = paused ? 0.07 : 0.055 + load * 0.085 + speedN * 0.035;
     this.engineGain.gain.setTargetAtTime(engineLevel, t, 0.06);
     this.engineFilter.frequency.setTargetAtTime(
-      360 + (rpm / 7600) * 1400 + load * 650 + (vehicle.boosting ? 400 : 0), t, 0.06,
+      360 + (rpm / 7600) * 1400 + load * 650, t, 0.06,
     );
 
     const wind = paused ? 0.0001 : Math.pow(speedN, 1.7) * 0.16 + 0.006;
@@ -146,8 +138,5 @@ export class EngineAudio {
     this.squealGain.gain.setTargetAtTime(squealOn ? Math.min(0.085, 0.02 + slip * 0.012) : 0.0001, t, 0.05);
     this.squealFilter.frequency.setTargetAtTime(1450 + slip * 70, t, 0.1);
 
-    const boostOn = !paused && vehicle.boosting;
-    this.boostGain.gain.setTargetAtTime(boostOn ? 0.12 : 0.0001, t, boostOn ? 0.03 : 0.12);
-    this.boostFilter.frequency.setTargetAtTime(1200 + speedN * 1500, t, 0.15);
   }
 }

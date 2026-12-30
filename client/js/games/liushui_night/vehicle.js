@@ -4,14 +4,13 @@
  *  - 车头朝向只由方向盘决定，赛道曲率不提供任何辅助转向；不转向就会直行冲出弯道。
  *  - 最大前轮转角由轮胎抓地力上限反推：速度越高，可用的转向角越小，转弯半径越大。
  *  - 需要提前直道重刹，把速度降到弯道允许范围后再入弯；弯心/出弯给油。
- *  - 速度方向与车头存在侧滑角（抓地衰减），手刹会降低侧向抓地形成甩尾。
+ *  - 速度方向与车头存在侧滑角（抓地衰减），只保留油门/刹车与转向输入。
  *  - 只有护栏碰撞：擦墙时只消除撞向护栏的法向速度，保留切向速度并轻微回弹，
  *    不再持续大幅掉速或把车头强行吸附到护栏方向。
  */
 import { BARRIER_OFFSET, PLAYER_START_LANE } from './track.js';
 
 export const MAX_SPEED = 86;        // m/s ≈ 310 km/h
-export const BOOST_SPEED = 96;      // m/s ≈ 346 km/h
 export const REVERSE_MAX = 12;
 export const WHEELBASE = 2.65;
 export const STEER_LOCK = 0.52;     // 低速最大前轮转角（约 30°）
@@ -54,8 +53,6 @@ export class Vehicle {
     this.bestLap = null;
     this.lastLap = null;
     this.finishedLaps = 0;
-    this.boostFuel = 1;
-    this.boosting = false;
     this.collisionCooldown = 0;
     this.wallContact = 0;
     this.accelG = 0;
@@ -65,7 +62,7 @@ export class Vehicle {
 
   /**
    * @param {number} dt 秒
-   * @param {{throttle:number,steer:number,handbrake:boolean,boost:boolean}} input
+   * @param {{throttle:number,steer:number}} input
    * @param {{type:string,detail?:any,strength?:number,side?:number}[]} events 事件输出
    */
   update(dt, input, events) {
@@ -73,7 +70,6 @@ export class Vehicle {
     if (dt <= 0) return;
     const throttle = clamp(input.throttle || 0, -1, 1);
     const steerInput = clamp(input.steer || 0, -1, 1);
-    const handbrake = !!input.handbrake;
 
     const sinY = Math.sin(this.yaw);
     const cosY = Math.cos(this.yaw);
@@ -82,12 +78,7 @@ export class Vehicle {
     let vLong = this.vx * fx + this.vz * fz;
     const vLat0 = this.vx * rx + this.vz * rz;
 
-    // ---- 氮气 ----
-    const wantBoost = !!input.boost && throttle > 0.1 && vLong > 2 && this.boostFuel > 0.015;
-    this.boosting = wantBoost;
-    if (wantBoost) this.boostFuel = Math.max(0, this.boostFuel - 0.24 * dt);
-    else if (vLong > 4) this.boostFuel = Math.min(1, this.boostFuel + 0.05 * dt);
-    const speedCap = wantBoost ? BOOST_SPEED : MAX_SPEED;
+    const speedCap = MAX_SPEED;
 
     // ---- 纵向动力（油门 / 刹车 / 倒车 / 滑行） ----
     const prevVLong = vLong;
@@ -96,8 +87,7 @@ export class Vehicle {
         vLong = Math.min(0, vLong + BRAKE_DECEL * throttle * dt);
       } else {
         const n = clamp(vLong / speedCap, 0, 1);
-        let accel = 12.6 * (1 - Math.pow(n, 1.75)) + 1.1;
-        if (wantBoost) accel *= 1.32;
+        const accel = 12.6 * (1 - Math.pow(n, 1.75)) + 1.1;
         vLong += accel * throttle * dt;
       }
     } else if (throttle < -0.01) {
@@ -111,9 +101,6 @@ export class Vehicle {
       vLong -= Math.sign(vLong) * Math.min(Math.abs(vLong), coast * dt);
     }
     if (vLong > speedCap) vLong = Math.max(speedCap, vLong - 8 * dt);
-    if (handbrake) {
-      vLong -= Math.sign(vLong) * Math.min(Math.abs(vLong), 10 * dt);
-    }
     if (Math.abs(vLong) < 0.05 && Math.abs(throttle) < 0.05) vLong = 0;
     this.accelG = (vLong - prevVLong) / Math.max(dt, 1e-4) / 9.81;
 
@@ -141,7 +128,7 @@ export class Vehicle {
     let vLat = wx * nrx + wz * nrz;
 
     const speedN = clamp(Math.abs(vLong2) / MAX_SPEED, 0, 1);
-    const gripRate = handbrake ? 1.35 : (8.5 + 2.0 * speedN);
+    const gripRate = 8.5 + 2.0 * speedN;
     vLat *= Math.exp(-gripRate * dt);
     // 大侧滑角持续消耗一点车速（轮胎摩擦）
     if (Math.abs(vLat) > 0.5) {
@@ -244,7 +231,7 @@ export class Vehicle {
     else this.gear = 'D' + gearIdx;
     const low = GEAR_KMH[gearIdx - 1], high = GEAR_KMH[gearIdx];
     const within = clamp((this.kmh - low) / Math.max(1, high - low), 0, 1);
-    const targetRpm = 850 + within * 5600 + Math.max(0, throttle) * 450 + (this.boosting ? 350 : 0);
+    const targetRpm = 850 + within * 5600 + Math.max(0, throttle) * 450;
     this.rpm = damp(this.rpm, targetRpm, 7, dt);
   }
 

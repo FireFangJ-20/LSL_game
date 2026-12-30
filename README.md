@@ -1,6 +1,6 @@
-# 流水啦！LSL_V0.6.1「夜行」—— 模块化联网游戏大厅
+# 流水啦！LSL_V0.6.0「夜行」—— 模块化联网游戏大厅
 
-LSL_V0.6.1（版本名称 **「夜行」**）是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、称号系统（装配与展示）、道具仓库 / 道具商店（PP 药水等战斗道具）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 6 个子游戏（**LOL哥真胆大**、**八圣农贸市场大战**、**流水之殇**、**灵跑**、**回忆篇：军协的分裂**、**流水夜行**）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具；《流水夜行》使用本地内置的 Three.js 并按需加载，也不需要安装额外依赖。
+LSL_V0.6.0（版本名称 **「夜行」**）是一个可扩展的联网游戏大厅：包含用户系统、所有用户在线状态、囧哥精灵系统（每只囧哥独立技能、隆昌厂房 / 统领C16）、称号系统（装配与展示）、道具仓库 / 道具商店（PP 药水等战斗道具）、积分排行榜、农贸市场排行榜、版本校验、游戏大厅，以及 6 个子游戏（**LOL哥真胆大**、**八圣农贸市场大战**、**流水之殇**、**灵跑**、**回忆篇：军协的分裂**、**流水夜行**）。服务端只依赖 Python 3 标准库，客户端为原生 HTML/CSS/JavaScript，无需构建工具；《流水夜行》使用本地内置的 Three.js 并按需加载，也不需要安装额外依赖。
 
 > 协作开发请先阅读 **[docs/开发指南.md](docs/开发指南.md)**：其中写明了模块边界、HTTP 接口规范、新增接口/新增子游戏的完整步骤与客户端模块契约。
 
@@ -39,7 +39,7 @@ game/
 │       ├── military_club_split_content.py  条款和剧情配置
 │       └── liushui_night.py  流水夜行（第六槽、准入校验与接口，开发测试）
 ├── client/                   客户端（静态资源）
-│   ├── LSL_V0.6.1.html       客户端外壳（核心屏幕骨架 + 资源引用 + import map）
+│   ├── LSL_V0.6.0.html       客户端外壳（核心屏幕骨架 + 资源引用 + import map）
 │   ├── audio/                seer.mp3（战斗背景音乐）
 │   ├── img/liushui_night/    流水夜行加载界面图片
 │   ├── css/                  base / auth / lobby / users / pets / titles / items / 各子游戏样式（含 liushui_night.css）
@@ -104,11 +104,11 @@ python3 -m unittest discover -s tests -v
 
 ## 版本校验
 
-- 每个客户端版本使用独立的 **16 位版本校验码**；V0.6.1 的配置：
-  - 版本名：`LSL_V0.6.1`
+- 每个客户端版本使用独立的 **16 位版本校验码**；V0.6.0 的配置：
+  - 版本名：`LSL_V0.6.0`
   - 版本名称：`夜行`
-  - 校验码：`V061MONZA7K3R9QX`
-- 服务端配置在 `app/config.py`（`VERSION` / `VERSION_NAME` / `VERSION_CODE` / `CLIENT_FILE_NAME` / `CLIENT_PATHS`）；客户端配置在 `client/LSL_V0.6.1.html` 的 `<meta name="lsl-version">`、`<meta name="lsl-version-name">`、`<meta name="lsl-version-code">` 以及 `client/js/core/config.js` 的 `CLIENT_VERSION` / `VERSION_NAME` / `VERSION_CODE`。
+  - 校验码：`V060YEXING7Q2K9M`
+- 服务端配置在 `app/config.py`（`VERSION` / `VERSION_NAME` / `VERSION_CODE` / `CLIENT_FILE_NAME` / `CLIENT_PATHS`）；客户端配置在 `client/LSL_V0.6.0.html` 的 `<meta name="lsl-version">`、`<meta name="lsl-version-name">`、`<meta name="lsl-version-code">` 以及 `client/js/core/config.js` 的 `CLIENT_VERSION` / `VERSION_NAME` / `VERSION_CODE`。
 - 客户端所有接口请求都会带上 `X-LSL-Version` 与 `X-LSL-Code` 请求头。除 `/api/health` 外，服务端所有接口都会先校验版本；不匹配时返回 HTTP `426` 与 `VERSION_OUTDATED`，客户端弹出「发现新版本」覆盖层并阻止继续操作。旧版本客户端调用接口时会收到更新提示。
 - **发布下一个版本时**：生成一个新的 16 位校验码，同时更新上述位置与客户端文件名，并备份旧版本客户端。
 
@@ -254,7 +254,7 @@ python3 -m unittest discover -s tests -v
    - 所有关卡发出「吉他弹唱」时都会播放约 12 秒的弹唱录音。可用右上角的声音按钮静音。
    - 五关分别奖励 5000–1 万、1–2 万、1.5–3 万、2–4 万、2.5–5 万积分，零厌烦满分。正式通关有 20% 概率掉落囧哥，掉落中水、火、草各 30%，可可 10%。练习和失败无奖励。
 5. **回忆篇：军协的分裂**（`military_club_split`）：单人剧情谈判。扮演囧哥，在18次常规操作、3次紧急磋商内与 Kevin 协商五个议题，最终表决并获得 S/A/B/BE 结局。囧哥压力达到100或任一派系容忍度归零立即失败；无条件让步和不合理提议代价增加，S级需要低压力、高信任和赔偿协商等额外条件。每局结算积分恢复为 S 50000、A 20000、B 10000、BE 1000，首次S级通关解锁称号「🥺」，主动放弃无奖励。详见 [规则与开发说明](docs/军协的分裂.md)。
-6. **流水夜行**（`liushui_night`，开发测试）：第一视角 3D 赛车驾驶。赛道按蒙扎赛道（Autodromo Nazionale Monza）布局程序化生成，**全长 5.793 km**，包含 T1/T2 减速弯、Curva Grande、Roggia、Lesmo 1/2、后直道、Ascari、Sector 3 与 Parabolica，配红白路肩、白色边线、起终点棋盘格与后视镜；驾驶场景中无其他车辆，只有护栏碰撞/刮蹭。驾驶采用无辅助转向的抓地力模型：车头只跟随方向盘，速度越高可用转角越小，需要直道重刹、弯心给油；`W/↑` 油门、`S/↓` 刹车/倒车、`A/D` 转向、`Space` 手刹、`Shift` 氮气、拖动环顾，支持横屏触屏按钮、高/低画质与本地最快圈记录。**当前仅测试账号「囧哥」可进入游玩**；其他玩家点击卡片会看到「游戏开发中，敬请期待」，不会加载加载图或 3D 资源。测试账号进入后先展示加载界面（使用 `client/img/liushui_night/loading.png`，至少停留约 3.2 秒），再进入标题页。当前为开发测试版本，暂不计分。
+6. **流水夜行**（`liushui_night`，开发测试）：第一视角 3D 赛车驾驶。赛道严格按示意图还原蒙扎赛道（Autodromo Nazionale Monza）布局，**全长 5.793 km**，包含起终点直道、T1/T2 Rettifilo、Curva Grande、Roggia、Lesmo 1/2、后直道、Ascari、Sector 3 与 Parabolica，配红白路肩、白色边线、起终点棋盘格与后视镜；驾驶场景中无其他车辆，只有护栏碰撞/刮蹭。驾驶采用无辅助转向的抓地力模型：车头只跟随方向盘，速度越高可用转角越小，需要直道重刹、弯心给油；仅保留油门、刹车/倒车与转向（`W/↑` 油门、`S/↓` 刹车/倒车、`A/D` 或 `←/→` 转向、拖动环顾），支持横屏触屏按钮、高/低画质与本地最快圈记录。**当前仅测试账号「囧哥」可进入游玩**；其他玩家点击卡片会看到「游戏开发中，敬请期待」，不会加载加载图或 3D 资源。测试账号进入后先展示加载界面（使用 `client/img/liushui_night/loading.png`，至少停留约 3.2 秒），再进入标题页。当前为开发测试版本，暂不计分。
 
 大厅还包含：
 
@@ -437,7 +437,7 @@ python3 -m unittest discover -s tests -v
 | GET | `/api/liushui_zhishang/stage?stageId=...` | 是 | 单个关卡详情 `stage`（含 `background`、`dialogues`、`choices.enter/decline`、`bosses`（含 `passive`）、`battleDialogues.win/lose`、`titleGate`/`battleAvailable`（仅带称号检测的关卡）、`extra`、`unlocked`、`cleared`）；未解锁返回 403 `STAGE_LOCKED`，缺少/不存在返回 400 `INVALID_STAGE` / 404 `STAGE_NOT_FOUND` |
 | POST | `/api/liushui_zhishang/battle/start` | 是 | `{"stageId": "..."}`：开始已开放关卡战斗（当前主线 `stage_01`～`stage_04` 与外传 `stage_extra_01`）；返回 `stage`、`battle`（回合快照）、`skillCatalog`、`progress`；未解锁 403 `STAGE_LOCKED`，未装配关卡前置称号 403 `STAGE_TITLE_REQUIRED`，未开发关卡 409 `STAGE_COMING_SOON`「敬请期待」 |
 | POST | `/api/liushui_zhishang/battle/action` | 是 | `{"skill": "ai_dui_le"}` 使用当前囧哥携带的技能；`{"action": "switch", "petId": "..."}` 切换囧哥（通常消耗行动；`awaitingSwitch=true` 时用于选择倒下后的替补且不消耗额外回合）；或 `{"action": "item", "itemId": "pp_potion"}` 使用道具（回复场上囧哥所有技能 10 PP，消耗本回合行动，库存不足 409 `NO_ITEM`）；返回最新 `battle` 快照（含 `pendingAction`、`awaitingSwitch`、`timeline` 动画帧，`pendingAction=true` 表示【商可耍起】强制换上的囧哥等待玩家重新选择本回合行动；`awaitingSwitch=true` 表示当前囧哥倒下，需先选择下一只存活的囧哥登场），战斗结束时附带 `stageCleared`、`clearedStages`、`pointsReward`、`unlockedTitles`、`progress`、`user`、`items`、`message` |
-静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*`、`client/img/*`、`client/audio/*` 下的在线资源；文本类静态资源（HTML/CSS/JS/JSON/SVG）支持 gzip 与 ETag/304 缓存校验；`/LSL_V0.6.1.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
+静态资源只开放根路径 `/`（游戏入口页面）以及 `client/css/*`、`client/js/*`、`client/img/*`、`client/audio/*` 下的在线资源；文本类静态资源（HTML/CSS/JS/JSON/SVG）支持 gzip 与 ETag/304 缓存校验；`/LSL_V0.6.0.html`、`/index.html` 等独立页面地址不会被提供下载，`admin.json`、`server.py`、`app/`、`backup/`、日志等文件也不会被 HTTP 服务暴露。
 
 ## 说明与限制
 
